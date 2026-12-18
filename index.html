@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WildHorizon 3D — Realistic Zoo Tycoon Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="zoo-canvas"></canvas>
+
+    <!-- Loading Overlay -->
+    <div id="loading-screen">
+      <div class="loading-card">
+        <div class="loading-badge">3D ZOO TYCOON ENGINE</div>
+        <h1>WildHorizon Sanctuary</h1>
+        <p id="loading-status">Sculpting terrain, shaders, and wildlife habitats...</p>
+        <div class="loading-bar-track">
+          <div id="loading-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Commercial Management HUD -->
+    <header id="hud-top">
+      <div class="hud-brand">
+        <div class="brand-icon">🦁</div>
+        <div>
+          <div class="brand-title">WildHorizon Zoo</div>
+          <div class="brand-sub">Sanctuary Management</div>
+        </div>
+      </div>
+
+      <div class="hud-metrics">
+        <div class="metric-pill" title="Zoo Treasury">
+          <span class="metric-label">TREASURY</span>
+          <span class="metric-value cash" id="ui-cash">$24,500</span>
+        </div>
+        <div class="metric-pill" title="Entry Ticket Price">
+          <span class="metric-label">TICKET</span>
+          <div class="ticket-ctrl">
+            <button id="btn-ticket-minus" title="Decrease Ticket Price">−</button>
+            <span class="metric-value" id="ui-ticket">$25</span>
+            <button id="btn-ticket-plus" title="Increase Ticket Price">+</button>
+          </div>
+        </div>
+        <div class="metric-pill" title="Visitors Inside & In Queue">
+          <span class="metric-label">VISITORS</span>
+          <span class="metric-value" id="ui-visitors">0 <small id="ui-queue">(0 queue)</small></span>
+        </div>
+        <div class="metric-pill" title="Active Species & Animals">
+          <span class="metric-label">WILDLIFE</span>
+          <span class="metric-value" id="ui-animals">0</span>
+        </div>
+        <div class="metric-pill" title="Zoo Rating">
+          <span class="metric-label">RATING</span>
+          <span class="metric-value rating" id="ui-rating">4.8 ★</span>
+        </div>
+      </div>
+
+      <div class="hud-time">
+        <div class="time-display">
+          <span id="ui-time-icon">☀️</span>
+          <div>
+            <div id="ui-time-label">10:30 AM</div>
+            <div id="ui-day-label">Day 1 • Clear Sky</div>
+          </div>
+        </div>
+        <input type="range" id="time-slider" min="0" max="24" step="0.05" value="10.5" title="Scrub Time of Day" />
+        <div class="speed-btns">
+          <button class="speed-btn" data-speed="0" title="Pause">❚❚</button>
+          <button class="speed-btn active" data-speed="1" title="Normal Speed">1×</button>
+          <button class="speed-btn" data-speed="3" title="Fast Forward">3×</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Bottom Navigation Dock: Enclosures & Camera Controls -->
+    <nav id="hud-bottom">
+      <div class="dock-group">
+        <span class="dock-label">CAMERA</span>
+        <button id="btn-reset-cam" class="dock-btn primary" title="Reset to Default Aerial View (R)">
+          🎥 Aerial Overview
+        </button>
+        <button id="btn-cinematic-orbit" class="dock-btn" title="Toggle Gentle Cinematic Tour">
+          ✨ Tour
+        </button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group" id="quick-focus-bar">
+        <span class="dock-label">LOCATIONS</span>
+        <button class="dock-btn focus-btn" data-target="entrance">🏛️ Gate & Queue</button>
+        <button class="dock-btn focus-btn" data-target="deer">🦌 Deer</button>
+        <button class="dock-btn focus-btn" data-target="zebra">🦓 Zebra</button>
+        <button class="dock-btn focus-btn" data-target="lion">🦁 Lions</button>
+        <button class="dock-btn focus-btn" data-target="elephant">🐘 Elephants</button>
+        <button class="dock-btn focus-btn" data-target="giraffe">🦒 Giraffes</button>
+        <button class="dock-btn focus-btn" data-target="tiger">🐯 Tigers</button>
+        <button class="dock-btn focus-btn" data-target="foodcourt">🍔 Food & Lake</button>
+        <button class="dock-btn focus-btn" data-target="parking">🚌 Parking</button>
+      </div>
+    </nav>
+
+    <!-- Right-side Inspector & Expansion Panel -->
+    <aside id="inspector-panel" class="hidden">
+      <div class="inspector-header">
+        <div>
+          <div class="inspector-badge" id="insp-badge">ANIMAL</div>
+          <h2 id="insp-title">African Savanna Elephant</h2>
+        </div>
+        <button id="insp-close" title="Close">✕</button>
+      </div>
+      <div id="insp-body" class="inspector-body"></div>
+      <div id="insp-actions" class="inspector-actions"></div>
+    </aside>
+
+    <!-- Floating Controls Hint & Minimap-style Controls Legend -->
+    <div id="controls-hint">
+      <span><b>Drag</b> Pan</span>
+      <span><b>Right-Drag / Q·E</b> Rotate</span>
+      <span><b>Scroll</b> Zoom</span>
+      <span><b>WASD</b> Move</span>
+      <span><b>Click</b> Inspect Animal / Guest / Zone</span>
+      <span><b>R</b> Reset View</span>
+    </div>
+
+    <!-- Floating Toast Notifications -->
+    <div id="toast-container"></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
