@@ -3,6 +3,7 @@ import { ENCLOSURE_SPECS, ellipseDist, getTerrainHeight } from '../zoo/ZooLayout
 import { createAnimalModel } from './AnimalFactory.js';
 
 const SPECIES_NAMES = {
+  rabbit: ['Clover', 'Pippin', 'Daisy', 'Mochi', 'Bramble', 'Cotton', 'Hazel', 'Nutmeg', 'Maple', 'Biscuit'],
   elephant: ['Tembo', 'Kibo', 'Zuri'],
   deer: ['Willow', 'Bramble', 'Hazel', 'Rowan', 'clover', 'Fern'],
   zebra: ['Stripes', 'Kora', 'Zane', 'Sora', 'Mosi'],
@@ -27,16 +28,23 @@ export class AnimalSystem {
   }
 
   spawnAnimalsForEnclosure(spec) {
-    const names = SPECIES_NAMES[spec.id] || ['Wildlife'];
+    if (!spec.animalCount || spec.animalCount <= 0) return;
     for (let i = 0; i < spec.animalCount; i++) {
-      const model = createAnimalModel(spec.id, this.textures, i);
+      this.spawnSingleAnimal(spec, i);
+    }
+  }
 
-      // Find valid initial position inside enclosure (avoiding waterhole center)
-      let x = spec.center.x;
-      let z = spec.center.z;
+  spawnSingleAnimal(spec, variantIdx = null, customX = null, customZ = null) {
+    const names = SPECIES_NAMES[spec.id] || ['Wildlife'];
+    const idx = variantIdx !== null ? variantIdx : this.animals.length;
+    const model = createAnimalModel(spec.id, this.textures, idx);
+
+    let x = customX ?? spec.center.x;
+    let z = customZ ?? spec.center.z;
+    if (customX === null || customZ === null) {
       for (let attempt = 0; attempt < 25; attempt++) {
         const ang = Math.random() * Math.PI * 2;
-        const rad = 0.2 + Math.random() * 0.55;
+        const rad = 0.18 + Math.random() * 0.55;
         const tx = spec.center.x + Math.cos(ang) * spec.rx * rad;
         const tz = spec.center.z + Math.sin(ang) * spec.rz * rad;
         if (spec.waterHole && ellipseDist(tx, tz, spec.waterHole.x, spec.waterHole.z, spec.waterHole.rx * 1.1, spec.waterHole.rz * 1.1) < 1) {
@@ -46,47 +54,69 @@ export class AnimalSystem {
         z = tz;
         break;
       }
-
-      const yaw = Math.random() * Math.PI * 2;
-      model.root.position.set(x, getTerrainHeight(x, z), z);
-      model.root.rotation.y = yaw;
-      this.scene.add(model.root);
-
-      const animal = {
-        id: `${spec.id}_${i}`,
-        name: names[i % names.length],
-        species: spec.species,
-        enclosure: spec,
-        model,
-        x,
-        z,
-        yaw,
-        targetX: x,
-        targetZ: z,
-        state: i === 0 ? 'walking' : ['walking', 'eating', 'idle_look', 'sleeping'][i % 4],
-        stateTimer: 2 + Math.random() * 6,
-        walkPhase: Math.random() * Math.PI * 2,
-        speed: spec.id === 'elephant' ? 1.45 : spec.id === 'giraffe' ? 1.7 : 2.15,
-        energy: 70 + Math.random() * 25,
-        hunger: 65 + Math.random() * 30,
-        sleepBlend: 0
-      };
-
-      // Tag meshes for click-to-inspect
-      model.root.traverse((obj) => {
-        if (obj.isMesh) {
-          obj.userData.clickType = 'animal';
-          obj.userData.animalRef = animal;
-          this.pickables.push(obj);
-        }
-      });
-
-      this.animals.push(animal);
     }
+
+    const yaw = Math.random() * Math.PI * 2;
+    model.root.position.set(x, getTerrainHeight(x, z), z);
+    model.root.rotation.y = yaw;
+    this.scene.add(model.root);
+
+    const isRabbit = spec.id === 'rabbit';
+    const initStates = isRabbit
+      ? ['hopping', 'eating', 'sitting', 'walking']
+      : ['walking', 'eating', 'idle_look', 'sleeping'];
+
+    const animal = {
+      id: `${spec.id}_${idx}_${Date.now().toString(36)}`,
+      name: names[idx % names.length],
+      species: spec.species,
+      enclosure: spec,
+      model,
+      x,
+      z,
+      yaw,
+      targetX: x,
+      targetZ: z,
+      state: idx === 0 ? (isRabbit ? 'hopping' : 'walking') : initStates[idx % initStates.length],
+      stateTimer: 1.5 + Math.random() * 4.5,
+      walkPhase: Math.random() * Math.PI * 2,
+      blinkTimer: 1 + Math.random() * 4,
+      sitBlend: 0,
+      speed: isRabbit ? 2.1 : spec.id === 'elephant' ? 1.45 : spec.id === 'giraffe' ? 1.7 : 2.15,
+      energy: 78 + Math.random() * 20,
+      hunger: 74 + Math.random() * 24,
+      sleepBlend: 0
+    };
+
+    if (animal.state === 'hopping' || animal.state === 'walking') {
+      this.pickNextTarget(animal, 'walking');
+    }
+
+    model.root.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.userData.clickType = 'animal';
+        obj.userData.animalRef = animal;
+        this.pickables.push(obj);
+      }
+    });
+
+    this.animals.push(animal);
+    return animal;
+  }
+
+  getRabbits() {
+    return this.animals.filter((a) => a.enclosure.id === 'rabbit');
   }
 
   pickNextTarget(animal, mode) {
     const enc = animal.enclosure;
+    const bowl = this.enclosureSystem.waterBowls?.get(enc.id);
+    if (mode === 'drinking' && bowl) {
+      const ang = Math.random() * Math.PI * 2;
+      animal.targetX = bowl.x + Math.cos(ang) * 1.05;
+      animal.targetZ = bowl.z + Math.sin(ang) * 1.05;
+      return;
+    }
     if (mode === 'drinking' && enc.waterHole) {
       const ang = Math.random() * Math.PI * 2;
       animal.targetX = enc.waterHole.x + Math.cos(ang) * (enc.waterHole.rx * 1.05);
@@ -97,12 +127,13 @@ export class AnimalSystem {
       const spots = this.enclosureSystem.feedSpots.get(enc.id);
       if (spots && spots.length > 0) {
         const sp = spots[Math.floor(Math.random() * spots.length)];
-        animal.targetX = sp.x + (Math.random() - 0.5) * 2.5;
-        animal.targetZ = sp.z + (Math.random() - 0.5) * 2.5;
+        const spread = enc.id === 'rabbit' ? 1.4 : 2.5;
+        animal.targetX = sp.x + (Math.random() - 0.5) * spread;
+        animal.targetZ = sp.z + (Math.random() - 0.5) * spread;
         return;
       }
     }
-    // General roam inside safe inner 76% of enclosure
+    // General roam inside safe inner 76% of enclosure (randomly changing direction)
     for (let k = 0; k < 15; k++) {
       const ang = Math.random() * Math.PI * 2;
       const rad = 0.15 + Math.random() * 0.62;
@@ -124,11 +155,40 @@ export class AnimalSystem {
       a.stateTimer -= dt;
 
       if (a.stateTimer <= 0) {
-        // Transition to next realistic behavior
+        const isRabbit = a.enclosure.id === 'rabbit';
+        const hasDrink = Boolean(a.enclosure.waterHole || this.enclosureSystem.waterBowls?.get(a.enclosure.id));
         const r = Math.random();
-        if (isNight && r < 0.65) {
+        if (isNight && r < 0.62) {
           a.state = 'sleeping';
           a.stateTimer = 8 + Math.random() * 10;
+        } else if (isRabbit) {
+          if (r < 0.30) {
+            a.state = 'hopping';
+            a.speed = 2.65;
+            this.pickNextTarget(a, 'walking');
+            a.stateTimer = 4 + Math.random() * 4.5;
+          } else if (r < 0.48) {
+            a.state = 'walking';
+            a.speed = 1.45;
+            this.pickNextTarget(a, 'walking');
+            a.stateTimer = 4.5 + Math.random() * 4;
+          } else if (r < 0.66) {
+            a.state = 'moving_to_eat';
+            a.speed = 2.1;
+            this.pickNextTarget(a, 'eating');
+            a.stateTimer = 8;
+          } else if (r < 0.79 && hasDrink) {
+            a.state = 'moving_to_drink';
+            a.speed = 2.0;
+            this.pickNextTarget(a, 'drinking');
+            a.stateTimer = 8;
+          } else if (r < 0.92) {
+            a.state = 'sitting';
+            a.stateTimer = 3.5 + Math.random() * 4;
+          } else {
+            a.state = 'sleeping';
+            a.stateTimer = 6 + Math.random() * 6;
+          }
         } else if (r < 0.42) {
           a.state = 'walking';
           this.pickNextTarget(a, 'walking');
@@ -137,7 +197,7 @@ export class AnimalSystem {
           a.state = 'moving_to_eat';
           this.pickNextTarget(a, 'eating');
           a.stateTimer = 10;
-        } else if (r < 0.82 && a.enclosure.waterHole) {
+        } else if (r < 0.82 && hasDrink) {
           a.state = 'moving_to_drink';
           this.pickNextTarget(a, 'drinking');
           a.stateTimer = 10;
@@ -150,29 +210,32 @@ export class AnimalSystem {
         }
       }
 
-      const isMoving = a.state === 'walking' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
+      const isMoving = a.state === 'walking' || a.state === 'hopping' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
       if (isMoving) {
         const dx = a.targetX - a.x;
         const dz = a.targetZ - a.z;
         const dist = Math.hypot(dx, dz);
 
-        if (dist < 0.85) {
+        if (dist < 0.75) {
           if (a.state === 'moving_to_eat') {
             a.state = 'eating';
             a.stateTimer = 4.5 + Math.random() * 4;
           } else if (a.state === 'moving_to_drink') {
             a.state = 'drinking';
             a.stateTimer = 4.0 + Math.random() * 3.5;
-            // Face water hole center
-            if (a.enclosure.waterHole) {
+            const bowl = this.enclosureSystem.waterBowls?.get(a.enclosure.id);
+            if (bowl) {
+              a.yaw = Math.atan2(bowl.x - a.x, bowl.z - a.z);
+            } else if (a.enclosure.waterHole) {
               a.yaw = Math.atan2(a.enclosure.waterHole.x - a.x, a.enclosure.waterHole.z - a.z);
             }
           } else {
-            a.state = 'idle_look';
+            a.state = a.enclosure.id === 'rabbit' ? 'sitting' : 'idle_look';
             a.stateTimer = 2.5 + Math.random() * 3;
           }
         } else {
           // Separation from enclosure peers
+          const sepRadius = a.enclosure.id === 'rabbit' ? 1.55 : 3.4;
           let sepX = 0;
           let sepZ = 0;
           for (const other of this.animals) {
@@ -180,8 +243,8 @@ export class AnimalSystem {
             const ox = a.x - other.x;
             const oz = a.z - other.z;
             const od = Math.hypot(ox, oz);
-            if (od > 0.001 && od < 3.4) {
-              const push = (3.4 - od) / 3.4;
+            if (od > 0.001 && od < sepRadius) {
+              const push = (sepRadius - od) / sepRadius;
               sepX += (ox / od) * push * 1.6;
               sepZ += (oz / od) * push * 1.6;
             }
@@ -214,52 +277,73 @@ export class AnimalSystem {
   animateAnimal(a, dt, isMoving) {
     const m = a.model;
     const terrainY = getTerrainHeight(a.x, a.z);
+    const isRabbit = a.enclosure.id === 'rabbit';
+    const now = performance.now();
 
-    // Sleeping lie-down transition
+    // Sleeping & sitting transitions
     const targetSleep = a.state === 'sleeping' ? 1 : 0;
     a.sleepBlend += (targetSleep - a.sleepBlend) * Math.min(1, dt * 3.5);
+    const targetSit = a.state === 'sitting' ? 1 : 0;
+    a.sitBlend = (a.sitBlend || 0) + (targetSit - (a.sitBlend || 0)) * Math.min(1, dt * 4.5);
 
     m.root.position.set(a.x, terrainY, a.z);
     m.root.rotation.y = a.yaw;
 
-    // Lower body when sleeping
-    m.bodyPivot.position.y = -a.sleepBlend * (m.baseY * 0.48);
-    m.bodyPivot.rotation.z = a.sleepBlend * 0.14;
+    // Lower body when sleeping, or tilt upright when sitting
+    m.bodyPivot.position.y = -a.sleepBlend * (m.baseY * 0.48) + a.sitBlend * 0.04;
+    m.bodyPivot.rotation.z = isRabbit ? 0 : a.sleepBlend * 0.14;
+    m.bodyPivot.rotation.x = isRabbit ? -a.sitBlend * 0.34 : 0;
 
     if (isMoving && a.sleepBlend < 0.2) {
-      a.walkPhase += dt * a.speed * 4.0;
-      const swing = Math.sin(a.walkPhase) * 0.42;
-      // Diagonal quadruped gait (FL/BR together, FR/BL opposite)
-      if (m.legs.length >= 4) {
-        m.legs[0].rotation.x = swing;
-        m.legs[3].rotation.x = swing;
-        m.legs[1].rotation.x = -swing;
-        m.legs[2].rotation.x = -swing;
+      if (isRabbit && (a.state === 'hopping' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink')) {
+        // Authentic Rabbit Bounding Hop Arc!
+        a.walkPhase += dt * a.speed * 3.6;
+        const hopSin = Math.abs(Math.sin(a.walkPhase));
+        const hopPitch = Math.cos(a.walkPhase) * 0.26;
+        m.bodyPivot.position.y += hopSin * 0.36;
+        m.bodyPivot.rotation.x += hopPitch;
+
+        if (m.legs.length >= 4) {
+          const frontReach = Math.sin(a.walkPhase + 0.4) * 0.65;
+          const hindKick = -Math.sin(a.walkPhase) * 0.72;
+          m.legs[0].rotation.x = frontReach;
+          m.legs[1].rotation.x = frontReach;
+          m.legs[2].rotation.x = hindKick;
+          m.legs[3].rotation.x = hindKick;
+        }
+        m.headPivot.rotation.x = -hopPitch * 0.4;
+        m.headPivot.rotation.y = 0;
+      } else {
+        a.walkPhase += dt * a.speed * 4.0;
+        const swing = Math.sin(a.walkPhase) * 0.42;
+        if (m.legs.length >= 4) {
+          m.legs[0].rotation.x = swing;
+          m.legs[3].rotation.x = swing;
+          m.legs[1].rotation.x = -swing;
+          m.legs[2].rotation.x = -swing;
+        }
+        m.bodyPivot.position.y += Math.abs(Math.sin(a.walkPhase)) * (isRabbit ? 0.04 : 0.06);
+        m.headPivot.rotation.x = Math.sin(a.walkPhase * 2) * 0.05;
+        m.headPivot.rotation.y = 0;
       }
-      // Subtle gait body bob & head bob
-      m.bodyPivot.position.y += Math.abs(Math.sin(a.walkPhase)) * 0.06;
-      m.headPivot.rotation.x = Math.sin(a.walkPhase * 2) * 0.05;
-      m.headPivot.rotation.y = 0;
     } else {
-      // Relax legs (or tuck when sleeping)
       for (let i = 0; i < m.legs.length; i++) {
-        const tuck = a.sleepBlend * (i < 2 ? -1.1 : 1.1);
+        const tuck = a.sleepBlend * (i < 2 ? -1.1 : 1.1) + (isRabbit && i < 2 ? a.sitBlend * -0.45 : 0);
         m.legs[i].rotation.x += (tuck - m.legs[i].rotation.x) * Math.min(1, dt * 5);
       }
 
       if (a.state === 'eating' || a.state === 'drinking') {
-        // Giraffe grazes raised feeder gently, others dip head down
-        const dip = a.enclosure.id === 'giraffe' && a.state === 'eating' ? 0.22 : 0.72;
-        const chew = Math.sin(performance.now() * 0.006) * 0.1;
-        m.headPivot.rotation.x += (dip + chew - m.headPivot.rotation.x) * Math.min(1, dt * 4);
-      } else if (a.state === 'idle_look') {
-        const look = Math.sin(performance.now() * 0.0014 + a.walkPhase) * 0.35;
-        m.headPivot.rotation.x += (0.04 - m.headPivot.rotation.x) * Math.min(1, dt * 4);
+        const dip = a.enclosure.id === 'giraffe' && a.state === 'eating' ? 0.22 : (isRabbit ? 0.48 : 0.72);
+        const chew = Math.sin(now * (isRabbit ? 0.014 : 0.006)) * (isRabbit ? 0.08 : 0.1);
+        m.headPivot.rotation.x += (dip + chew - m.headPivot.rotation.x) * Math.min(1, dt * 5);
+      } else if (a.state === 'sitting' || a.state === 'idle_look') {
+        const look = Math.sin(now * 0.0018 + a.walkPhase) * 0.38;
+        const targetHeadX = isRabbit ? a.sitBlend * 0.25 : 0.04;
+        m.headPivot.rotation.x += (targetHeadX - m.headPivot.rotation.x) * Math.min(1, dt * 4);
         m.headPivot.rotation.y += (look - m.headPivot.rotation.y) * Math.min(1, dt * 3);
       } else if (a.state === 'sleeping') {
-        m.headPivot.rotation.x += (0.45 - m.headPivot.rotation.x) * Math.min(1, dt * 3);
-        // Gentle breathing
-        const breath = 1 + Math.sin(performance.now() * 0.002 + a.walkPhase) * 0.025;
+        m.headPivot.rotation.x += (0.38 - m.headPivot.rotation.x) * Math.min(1, dt * 3);
+        const breath = 1 + Math.sin(now * 0.0024 + a.walkPhase) * 0.03;
         m.bodyPivot.scale.set(breath, 1, 1);
       }
     }
@@ -268,17 +352,39 @@ export class AnimalSystem {
       m.bodyPivot.scale.set(1, 1, 1);
     }
 
-    // Tail swish
-    m.tailPivot.rotation.z = Math.sin(performance.now() * 0.004 + a.walkPhase) * 0.22;
+    // Tail swish / cotton tail wiggle
+    m.tailPivot.rotation.z = Math.sin(now * 0.004 + a.walkPhase) * 0.22;
 
-    // Elephant ears flap & trunk swings/curls
-    if (m.earL && m.earR) {
-      const flap = Math.sin(performance.now() * 0.0026 + a.walkPhase) * 0.18;
+    // Rabbit animated ears, twitching nose & natural eye blinking!
+    if (isRabbit && m.earL && m.earR) {
+      const earBase = a.sleepBlend * -0.95 + a.sitBlend * 0.22 - (a.state === 'hopping' ? Math.sin(a.walkPhase) * 0.25 : 0);
+      const earTwitch = Math.sin(now * 0.005 + a.walkPhase) * 0.08;
+      m.earL.rotation.x = -0.16 + earBase + earTwitch;
+      m.earR.rotation.x = -0.16 + earBase - earTwitch * 0.8;
+
+      if (m.noseMesh) {
+        const sniff = Math.sin(now * 0.022 + a.walkPhase);
+        m.noseMesh.position.y = 0.025 + sniff * 0.004;
+        m.noseMesh.scale.set(1.1 + sniff * 0.08, 0.85, 0.9);
+      }
+
+      if (m.eyes && m.eyes.length > 0) {
+        a.blinkTimer -= dt;
+        if (a.blinkTimer < -0.14) a.blinkTimer = 2.4 + Math.random() * 3.2;
+        const eyeScaleY = a.state === 'sleeping' || a.blinkTimer < 0 ? 0.12 : 1.0;
+        for (const eyeGrp of m.eyes) {
+          eyeGrp.scale.y = eyeScaleY;
+        }
+      }
+    } else if (m.earL && m.earR) {
+      // Elephant ear flap
+      const flap = Math.sin(now * 0.0026 + a.walkPhase) * 0.18;
       m.earL.rotation.y = flap;
       m.earR.rotation.y = -flap;
     }
+
     if (m.trunkSegments.length === 3) {
-      const t = performance.now() * 0.0025 + a.walkPhase;
+      const t = now * 0.0025 + a.walkPhase;
       const drinkBend = a.state === 'drinking' ? -0.45 : 0;
       m.trunkSegments[0].rotation.x = drinkBend + Math.sin(t) * 0.18;
       m.trunkSegments[1].rotation.x = drinkBend * 0.6 + Math.cos(t * 1.2) * 0.22;

@@ -23,6 +23,7 @@ class ZooTycoonApp {
     this.worldState = new WorldState();
     this.clock = new THREE.Clock();
     this.selected = null;
+    this.placingRabbit = false;
 
     this.initRendererAndScene();
     this.buildWorld();
@@ -142,13 +143,14 @@ class ZooTycoonApp {
       this.raycaster.setFromCamera(ndc, this.camera);
 
       const candidates = [
+        ...this.enclosureSystem.pickables,
         ...this.archSystem.interactables,
         ...this.animalSystem.pickables,
         ...this.visitorSystem.pickables
       ];
       const hits = this.raycaster.intersectObjects(candidates, false);
       if (hits.length > 0) {
-        this.handleSelection(hits[0].object.userData);
+        this.handleSelection(hits[0].object.userData, hits[0].point);
       }
     });
 
@@ -203,10 +205,65 @@ class ZooTycoonApp {
     document.getElementById('insp-close').addEventListener('click', () => {
       this.closeInspector();
     });
+
+    // Animal Management Panel Controls
+    const mgrPanel = document.getElementById('animal-manager-panel');
+    document.getElementById('btn-animal-mgr').addEventListener('click', () => {
+      mgrPanel.classList.toggle('hidden');
+      this.updateAnimalManagerUI();
+    });
+    document.getElementById('mgr-close').addEventListener('click', () => {
+      mgrPanel.classList.add('hidden');
+      this.setPlaceMode(false);
+    });
+    document.getElementById('btn-buy-rabbit').addEventListener('click', () => {
+      this.buyAndPlaceRabbit();
+    });
+    document.getElementById('btn-place-rabbit').addEventListener('click', () => {
+      this.setPlaceMode(!this.placingRabbit);
+      if (this.placingRabbit) {
+        this.camCtrl.flyToPreset(CAMERA_PRESETS.rabbit);
+      }
+    });
+    document.getElementById('btn-cancel-place').addEventListener('click', () => {
+      this.setPlaceMode(false);
+    });
   }
 
-  handleSelection(data) {
+  setPlaceMode(active) {
+    this.placingRabbit = active;
+    const banner = document.getElementById('place-mode-banner');
+    if (banner) banner.classList.toggle('hidden', !active);
+    this.canvas.style.cursor = active ? 'crosshair' : 'grab';
+  }
+
+  buyAndPlaceRabbit(x = null, z = null) {
+    const rabbitSpec = ENCLOSURE_SPECS.find((e) => e.id === 'rabbit');
+    if (!rabbitSpec) return;
+    const cost = rabbitSpec.cost || 350;
+    if (!this.worldState.spendCash(cost)) {
+      this.showToast(`⚠️ Need $${cost} to purchase a European Rabbit.`);
+      this.setPlaceMode(false);
+      return;
+    }
+    const rabbit = this.animalSystem.spawnSingleAnimal(rabbitSpec, null, x, z);
+    rabbitSpec.animalCount = this.animalSystem.getRabbits().length;
+    this.showToast(`🐰 Welcome ${rabbit.name}! (${rabbitSpec.animalCount} Rabbits in Fluffy Rabbit Meadow)`);
+    this.updateAnimalManagerUI();
+  }
+
+  handleSelection(data, point = null) {
     if (!data) return;
+    if (data.clickType === 'rabbit_ground') {
+      if (this.placingRabbit && point) {
+        this.buyAndPlaceRabbit(point.x, point.z);
+        this.setPlaceMode(false);
+      } else {
+        document.getElementById('animal-manager-panel').classList.remove('hidden');
+        this.updateAnimalManagerUI();
+      }
+      return;
+    }
     if (data.clickType === 'animal') {
       this.openAnimalInspector(data.animalRef);
     } else if (data.clickType === 'visitor') {
@@ -224,12 +281,14 @@ class ZooTycoonApp {
     document.getElementById('insp-title').textContent = `${animal.name} — ${animal.species}`;
 
     const stateLabel = {
-      walking: 'Roaming Habitat',
-      moving_to_eat: 'Heading to Feeder',
-      eating: 'Eating & Browsing',
-      moving_to_drink: 'Heading to Waterhole',
+      walking: 'Walking Meadow',
+      hopping: 'Hopping & Bounding 🐇',
+      sitting: 'Sitting & Looking Around',
+      moving_to_eat: 'Heading to Carrots & Hay',
+      eating: 'Nibbling Food & Grass',
+      moving_to_drink: 'Heading to Water Bowl',
       drinking: 'Drinking Water',
-      sleeping: 'Resting / Sleeping',
+      sleeping: 'Curled Up Sleeping 💤',
       idle_look: 'Observing Guests'
     }[animal.state] || animal.state;
 
@@ -252,7 +311,7 @@ class ZooTycoonApp {
     this.selected = { type: 'visitor', ref: visitor };
     const panel = document.getElementById('inspector-panel');
     panel.classList.remove('hidden');
-    document.getElementById('insp-badge').textContent = 'ZOO VISITOR';
+    document.getElementById('insp-badge').textContent = visitor.isChild ? 'CHILD VISITOR' : 'ZOO VISITOR';
     document.getElementById('insp-title').textContent = `Guest: ${visitor.name}`;
 
     const modeLabel = {
@@ -263,6 +322,7 @@ class ZooTycoonApp {
       explore_food: 'Heading to Food Court',
       explore_poi: 'Strolling Scenic Paths',
       viewing: visitor.targetEnclosure ? `Watching ${visitor.targetEnclosure.species}` : 'Relaxing',
+      happy_child: 'Reacting Happily to Rabbits! 🎉',
       photo: 'Taking Wildlife Photos 📸'
     }[visitor.mode] || visitor.mode;
 
@@ -319,16 +379,17 @@ class ZooTycoonApp {
       this.scene.remove(grp);
     }
 
-    // Build full live habitat & spawn Rhinos or Grizzly Bears!
+    // Prepare unlocked plot without spawning non-rabbit species yet
     const newSpec = {
-      id: expId === 'west' ? 'rhino' : 'bear',
+      id: expId === 'west' ? 'reserved_west' : 'reserved_east',
       name: exp.name,
       species: exp.species,
-      badge: 'EXPANSION HABITAT',
+      badge: 'RESERVED EXPANSION',
       center: exp.center,
       rx: exp.rx - 1,
       rz: exp.rz - 1,
-      animalCount: 2,
+      animalCount: 0,
+      active: false,
       viewPoints: [
         { x: expId === 'west' ? -78 : 82, z: expId === 'west' ? 56 : -10 }
       ]
@@ -336,8 +397,7 @@ class ZooTycoonApp {
 
     ENCLOSURE_SPECS.push(newSpec);
     this.enclosureSystem.buildEnclosure(newSpec);
-    this.animalSystem.spawnAnimalsForEnclosure(newSpec);
-    this.showToast(`🎉 Unlocked ${exp.name} with ${exp.species}s!`);
+    this.showToast(`🛠️ Cleared ${exp.name} for future animal expansion!`);
     this.closeInspector();
   }
 
@@ -382,6 +442,31 @@ class ZooTycoonApp {
     document.getElementById('ui-visitors').innerHTML = `${inside} <small>(${q} queue)</small>`;
 
     this.updateTimeHUD();
+    if (!document.getElementById('animal-manager-panel').classList.contains('hidden')) {
+      this.updateAnimalManagerUI();
+    }
+  }
+
+  updateAnimalManagerUI() {
+    const rabbits = this.animalSystem.getRabbits();
+    const qtyEl = document.getElementById('mgr-rabbit-qty');
+    const statusEl = document.getElementById('mgr-rabbit-status');
+    const behavEl = document.getElementById('mgr-rabbit-behav');
+    if (qtyEl) qtyEl.textContent = `${rabbits.length}`;
+    if (statusEl) statusEl.textContent = rabbits.length > 0 ? 'Healthy • Thriving' : 'Empty Habitat';
+    if (behavEl) {
+      const states = [...new Set(rabbits.map((r) => ({
+        hopping: 'Hopping',
+        walking: 'Walking',
+        eating: 'Eating',
+        moving_to_eat: 'Foraging',
+        drinking: 'Drinking',
+        moving_to_drink: 'Thirsty',
+        sitting: 'Sitting',
+        sleeping: 'Sleeping'
+      }[r.state] || r.state)))];
+      behavEl.textContent = states.slice(0, 3).join(', ') || 'Resting';
+    }
   }
 
   animate() {

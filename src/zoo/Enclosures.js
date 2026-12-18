@@ -7,6 +7,8 @@ export class EnclosureSystem {
     this.textures = textures;
     this.enclosureGroups = new Map();
     this.feedSpots = new Map(); // enclosureId -> Array<{x,z}>
+    this.waterBowls = new Map(); // enclosureId -> {x,z}
+    this.pickables = [];
 
     this.concreteMat = new THREE.MeshStandardMaterial({
       map: this.textures.concrete,
@@ -51,6 +53,10 @@ export class EnclosureSystem {
   }
 
   buildEnclosure(spec) {
+    if (spec.fenceStyle === 'wooden') {
+      this.buildRabbitEnclosure(spec);
+      return;
+    }
     const grp = new THREE.Group();
     const { x: cx, z: cz } = spec.center;
     const segCount = 44;
@@ -180,10 +186,11 @@ export class EnclosureSystem {
     const shelter = this.createShelter(shelterX, shelterZ, toCenterAngle);
     grp.add(shelter);
 
-    // Info Signboard outside viewing fence
+    // Info Signboard outside viewing fence (only mark active if animals present or future)
     if (spec.viewPoints && spec.viewPoints.length > 0) {
       const vp = spec.viewPoints[0];
-      const info = this.createInfoPlaque(vp.x, vp.z, spec.name, spec.species);
+      const label = spec.active === false ? `${spec.name} (Reserved)` : spec.name;
+      const info = this.createInfoPlaque(vp.x, vp.z, label, spec.active === false ? 'Coming Soon' : spec.species);
       grp.add(info);
     }
 
@@ -290,5 +297,262 @@ export class EnclosureSystem {
 
     grp.position.set(x + 1.2, 0.05, z + 0.6);
     return grp;
+  }
+
+  buildRabbitEnclosure(spec) {
+    const grp = new THREE.Group();
+    const { x: cx, z: cz } = spec.center;
+    const segCount = 36;
+    const fenceHeight = 1.32;
+
+    const timberMat = new THREE.MeshStandardMaterial({
+      map: this.textures.wood,
+      color: '#9c6e46',
+      roughness: 0.84
+    });
+    const darkTimberMat = new THREE.MeshStandardMaterial({
+      map: this.textures.wood,
+      color: '#6e492b',
+      roughness: 0.88
+    });
+
+    // Clickable lush green meadow pad inside the wooden fence (for rabbit placement & inspection)
+    const meadowGeo = new THREE.CircleGeometry(1, 36);
+    meadowGeo.rotateX(-Math.PI / 2);
+    const meadowMat = new THREE.MeshStandardMaterial({
+      color: '#5c933f',
+      roughness: 0.94
+    });
+    const meadow = new THREE.Mesh(meadowGeo, meadowMat);
+    meadow.scale.set(spec.rx * 0.96, 1, spec.rz * 0.96);
+    meadow.position.set(cx, 0.025, cz);
+    meadow.receiveShadow = true;
+    meadow.userData = { clickType: 'rabbit_ground', enclosureSpec: spec };
+    grp.add(meadow);
+    this.pickables.push(meadow);
+
+    // Build rustic wooden post-and-rail fence + lower wire mesh guard around perimeter
+    const pts = [];
+    for (let i = 0; i < segCount; i++) {
+      const a = (i / segCount) * Math.PI * 2;
+      pts.push({
+        a,
+        x: cx + Math.cos(a) * spec.rx,
+        z: cz + Math.sin(a) * spec.rz
+      });
+    }
+
+    const gateIdx = 9; // South-facing wooden keeper gate
+    for (let i = 0; i < segCount; i++) {
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) % segCount];
+      const midX = (p1.x + p2.x) * 0.5;
+      const midZ = (p1.z + p2.z) * 0.5;
+      const dx = p2.x - p1.x;
+      const dz = p2.z - p1.z;
+      const segLen = Math.hypot(dx, dz);
+      const yaw = -Math.atan2(dz, dx);
+
+      // Wooden fence post
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, fenceHeight + 0.15, 7), darkTimberMat);
+      post.position.set(p1.x, (fenceHeight + 0.15) * 0.5, p1.z);
+      post.castShadow = true;
+      grp.add(post);
+
+      // Post cap bevel
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.12, 7), timberMat);
+      cap.position.set(p1.x, fenceHeight + 0.18, p1.z);
+      grp.add(cap);
+
+      const railMat = i === gateIdx ? darkTimberMat : timberMat;
+      // Top & middle horizontal wooden rails
+      for (const ry of [0.46, 0.96, 1.24]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.05, 0.1, 0.08), railMat);
+        rail.position.set(midX, ry, midZ);
+        rail.rotation.y = yaw;
+        rail.castShadow = true;
+        grp.add(rail);
+      }
+
+      if (i === gateIdx) {
+        // Cross-brace on wooden keeper gate
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(segLen * 0.95, 0.09, 0.08), darkTimberMat);
+        brace.position.set(midX, 0.8, midZ);
+        brace.rotation.y = yaw;
+        brace.rotation.z = 0.35;
+        grp.add(brace);
+      }
+
+      // Fine protective wire mesh along lower fence so rabbits stay safely inside
+      const meshPanel = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.95), this.meshFenceMat);
+      meshPanel.position.set(midX, 0.48, midZ);
+      meshPanel.rotation.y = yaw;
+      grp.add(meshPanel);
+    }
+
+    // 1. Cozy Wooden Rabbit Hutch / Small Shelter (north-west corner of meadow)
+    const hutch = new THREE.Group();
+    const hX = cx - 4.2;
+    const hZ = cz - 3.6;
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.5, 2.2), timberMat);
+    base.position.y = 0.78;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    hutch.add(base);
+
+    // Pitched shingle roof
+    const rShape = new THREE.Shape();
+    rShape.moveTo(-1.9, 0);
+    rShape.lineTo(0, 1.15);
+    rShape.lineTo(1.9, 0);
+    rShape.closePath();
+    const rGeo = new THREE.ExtrudeGeometry(rShape, { depth: 2.6, bevelEnabled: false });
+    rGeo.translate(0, 0, -1.3);
+    const roof = new THREE.Mesh(
+      rGeo,
+      new THREE.MeshStandardMaterial({ map: this.textures.shingles, roughness: 0.82 })
+    );
+    roof.position.y = 1.48;
+    roof.castShadow = true;
+    hutch.add(roof);
+
+    // Arched dark doorway opening + straw bedding + ramp
+    const doorHole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 0.16, 12),
+      new THREE.MeshStandardMaterial({ color: '#1b1612', roughness: 0.95 })
+    );
+    doorHole.rotation.x = Math.PI / 2;
+    doorHole.position.set(0, 0.55, 1.12);
+    hutch.add(doorHole);
+
+    const straw = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.1, 0.9), this.hayMat);
+    straw.position.set(0, 0.08, 1.45);
+    hutch.add(straw);
+
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 1.2), darkTimberMat);
+    ramp.position.set(0, 0.14, 1.55);
+    ramp.rotation.x = 0.22;
+    ramp.castShadow = true;
+    hutch.add(ramp);
+
+    hutch.position.set(hX, 0.02, hZ);
+    hutch.rotation.y = 0.42;
+    grp.add(hutch);
+
+    // 2. Natural Mossy Rock Cluster
+    const rockMat = new THREE.MeshStandardMaterial({ color: '#7b7870', roughness: 0.9, flatShading: true });
+    const rocks = [
+      [cx + 4.8, cz - 3.2, 1.3, 0.85, 1.1],
+      [cx + 6.1, cz - 2.3, 0.85, 0.55, 0.8],
+      [cx + 3.6, cz - 2.5, 0.7, 0.45, 0.65],
+      [cx - 6.8, cz + 2.2, 1.0, 0.6, 0.85]
+    ];
+    for (const [rx, rz, sx, sy, sz] of rocks) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), rockMat);
+      rock.position.set(rx, sy * 0.4, rz);
+      rock.scale.set(sx, sy, sz);
+      rock.rotation.set(0.2, rx, 0.1);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      grp.add(rock);
+    }
+
+    // 3. Stone Water Bowl (filled with clear shimmering water!)
+    const bowlX = cx + 2.2;
+    const bowlZ = cz + 2.6;
+    const bowlGrp = new THREE.Group();
+    const stoneRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.82, 0.94, 0.28, 16),
+      new THREE.MeshStandardMaterial({ color: '#8a8f94', roughness: 0.82 })
+    );
+    stoneRim.position.y = 0.14;
+    stoneRim.castShadow = true;
+    bowlGrp.add(stoneRim);
+
+    const waterDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.7, 16),
+      new THREE.MeshStandardMaterial({
+        color: '#3ba2b8',
+        roughness: 0.08,
+        metalness: 0.35
+      })
+    );
+    waterDisc.rotation.x = -Math.PI / 2;
+    waterDisc.position.y = 0.29;
+    bowlGrp.add(waterDisc);
+    bowlGrp.position.set(bowlX, 0.02, bowlZ);
+    grp.add(bowlGrp);
+    this.waterBowls.set('rabbit', { x: bowlX, z: bowlZ });
+
+    // 4. Feeding Area: Wooden Feeding Tray + Fresh 3D Carrots & Greens + Hay Rack
+    const feedX = cx - 1.4;
+    const feedZ = cz + 3.2;
+    const feedGrp = new THREE.Group();
+
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.16, 1.15), timberMat);
+    tray.position.y = 0.1;
+    tray.castShadow = true;
+    tray.receiveShadow = true;
+    feedGrp.add(tray);
+
+    const hayBed = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.16, 0.92), this.hayMat);
+    hayBed.position.y = 0.2;
+    feedGrp.add(hayBed);
+
+    // 3D Carrots (orange cones + green leafy tops)
+    const carrotMat = new THREE.MeshStandardMaterial({ color: '#eb6b1c', roughness: 0.65 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#3b8c32', roughness: 0.8 });
+    for (let c = 0; c < 6; c++) {
+      const car = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.42, 7), carrotMat);
+      car.rotation.z = Math.PI / 2;
+      car.rotation.y = (c - 2.5) * 0.45;
+      car.position.set((c - 2.5) * 0.28, 0.31, ((c % 2) - 0.5) * 0.25);
+      car.castShadow = true;
+      feedGrp.add(car);
+
+      const top = new THREE.Mesh(new THREE.DodecahedronGeometry(0.08, 0), leafMat);
+      top.position.set((c - 2.5) * 0.28 + Math.cos(car.rotation.y) * 0.22, 0.33, ((c % 2) - 0.5) * 0.25 - Math.sin(car.rotation.y) * 0.22);
+      feedGrp.add(top);
+    }
+
+    feedGrp.position.set(feedX, 0.02, feedZ);
+    feedGrp.rotation.y = -0.25;
+    grp.add(feedGrp);
+
+    // Second natural grazing patch near center-right
+    const grazeSpot = { x: cx + 4.4, z: cz + 0.6 };
+    this.feedSpots.set('rabbit', [{ x: feedX, z: feedZ }, grazeSpot]);
+
+    // 5. Small Plants, Clover Patches & Wildflowers inside the Rabbit Meadow
+    const plantMat = new THREE.MeshStandardMaterial({ color: '#458432', roughness: 0.85, flatShading: true });
+    const daisyMat = new THREE.MeshStandardMaterial({ color: '#fff7dc', roughness: 0.6 });
+    const pinkFlowerMat = new THREE.MeshStandardMaterial({ color: '#f2789f', roughness: 0.6 });
+
+    for (let p = 0; p < 22; p++) {
+      const ang = (p / 22) * Math.PI * 2 + 0.3;
+      const rad = 0.45 + (p % 4) * 0.11;
+      const px = cx + Math.cos(ang) * (spec.rx * rad);
+      const pz = cz + Math.sin(ang) * (spec.rz * rad);
+
+      const plant = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32 + (p % 3) * 0.1, 0), plantMat);
+      plant.position.set(px, 0.18, pz);
+      plant.scale.set(1.2, 0.72, 1.2);
+      plant.castShadow = true;
+      grp.add(plant);
+
+      if (p % 2 === 0) {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), p % 4 === 0 ? daisyMat : pinkFlowerMat);
+        fl.position.set(px + 0.12, 0.36, pz - 0.1);
+        grp.add(fl);
+      }
+    }
+
+    // 6. Info Plaque right on the visitor path outside the wooden fence
+    const info = this.createInfoPlaque(20, -52.5, spec.name, spec.species);
+    grp.add(info);
+
+    this.enclosureGroups.set(spec.id, grp);
+    this.scene.add(grp);
   }
 }

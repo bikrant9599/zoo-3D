@@ -95,16 +95,62 @@
       <div class="dock-group" id="quick-focus-bar">
         <span class="dock-label">LOCATIONS</span>
         <button class="dock-btn focus-btn" data-target="entrance">🏛️ Gate & Queue</button>
-        <button class="dock-btn focus-btn" data-target="deer">🦌 Deer</button>
-        <button class="dock-btn focus-btn" data-target="zebra">🦓 Zebra</button>
-        <button class="dock-btn focus-btn" data-target="lion">🦁 Lions</button>
-        <button class="dock-btn focus-btn" data-target="elephant">🐘 Elephants</button>
-        <button class="dock-btn focus-btn" data-target="giraffe">🦒 Giraffes</button>
-        <button class="dock-btn focus-btn" data-target="tiger">🐯 Tigers</button>
+        <button class="dock-btn focus-btn" data-target="rabbit">🐰 Rabbits</button>
         <button class="dock-btn focus-btn" data-target="foodcourt">🍔 Food & Lake</button>
         <button class="dock-btn focus-btn" data-target="parking">🚌 Parking</button>
       </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group">
+        <span class="dock-label">MANAGEMENT</span>
+        <button id="btn-animal-mgr" class="dock-btn gold-btn" title="Open Animal Management (Buy & Place Rabbits)">
+          🐾 Animal Manager
+        </button>
+      </div>
     </nav>
+
+    <!-- Animal Management Panel (Rabbit Only Initially + Future Expansion Slot) -->
+    <aside id="animal-manager-panel" class="hidden">
+      <div class="inspector-header">
+        <div>
+          <div class="inspector-badge">ANIMAL MANAGEMENT</div>
+          <h2>Zoo Wildlife Roster</h2>
+        </div>
+        <button id="mgr-close" title="Close">✕</button>
+      </div>
+
+      <div class="species-card">
+        <div class="species-head">
+          <div class="species-icon">🐰</div>
+          <div>
+            <div class="species-name">European Rabbit</div>
+            <div class="species-habitat">Fluffy Rabbit Meadow</div>
+          </div>
+          <div class="species-cost">$350</div>
+        </div>
+
+        <div class="inspector-body" id="rabbit-mgr-stats">
+          <div class="insp-row"><span>Quantity</span><span id="mgr-rabbit-qty">4</span></div>
+          <div class="insp-row"><span>Status</span><span id="mgr-rabbit-status" class="status-ok">Healthy • Active</span></div>
+          <div class="insp-row"><span>Behaviours</span><span id="mgr-rabbit-behav">Hopping, Eating</span></div>
+        </div>
+
+        <div class="inspector-actions">
+          <button class="insp-btn gold" id="btn-buy-rabbit">+ Buy Rabbit ($350)</button>
+          <button class="insp-btn" id="btn-place-rabbit">📍 Place on Click</button>
+        </div>
+        <div id="place-mode-banner" class="place-banner hidden">
+          Click anywhere inside the <b>Fluffy Rabbit Meadow</b> wooden fence to place a rabbit ($350).
+          <button id="btn-cancel-place">Cancel</button>
+        </div>
+      </div>
+
+      <div class="future-card">
+        <div class="future-title">Future Species Expansion</div>
+        <div class="future-sub">Reserved habitats are prepared on the map. Additional species will unlock in upcoming phases.</div>
+      </div>
+    </aside>
 
     <!-- Right-side Inspector & Expansion Panel -->
     <aside id="inspector-panel" class="hidden">

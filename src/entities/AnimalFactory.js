@@ -39,11 +39,155 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     tailPivot: new THREE.Group(),
     earL: null,
     earR: null,
+    noseMesh: null,
+    eyes: [],
     trunkSegments: [],
     baseY: 0
   };
 
-  if (speciesId === 'elephant') {
+  if (speciesId === 'rabbit') {
+    const palettes = [
+      { fur: '#9d7453', belly: '#ebe0d1', earInner: '#e6a6a6' }, // Agouti brown
+      { fur: '#f0e9da', belly: '#ffffff', earInner: '#f0b2b8' }, // Ivory cream
+      { fur: '#c79b6d', belly: '#f5ece0', earInner: '#eab0ae' }, // Cottontail tan
+      { fur: '#84888f', belly: '#e2e5ea', earInner: '#dfa8ae' }, // Slate grey
+      { fur: '#7d4d2f', belly: '#f5f1ea', earInner: '#e5a4a4' }  // Chestnut Dutch
+    ];
+    const pal = palettes[variant % palettes.length];
+    const furMat = new THREE.MeshStandardMaterial({ color: pal.fur, roughness: 0.88 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: pal.belly, roughness: 0.9 });
+    const earInnerMat = new THREE.MeshStandardMaterial({ color: pal.earInner, roughness: 0.82 });
+    const noseMat = new THREE.MeshStandardMaterial({ color: '#e58e98', roughness: 0.45 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: '#141110', roughness: 0.12, metalness: 0.25 });
+    const glintMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+
+    const bodyH = 0.26;
+    parts.baseY = bodyH;
+
+    // Plump hindquarters / haunch + tapered torso + fluffy chest bib
+    const haunch = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 14), furMat);
+    haunch.scale.set(0.92, 0.9, 1.15);
+    haunch.position.set(0, bodyH + 0.02, -0.1);
+    haunch.castShadow = true;
+    haunch.receiveShadow = true;
+    bodyPivot.add(haunch);
+
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 14), furMat);
+    torso.scale.set(0.86, 0.84, 1.25);
+    torso.position.set(0, bodyH + 0.03, 0.06);
+    torso.castShadow = true;
+    bodyPivot.add(torso);
+
+    const chestBib = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), bellyMat);
+    chestBib.scale.set(0.85, 0.82, 0.92);
+    chestBib.position.set(0, bodyH - 0.01, 0.23);
+    bodyPivot.add(chestBib);
+
+    // Head Pivot
+    parts.headPivot.position.set(0, bodyH + 0.16, 0.26);
+    bodyPivot.add(parts.headPivot);
+
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), furMat);
+    skull.scale.set(0.92, 0.88, 1.08);
+    skull.position.set(0, 0.04, 0.06);
+    skull.castShadow = true;
+    parts.headPivot.add(skull);
+
+    // Chubby cheeks & snout
+    const cheeks = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), furMat);
+    cheeks.scale.set(1.08, 0.8, 0.95);
+    cheeks.position.set(0, 0.01, 0.14);
+    parts.headPivot.add(cheeks);
+
+    // Twitching Pink Nose
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), noseMat);
+    nose.scale.set(1.1, 0.85, 0.9);
+    nose.position.set(0, 0.025, 0.245);
+    parts.headPivot.add(nose);
+    parts.noseMesh = nose;
+
+    // Expressive Glossy Dark Eyes with White Highlight Glint
+    for (const s of [-1, 1]) {
+      const eyeGrp = new THREE.Group();
+      eyeGrp.position.set(s * 0.105, 0.075, 0.145);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), eyeMat);
+      eyeGrp.add(eye);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), glintMat);
+      glint.position.set(s * 0.008, 0.01, 0.022);
+      eyeGrp.add(glint);
+      parts.headPivot.add(eyeGrp);
+      parts.eyes.push(eyeGrp);
+    }
+
+    // Long Articulated Rabbit Ears (outer fur + pink inner groove)
+    for (const s of [-1, 1]) {
+      const earPivot = new THREE.Group();
+      earPivot.position.set(s * 0.065, 0.14, 0.02);
+
+      const outerEar = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), furMat);
+      outerEar.scale.set(0.68, 2.55, 0.42);
+      outerEar.position.set(0, 0.13, 0);
+      outerEar.castShadow = true;
+      earPivot.add(outerEar);
+
+      const innerEar = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), earInnerMat);
+      innerEar.scale.set(0.55, 2.1, 0.25);
+      innerEar.position.set(0, 0.13, 0.016);
+      earPivot.add(innerEar);
+
+      earPivot.rotation.z = s * -0.18;
+      earPivot.rotation.x = -0.16;
+      parts.headPivot.add(earPivot);
+      if (s < 0) parts.earL = earPivot;
+      else parts.earR = earPivot;
+    }
+
+    // Articulated Front Paws (legs[0], legs[1])
+    for (const s of [-1, 1]) {
+      const fLeg = new THREE.Group();
+      fLeg.position.set(s * 0.095, bodyH - 0.02, 0.19);
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.2, 8), furMat);
+      limb.position.y = -0.1;
+      limb.castShadow = true;
+      fLeg.add(limb);
+      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), bellyMat);
+      paw.scale.set(0.9, 0.6, 1.3);
+      paw.position.set(0, -0.2, 0.02);
+      fLeg.add(paw);
+      bodyPivot.add(fLeg);
+      parts.legs.push(fLeg);
+    }
+
+    // Articulated Muscular Hind Legs + Long Foot Pads (legs[2], legs[3])
+    for (const s of [-1, 1]) {
+      const hLeg = new THREE.Group();
+      hLeg.position.set(s * 0.145, bodyH - 0.02, -0.12);
+      const thigh = new THREE.Mesh(new THREE.SphereGeometry(0.088, 10, 10), furMat);
+      thigh.scale.set(0.72, 1.05, 1.28);
+      thigh.position.set(0, -0.06, -0.02);
+      thigh.castShadow = true;
+      hLeg.add(thigh);
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), bellyMat);
+      foot.scale.set(0.75, 0.45, 2.15);
+      foot.position.set(0, -0.19, 0.08);
+      foot.castShadow = true;
+      hLeg.add(foot);
+      bodyPivot.add(hLeg);
+      parts.legs.push(hLeg);
+    }
+
+    // Fluffy White Cotton Tail
+    parts.tailPivot.position.set(0, bodyH + 0.02, -0.34);
+    const puffTail = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), bellyMat);
+    puffTail.position.set(0, 0.02, -0.03);
+    puffTail.castShadow = true;
+    parts.tailPivot.add(puffTail);
+    bodyPivot.add(parts.tailPivot);
+
+    // Readable tycoon scale (slightly plump & crisp from aerial & close-up angles)
+    const scale = 1.15 + (variant % 3) * 0.12;
+    root.scale.setScalar(scale);
+  } else if (speciesId === 'elephant') {
     const hideMat = new THREE.MeshStandardMaterial({
       map: textures.elephantHide,
       color: variant % 2 === 0 ? '#6e6963' : '#5e5953',

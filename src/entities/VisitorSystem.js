@@ -134,7 +134,22 @@ export class VisitorSystem {
     head.castShadow = true;
     bodyPivot.add(head);
 
-    if (idx % 4 === 1) {
+    const isChild = idx % 3 === 1;
+    if (isChild) {
+      // Playful baseball cap for kids
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 8, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        new THREE.MeshStandardMaterial({ color: SHIRT_COLORS[(idx + 2) % SHIRT_COLORS.length], roughness: 0.75 })
+      );
+      cap.position.y = 1.42;
+      bodyPivot.add(cap);
+      const visor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.03, 0.14),
+        new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.7 })
+      );
+      visor.position.set(0, 1.43, 0.14);
+      bodyPivot.add(visor);
+    } else if (idx % 4 === 2) {
       // Sunhat
       const brim = new THREE.Mesh(
         new THREE.CylinderGeometry(0.24, 0.25, 0.04, 12),
@@ -154,11 +169,11 @@ export class VisitorSystem {
       bodyPivot.add(hair);
     }
 
-    const heightScale = 0.92 + (idx % 5) * 0.04;
+    const heightScale = isChild ? 0.68 + (idx % 3) * 0.03 : 0.94 + (idx % 5) * 0.035;
     grp.scale.setScalar(heightScale);
     this.scene.add(grp);
 
-    return { grp, bodyPivot, legL, legR, armL, armR, flashMesh, flashMat };
+    return { grp, bodyPivot, legL, legR, armL, armR, flashMesh, flashMat, isChild };
   }
 
   seedInitialVisitors() {
@@ -170,8 +185,26 @@ export class VisitorSystem {
       this.spawnVisitor('queue', slot.x, slot.z, slotIdx);
     }
 
-    // 2. Place 24 visitors already strolling paths and viewing animals!
-    for (let i = 0; i < 24; i++) {
+    // 2. Place 5 initial guests (adults + happy kids) right along the Rabbit Enclosure fence!
+    const rabbitEnc = ENCLOSURE_SPECS.find((e) => e.id === 'rabbit');
+    if (rabbitEnc && rabbitEnc.viewPoints) {
+      for (let r = 0; r < 5; r++) {
+        const vp = rabbitEnc.viewPoints[r % rabbitEnc.viewPoints.length];
+        const vx = vp.x + (Math.random() - 0.5) * 2.2;
+        const vz = vp.z + (Math.random() - 0.5) * 1.4;
+        const v = this.spawnVisitor('viewing', vx, vz, 0);
+        v.currNode = rabbitEnc.navNodes[r % rabbitEnc.navNodes.length];
+        v.targetEnclosure = rabbitEnc;
+        v.yaw = Math.atan2(rabbitEnc.center.x - vx, rabbitEnc.center.z - vz);
+        v.waitTimer = 3 + Math.random() * 4;
+        if (v.isChild && r % 2 === 0) {
+          v.mode = 'happy_child';
+        }
+      }
+    }
+
+    // 3. Place 20 visitors strolling paths across the zoo!
+    for (let i = 0; i < 20; i++) {
       const nodeIdx = Math.floor(Math.random() * this.nav.nodes.length);
       const node = this.nav.nodes[nodeIdx];
       const vx = node.x + (Math.random() - 0.5) * 1.4;
@@ -190,6 +223,7 @@ export class VisitorSystem {
     const visitor = {
       id: `guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: VISITOR_NAMES[idx % VISITOR_NAMES.length],
+      isChild: meshData.isChild,
       meshData,
       x,
       z,
@@ -220,15 +254,16 @@ export class VisitorSystem {
   }
 
   assignNextZooDestination(v) {
+    const activeEnclosures = ENCLOSURE_SPECS.filter((e) => e.active !== false);
     const r = Math.random();
-    if (r < 0.78) {
-      // Visit an enclosure viewpoint
-      const enc = ENCLOSURE_SPECS[Math.floor(Math.random() * ENCLOSURE_SPECS.length)];
+    if (r < 0.72 && activeEnclosures.length > 0) {
+      // Visit an active animal enclosure viewpoint (Rabbit Meadow)
+      const enc = activeEnclosures[Math.floor(Math.random() * activeEnclosures.length)];
       const destNode = enc.navNodes[Math.floor(Math.random() * enc.navNodes.length)];
       v.targetEnclosure = enc;
       v.route = bfsPath(this.nav.nodes, v.currNode, destNode);
       v.mode = 'explore';
-    } else if (r < 0.9) {
+    } else if (r < 0.87) {
       // Visit Food Court
       v.targetEnclosure = null;
       v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.foodCourt);
@@ -359,13 +394,23 @@ export class VisitorSystem {
         }
       } else if (v.mode === 'viewing') {
         v.waitTimer -= dt;
-        // Take a photo partway through watching animals!
-        if (v.targetEnclosure && v.waitTimer < 2.8 && v.waitTimer > 2.2 && Math.random() < 0.08) {
+        // Children react happily when watching rabbits!
+        if (v.targetEnclosure && v.isChild && v.waitTimer < 4.2 && Math.random() < 0.14) {
+          v.mode = 'happy_child';
+          v.waitTimer = 2.4;
+          v.happiness = Math.min(100, v.happiness + 4);
+        } else if (v.targetEnclosure && !v.isChild && v.waitTimer < 3.2 && v.waitTimer > 1.8 && Math.random() < 0.12) {
+          // Adults take photographs of the rabbits!
           v.mode = 'photo';
-          v.waitTimer = 1.1;
+          v.waitTimer = 1.2;
           v.photosTaken += 1;
           v.meshData.flashMat.opacity = 1.0;
         }
+        if (v.waitTimer <= 0) {
+          this.assignNextZooDestination(v);
+        }
+      } else if (v.mode === 'happy_child') {
+        v.waitTimer -= dt;
         if (v.waitTimer <= 0) {
           this.assignNextZooDestination(v);
         }
@@ -427,6 +472,14 @@ export class VisitorSystem {
       m.armL.rotation.x = -swing * 0.7;
       m.armR.rotation.x = swing * 0.7;
       m.bodyPivot.position.y = Math.abs(Math.sin(v.walkPhase)) * 0.035;
+    } else if (v.mode === 'happy_child') {
+      // Excited happy jump & waving arms reaction for children watching rabbits!
+      const t = performance.now() * 0.009 + v.walkPhase;
+      m.legL.rotation.x = Math.sin(t) * 0.25;
+      m.legR.rotation.x = -Math.sin(t) * 0.25;
+      m.armL.rotation.x = -2.1 + Math.sin(t * 1.4) * 0.35;
+      m.armR.rotation.x = -2.1 - Math.sin(t * 1.4) * 0.35;
+      m.bodyPivot.position.y = Math.abs(Math.sin(t)) * 0.17;
     } else {
       m.legL.rotation.x += (0 - m.legL.rotation.x) * Math.min(1, dt * 8);
       m.legR.rotation.x += (0 - m.legR.rotation.x) * Math.min(1, dt * 8);

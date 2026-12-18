@@ -18,10 +18,33 @@ export const WATER_BODIES = [
 
 export const ENCLOSURE_SPECS = [
   {
+    id: 'rabbit',
+    name: 'Fluffy Rabbit Meadow',
+    species: 'European Rabbit',
+    badge: 'SMALL MAMMAL HABITAT',
+    center: { x: 26, z: -63 },
+    rx: 12.5,
+    rz: 10.0,
+    groundTint: new THREE.Color('#5a8f3d'),
+    dirtColor: new THREE.Color('#8e7a4e'),
+    waterHole: null, // Uses custom 3D water bowl inside enclosure
+    fenceStyle: 'wooden',
+    viewPoints: [
+      { x: 20, z: -51.5 },
+      { x: 27, z: -50.5 },
+      { x: 33, z: -49 }
+    ],
+    animalCount: 4,
+    cost: 350,
+    active: true,
+    cameraTarget: { x: 26, y: 1.0, z: -63 },
+    cameraPos: { x: 16, y: 13, z: -39 }
+  },
+  {
     id: 'elephant',
     name: 'Elephant Savanna',
     species: 'African Savanna Elephant',
-    badge: 'PACHYDERM HABITAT',
+    badge: 'FUTURE HABITAT',
     center: { x: 0, z: 58 },
     rx: 33,
     rz: 23,
@@ -35,7 +58,8 @@ export const ENCLOSURE_SPECS = [
       { x: 18, z: 33 },
       { x: -32, z: 54 }
     ],
-    animalCount: 3,
+    animalCount: 0,
+    active: false,
     cameraTarget: { x: 0, y: 2, z: 56 },
     cameraPos: { x: 0, y: 24, z: 98 }
   },
@@ -56,7 +80,8 @@ export const ENCLOSURE_SPECS = [
       { x: -34, z: 34 },
       { x: -46, z: 44 }
     ],
-    animalCount: 6,
+    animalCount: 0,
+    active: false,
     cameraTarget: { x: -56, y: 1.5, z: 20 },
     cameraPos: { x: -24, y: 22, z: 48 }
   },
@@ -77,7 +102,8 @@ export const ENCLOSURE_SPECS = [
       { x: -44, z: -13 },
       { x: -33, z: -46 }
     ],
-    animalCount: 5,
+    animalCount: 0,
+    active: false,
     cameraTarget: { x: -58, y: 1.5, z: -36 },
     cameraPos: { x: -26, y: 22, z: -6 }
   },
@@ -98,7 +124,8 @@ export const ENCLOSURE_SPECS = [
       { x: 10, z: -7 },
       { x: 28, z: -11 }
     ],
-    animalCount: 4,
+    animalCount: 0,
+    active: false,
     cameraTarget: { x: 10, y: 2, z: -28 },
     cameraPos: { x: 10, y: 20, z: 4 }
   },
@@ -119,7 +146,8 @@ export const ENCLOSURE_SPECS = [
       { x: 32, z: 28 },
       { x: 46, z: 41 }
     ],
-    animalCount: 4,
+    animalCount: 0,
+    active: false,
     cameraTarget: { x: 56, y: 3, z: 16 },
     cameraPos: { x: 24, y: 24, z: 44 }
   },
@@ -140,7 +168,8 @@ export const ENCLOSURE_SPECS = [
       { x: 44, z: -20 },
       { x: 36, z: -52 }
     ],
-    animalCount: 3,
+    animalCount: 0,
+    active: false,
     cameraTarget: { x: 60, y: 2, z: -42 },
     cameraPos: { x: 28, y: 21, z: -12 }
   }
@@ -401,6 +430,7 @@ export function buildNavGraph() {
 export const CAMERA_PRESETS = {
   overview: { pos: new THREE.Vector3(0, 92, 128), target: new THREE.Vector3(0, 0, -8) },
   entrance: { pos: new THREE.Vector3(-22, 28, -42), target: new THREE.Vector3(0, 2, -84) },
+  rabbit: { pos: new THREE.Vector3(15, 11.5, -40), target: new THREE.Vector3(26, 0.8, -63) },
   deer: { pos: new THREE.Vector3(-22, 24, 52), target: new THREE.Vector3(-56, 1, 20) },
   zebra: { pos: new THREE.Vector3(-24, 24, -4), target: new THREE.Vector3(-58, 1, -36) },
   lion: { pos: new THREE.Vector3(8, 22, 8), target: new THREE.Vector3(10, 2, -28) },
