@@ -364,30 +364,48 @@ export class EnclosureSystem {
       cap.position.set(p1.x, fenceHeight + 0.18, p1.z);
       grp.add(cap);
 
-      const railMat = i === gateIdx ? darkTimberMat : timberMat;
-      // Top & middle horizontal wooden rails
-      for (const ry of [0.46, 0.96, 1.24]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.05, 0.1, 0.08), railMat);
-        rail.position.set(midX, ry, midZ);
-        rail.rotation.y = yaw;
-        rail.castShadow = true;
-        grp.add(rail);
-      }
-
-      if (i === gateIdx) {
-        // Cross-brace on wooden keeper gate
+      const isGate = i === gateIdx;
+      const railMat = isGate ? darkTimberMat : timberMat;
+      if (isGate) {
+        // Swing wooden keeper gate inward + add stepping stones so Manager can walk in!
+        const gateGrp = new THREE.Group();
+        gateGrp.position.set(p1.x, 0, p1.z);
+        gateGrp.rotation.y = yaw - 1.15; // Swung open!
+        for (const ry of [0.46, 0.96, 1.24]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.1, 0.08), railMat);
+          rail.position.set(segLen * 0.5, ry, 0);
+          rail.castShadow = true;
+          gateGrp.add(rail);
+        }
         const brace = new THREE.Mesh(new THREE.BoxGeometry(segLen * 0.95, 0.09, 0.08), darkTimberMat);
-        brace.position.set(midX, 0.8, midZ);
-        brace.rotation.y = yaw;
+        brace.position.set(segLen * 0.5, 0.8, 0);
         brace.rotation.z = 0.35;
-        grp.add(brace);
-      }
+        gateGrp.add(brace);
+        grp.add(gateGrp);
 
-      // Fine protective wire mesh along lower fence so rabbits stay safely inside
-      const meshPanel = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.95), this.meshFenceMat);
-      meshPanel.position.set(midX, 0.48, midZ);
-      meshPanel.rotation.y = yaw;
-      grp.add(meshPanel);
+        // Stepping stones at gate threshold
+        const stepMat = new THREE.MeshStandardMaterial({ color: '#9aa0a4', roughness: 0.9 });
+        for (const sz of [-0.6, 0.3, 1.1]) {
+          const st = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.48, 0.06, 8), stepMat);
+          st.position.set(midX, 0.04, midZ + sz);
+          grp.add(st);
+        }
+      } else {
+        // Top & middle horizontal wooden rails
+        for (const ry of [0.46, 0.96, 1.24]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.05, 0.1, 0.08), railMat);
+          rail.position.set(midX, ry, midZ);
+          rail.rotation.y = yaw;
+          rail.castShadow = true;
+          grp.add(rail);
+        }
+
+        // Fine protective wire mesh along lower fence so rabbits stay safely inside
+        const meshPanel = new THREE.Mesh(new THREE.PlaneGeometry(segLen, 0.95), this.meshFenceMat);
+        meshPanel.position.set(midX, 0.48, midZ);
+        meshPanel.rotation.y = yaw;
+        grp.add(meshPanel);
+      }
     }
 
     // 1. Cozy Wooden Rabbit Hutch / Small Shelter (north-west corner of meadow)
@@ -481,6 +499,7 @@ export class EnclosureSystem {
     waterDisc.rotation.x = -Math.PI / 2;
     waterDisc.position.y = 0.29;
     bowlGrp.add(waterDisc);
+    this.rabbitWaterDisc = waterDisc;
     bowlGrp.position.set(bowlX, 0.02, bowlZ);
     grp.add(bowlGrp);
     this.waterBowls.set('rabbit', { x: bowlX, z: bowlZ });
@@ -496,9 +515,13 @@ export class EnclosureSystem {
     tray.receiveShadow = true;
     feedGrp.add(tray);
 
+    const foodContentGrp = new THREE.Group();
+    feedGrp.add(foodContentGrp);
+    this.rabbitFoodGroup = foodContentGrp;
+
     const hayBed = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.16, 0.92), this.hayMat);
     hayBed.position.y = 0.2;
-    feedGrp.add(hayBed);
+    foodContentGrp.add(hayBed);
 
     // 3D Carrots (orange cones + green leafy tops)
     const carrotMat = new THREE.MeshStandardMaterial({ color: '#eb6b1c', roughness: 0.65 });
@@ -509,16 +532,36 @@ export class EnclosureSystem {
       car.rotation.y = (c - 2.5) * 0.45;
       car.position.set((c - 2.5) * 0.28, 0.31, ((c % 2) - 0.5) * 0.25);
       car.castShadow = true;
-      feedGrp.add(car);
+      foodContentGrp.add(car);
 
       const top = new THREE.Mesh(new THREE.DodecahedronGeometry(0.08, 0), leafMat);
       top.position.set((c - 2.5) * 0.28 + Math.cos(car.rotation.y) * 0.22, 0.33, ((c % 2) - 0.5) * 0.25 - Math.sin(car.rotation.y) * 0.22);
-      feedGrp.add(top);
+      foodContentGrp.add(top);
     }
 
     feedGrp.position.set(feedX, 0.02, feedZ);
     feedGrp.rotation.y = -0.25;
     grp.add(feedGrp);
+
+    // Cleaning area dry-leaf/litter piles (appear gradually when cleanliness drops)
+    this.rabbitMessItems = [];
+    const messMat = new THREE.MeshStandardMaterial({ color: '#7a5c38', roughness: 0.95 });
+    const messSpots = [
+      [cx - 3.0, cz - 0.4],
+      [cx + 1.5, cz - 2.2],
+      [cx - 0.8, cz + 1.1],
+      [cx + 3.5, cz + 1.5],
+      [cx - 4.8, cz + 1.6],
+      [cx + 0.4, cz - 0.6]
+    ];
+    for (const [mx, mz] of messSpots) {
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), messMat);
+      m.scale.set(1.3, 0.35, 1.1);
+      m.position.set(mx, 0.07, mz);
+      m.visible = false;
+      grp.add(m);
+      this.rabbitMessItems.push(m);
+    }
 
     // Second natural grazing patch near center-right
     const grazeSpot = { x: cx + 4.4, z: cz + 0.6 };
@@ -554,5 +597,25 @@ export class EnclosureSystem {
 
     this.enclosureGroups.set(spec.id, grp);
     this.scene.add(grp);
+  }
+
+  updateRabbitCareVisuals(care) {
+    if (!care) return;
+    if (this.rabbitWaterDisc) {
+      const wt = THREE.MathUtils.clamp(care.waterLevel / 100, 0.08, 1);
+      this.rabbitWaterDisc.position.y = 0.14 + wt * 0.15;
+      this.rabbitWaterDisc.scale.setScalar(0.55 + wt * 0.45);
+    }
+    if (this.rabbitFoodGroup) {
+      const ft = THREE.MathUtils.clamp(care.foodLevel / 100, 0.12, 1);
+      this.rabbitFoodGroup.scale.set(1, ft, 1);
+      this.rabbitFoodGroup.position.y = (1 - ft) * -0.05;
+    }
+    if (this.rabbitMessItems) {
+      const dirtCount = Math.floor(((100 - care.cleanliness) / 85) * this.rabbitMessItems.length);
+      this.rabbitMessItems.forEach((m, i) => {
+        m.visible = i < dirtCount;
+      });
+    }
   }
 }

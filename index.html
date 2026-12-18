@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WildHorizon 3D — Realistic Zoo Tycoon Simulator</title>
+  <title>WildHorizon 3D — Zoo Manager Simulator</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -15,167 +15,70 @@
     <!-- Loading Overlay -->
     <div id="loading-screen">
       <div class="loading-card">
-        <div class="loading-badge">3D ZOO TYCOON ENGINE</div>
+        <div class="loading-badge">3D ZOO SIMULATOR</div>
         <h1>WildHorizon Sanctuary</h1>
-        <p id="loading-status">Sculpting terrain, shaders, and wildlife habitats...</p>
+        <p id="loading-status">Loading your 3D zoo world...</p>
         <div class="loading-bar-track">
           <div id="loading-bar-fill"></div>
         </div>
       </div>
     </div>
 
-    <!-- Top Commercial Management HUD -->
+    <!-- Clean, Minimal Essential Top Bar -->
     <header id="hud-top">
-      <div class="hud-brand">
-        <div class="brand-icon">🦁</div>
-        <div>
-          <div class="brand-title">WildHorizon Zoo</div>
-          <div class="brand-sub">Sanctuary Management</div>
-        </div>
-      </div>
-
       <div class="hud-metrics">
-        <div class="metric-pill" title="Zoo Treasury">
-          <span class="metric-label">TREASURY</span>
-          <span class="metric-value cash" id="ui-cash">$24,500</span>
+        <div class="metric-pill">
+          <span class="metric-label">TOTAL ZOO MONEY</span>
+          <span class="metric-value cash" id="ui-cash">₹25,000</span>
         </div>
-        <div class="metric-pill" title="Entry Ticket Price">
-          <span class="metric-label">TICKET</span>
-          <div class="ticket-ctrl">
-            <button id="btn-ticket-minus" title="Decrease Ticket Price">−</button>
-            <span class="metric-value" id="ui-ticket">$25</span>
-            <button id="btn-ticket-plus" title="Increase Ticket Price">+</button>
-          </div>
+        <div class="metric-pill pending-pill" id="pill-uncollected">
+          <span class="metric-label">UNCOLLECTED CASH</span>
+          <span class="metric-value pending" id="ui-uncollected">₹690</span>
         </div>
-        <div class="metric-pill" title="Visitors Inside & In Queue">
+        <div class="metric-pill">
           <span class="metric-label">VISITORS</span>
-          <span class="metric-value" id="ui-visitors">0 <small id="ui-queue">(0 queue)</small></span>
+          <span class="metric-value" id="ui-visitors">0</span>
         </div>
-        <div class="metric-pill" title="Active Species & Animals">
-          <span class="metric-label">WILDLIFE</span>
+        <div class="metric-pill">
+          <span class="metric-label">ANIMALS</span>
           <span class="metric-value" id="ui-animals">0</span>
         </div>
-        <div class="metric-pill" title="Zoo Rating">
-          <span class="metric-label">RATING</span>
-          <span class="metric-value rating" id="ui-rating">4.8 ★</span>
-        </div>
       </div>
 
-      <div class="hud-time">
+      <div class="hud-right">
         <div class="time-display">
           <span id="ui-time-icon">☀️</span>
           <div>
-            <div id="ui-time-label">10:30 AM</div>
-            <div id="ui-day-label">Day 1 • Clear Sky</div>
+            <div id="ui-time-label">10:15 AM</div>
+            <div id="ui-day-label">Day 1</div>
           </div>
         </div>
-        <input type="range" id="time-slider" min="0" max="24" step="0.05" value="10.5" title="Scrub Time of Day" />
         <div class="speed-btns">
-          <button class="speed-btn" data-speed="0" title="Pause">❚❚</button>
           <button class="speed-btn active" data-speed="1" title="Normal Speed">1×</button>
           <button class="speed-btn" data-speed="3" title="Fast Forward">3×</button>
         </div>
+        <button id="btn-view-toggle" class="icon-btn" title="Switch Third-Person / Aerial View (V)">🎥</button>
+        <button id="btn-audio-toggle" class="icon-btn" title="Mute / Unmute Sounds">🔊</button>
       </div>
     </header>
 
-    <!-- Bottom Navigation Dock: Enclosures & Camera Controls -->
-    <nav id="hud-bottom">
-      <div class="dock-group">
-        <span class="dock-label">CAMERA</span>
-        <button id="btn-reset-cam" class="dock-btn primary" title="Reset to Default Aerial View (R)">
-          🎥 Aerial Overview
-        </button>
-        <button id="btn-cinematic-orbit" class="dock-btn" title="Toggle Gentle Cinematic Tour">
-          ✨ Tour
-        </button>
-      </div>
-
-      <div class="dock-divider"></div>
-
-      <div class="dock-group" id="quick-focus-bar">
-        <span class="dock-label">LOCATIONS</span>
-        <button class="dock-btn focus-btn" data-target="entrance">🏛️ Gate & Queue</button>
-        <button class="dock-btn focus-btn" data-target="rabbit">🐰 Rabbits</button>
-        <button class="dock-btn focus-btn" data-target="foodcourt">🍔 Food & Lake</button>
-        <button class="dock-btn focus-btn" data-target="parking">🚌 Parking</button>
-      </div>
-
-      <div class="dock-divider"></div>
-
-      <div class="dock-group">
-        <span class="dock-label">MANAGEMENT</span>
-        <button id="btn-animal-mgr" class="dock-btn gold-btn" title="Open Animal Management (Buy & Place Rabbits)">
-          🐾 Animal Manager
-        </button>
-      </div>
-    </nav>
-
-    <!-- Animal Management Panel (Rabbit Only Initially + Future Expansion Slot) -->
-    <aside id="animal-manager-panel" class="hidden">
-      <div class="inspector-header">
-        <div>
-          <div class="inspector-badge">ANIMAL MANAGEMENT</div>
-          <h2>Zoo Wildlife Roster</h2>
-        </div>
-        <button id="mgr-close" title="Close">✕</button>
-      </div>
-
-      <div class="species-card">
-        <div class="species-head">
-          <div class="species-icon">🐰</div>
-          <div>
-            <div class="species-name">European Rabbit</div>
-            <div class="species-habitat">Fluffy Rabbit Meadow</div>
-          </div>
-          <div class="species-cost">$350</div>
-        </div>
-
-        <div class="inspector-body" id="rabbit-mgr-stats">
-          <div class="insp-row"><span>Quantity</span><span id="mgr-rabbit-qty">4</span></div>
-          <div class="insp-row"><span>Status</span><span id="mgr-rabbit-status" class="status-ok">Healthy • Active</span></div>
-          <div class="insp-row"><span>Behaviours</span><span id="mgr-rabbit-behav">Hopping, Eating</span></div>
-        </div>
-
-        <div class="inspector-actions">
-          <button class="insp-btn gold" id="btn-buy-rabbit">+ Buy Rabbit ($350)</button>
-          <button class="insp-btn" id="btn-place-rabbit">📍 Place on Click</button>
-        </div>
-        <div id="place-mode-banner" class="place-banner hidden">
-          Click anywhere inside the <b>Fluffy Rabbit Meadow</b> wooden fence to place a rabbit ($350).
-          <button id="btn-cancel-place">Cancel</button>
-        </div>
-      </div>
-
-      <div class="future-card">
-        <div class="future-title">Future Species Expansion</div>
-        <div class="future-sub">Reserved habitats are prepared on the map. Additional species will unlock in upcoming phases.</div>
-      </div>
-    </aside>
-
-    <!-- Right-side Inspector & Expansion Panel -->
-    <aside id="inspector-panel" class="hidden">
-      <div class="inspector-header">
-        <div>
-          <div class="inspector-badge" id="insp-badge">ANIMAL</div>
-          <h2 id="insp-title">African Savanna Elephant</h2>
-        </div>
-        <button id="insp-close" title="Close">✕</button>
-      </div>
-      <div id="insp-body" class="inspector-body"></div>
-      <div id="insp-actions" class="inspector-actions"></div>
-    </aside>
-
-    <!-- Floating Controls Hint & Minimap-style Controls Legend -->
-    <div id="controls-hint">
-      <span><b>Drag</b> Pan</span>
-      <span><b>Right-Drag / Q·E</b> Rotate</span>
-      <span><b>Scroll</b> Zoom</span>
-      <span><b>WASD</b> Move</span>
-      <span><b>Click</b> Inspect Animal / Guest / Zone</span>
-      <span><b>R</b> Reset View</span>
+    <!-- Contextual Proximity Interaction Prompt (visible ONLY when near an interactive object!) -->
+    <div id="interact-prompt" class="hidden">
+      <div id="interact-context-meta" class="interact-meta"></div>
+      <div id="interact-buttons" class="interact-actions"></div>
     </div>
 
-    <!-- Floating Toast Notifications -->
+    <!-- Subtle Minimal Controls Hint -->
+    <div id="controls-hint">
+      <span><b>WASD</b> Walk</span>
+      <span><b>Shift</b> Run</span>
+      <span><b>Drag</b> Rotate Camera</span>
+      <span><b>Scroll</b> Zoom</span>
+      <span><b>E</b> Interact</span>
+      <span><b>V</b> Aerial View</span>
+    </div>
+
+    <!-- Floating Action Feedback Toasts -->
     <div id="toast-container"></div>
   </div>
 

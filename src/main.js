@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import { WorldState } from './core/WorldState.js';
+import { AudioSystem } from './core/AudioSystem.js';
 import { createTextureLibrary } from './core/Textures.js';
 import { EnvironmentSystem } from './environment/TerrainAndSky.js';
 import { VegetationSystem } from './environment/Vegetation.js';
@@ -14,16 +15,20 @@ import { ZooArchitecture } from './zoo/ZooArchitecture.js';
 import { EnclosureSystem } from './zoo/Enclosures.js';
 import { AnimalSystem } from './entities/AnimalAI.js';
 import { VisitorSystem } from './entities/VisitorSystem.js';
+import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
-import { CAMERA_PRESETS, ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
+import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
 
 class ZooTycoonApp {
   constructor() {
     this.canvas = document.getElementById('zoo-canvas');
     this.worldState = new WorldState();
+    this.audio = new AudioSystem();
     this.clock = new THREE.Clock();
-    this.selected = null;
-    this.placingRabbit = false;
+
+    this.activeZone = null;
+    this.lastPromptKey = '';
+    this.markerRings = [];
 
     this.initRendererAndScene();
     this.buildWorld();
@@ -41,7 +46,7 @@ class ZooTycoonApp {
   }
 
   initRendererAndScene() {
-    this.setLoadingProgress(18, 'Initializing WebGL2 PBR renderer...');
+    this.setLoadingProgress(18, 'Initializing 3D PBR renderer...');
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
@@ -55,68 +60,92 @@ class ZooTycoonApp {
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-
-    this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.8, 900);
-    this.camCtrl = new ManagementCamera(this.camera, this.canvas);
-
-    this.raycaster = new THREE.Raycaster();
-    this.pointerDownPos = { x: 0, y: 0 };
+    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.4, 900);
   }
 
   buildWorld() {
-    this.setLoadingProgress(35, 'Generating high-res PBR textures & animal coats...');
+    this.setLoadingProgress(35, 'Generating realistic materials & coats...');
     this.textures = createTextureLibrary();
 
-    this.setLoadingProgress(52, 'Sculpting terrain, lakes, sky dome & sunlight...');
+    this.setLoadingProgress(52, 'Building terrain, lakes, sky & natural lighting...');
     this.envSystem = new EnvironmentSystem(this.scene, this.textures);
 
-    this.setLoadingProgress(66, 'Planting forest, acacia trees & wind-swept grass...');
+    this.setLoadingProgress(66, 'Planting trees, grass & landscape details...');
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
 
-    this.setLoadingProgress(78, 'Constructing zoo lodge, queue, shops & parking...');
+    this.setLoadingProgress(78, 'Constructing zoo entrance, ticket counter & shops...');
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
 
-    this.setLoadingProgress(88, 'Building habitats & spawning animated wildlife...');
+    this.setLoadingProgress(88, 'Creating Rabbit Meadow & animated rabbits...');
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem);
 
-    this.setLoadingProgress(95, 'Opening zoo gates for visitors...');
+    this.setLoadingProgress(94, 'Spawning visitors & your Zoo Manager character...');
     this.visitorSystem = new VisitorSystem(this.scene, this.worldState);
+    this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio);
+    this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
+
+    this.buildWorldInteractionRings();
+  }
+
+  buildWorldInteractionRings() {
+    const spots = [
+      { x: 1.8, z: -76.4, color: '#f5b942' },  // Ticket Counter collection spot
+      { x: 42, z: 56.8, color: '#f5b942' },    // Food Court collection spot
+      { x: 26.5, z: -53.0, color: '#34d399' }, // Rabbit Enclosure keeper gate
+      { x: 68, z: 62.2, color: '#38bdf8' }     // Washrooms inspection spot
+    ];
+    for (const s of spots) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.85, 1.05, 28),
+        new THREE.MeshBasicMaterial({
+          color: s.color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.55
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(s.x, 0.08, s.z);
+      this.scene.add(ring);
+      this.markerRings.push(ring);
+    }
   }
 
   initPostProcessing() {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    const renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(renderPass);
-
-    // Ground-Truth Ambient Occlusion (denoised) for realistic contact shadows & depth
     this.aoPass = new GTAOPass(this.scene, this.camera, w, h);
     this.aoPass.output = GTAOPass.OUTPUT.Default;
-    this.aoPass.blendIntensity = 0.52;
+    this.aoPass.blendIntensity = 0.5;
     this.aoPass.updateGtaoMaterial({ radius: 0.45, samples: 12, distanceFallOff: 1.0, scale: 1.0 });
     this.composer.addPass(this.aoPass);
 
-    // Subtle cinematic bloom for sunlit highlights, water sparkle, and night lamps
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.55, 0.9);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.55, 0.9);
     this.composer.addPass(this.bloomPass);
-
-    const outputPass = new OutputPass();
-    this.composer.addPass(outputPass);
+    this.composer.addPass(new OutputPass());
   }
 
   finishLoading() {
-    this.setLoadingProgress(100, 'Welcome to WildHorizon Sanctuary!');
+    this.setLoadingProgress(100, 'Welcome to your zoo!');
     setTimeout(() => {
       const scr = document.getElementById('loading-screen');
       if (scr) scr.classList.add('fade-out');
-      this.showToast('🦁 Welcome! Drag to pan, Right-drag to rotate, Scroll to zoom.');
-    }, 320);
+      this.showToast('👋 Walk with WASD, collect cash at the Ticket Counter & care for your Rabbits!');
+    }, 300);
   }
 
   bindUI() {
+    // Unlock environmental Web Audio on first user input
+    const unlockAudio = () => {
+      this.audio.resume();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+
     window.addEventListener('resize', () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -127,47 +156,7 @@ class ZooTycoonApp {
       if (this.aoPass) this.aoPass.setSize(w, h);
     });
 
-    // Click to inspect animals, visitors, or expansion zones
-    this.canvas.addEventListener('pointerdown', (e) => {
-      this.pointerDownPos = { x: e.clientX, y: e.clientY };
-    });
-
-    this.canvas.addEventListener('pointerup', (e) => {
-      const move = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
-      if (move > 6 || e.button !== 0) return;
-
-      const ndc = new THREE.Vector2(
-        (e.clientX / window.innerWidth) * 2 - 1,
-        -(e.clientY / window.innerHeight) * 2 + 1
-      );
-      this.raycaster.setFromCamera(ndc, this.camera);
-
-      const candidates = [
-        ...this.enclosureSystem.pickables,
-        ...this.archSystem.interactables,
-        ...this.animalSystem.pickables,
-        ...this.visitorSystem.pickables
-      ];
-      const hits = this.raycaster.intersectObjects(candidates, false);
-      if (hits.length > 0) {
-        this.handleSelection(hits[0].object.userData, hits[0].point);
-      }
-    });
-
-    // Top HUD controls
-    document.getElementById('btn-ticket-minus').addEventListener('click', () => {
-      this.worldState.setTicketPrice(-5);
-    });
-    document.getElementById('btn-ticket-plus').addEventListener('click', () => {
-      this.worldState.setTicketPrice(5);
-    });
-
-    const timeSlider = document.getElementById('time-slider');
-    timeSlider.addEventListener('input', (e) => {
-      this.worldState.timeOfDay = parseFloat(e.target.value);
-      this.updateTimeHUD();
-    });
-
+    // Speed buttons
     document.querySelectorAll('.speed-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.speed-btn').forEach((b) => b.classList.remove('active'));
@@ -176,247 +165,248 @@ class ZooTycoonApp {
       });
     });
 
-    // Bottom dock camera buttons
-    document.getElementById('btn-reset-cam').addEventListener('click', () => {
-      document.querySelectorAll('.focus-btn').forEach((b) => b.classList.remove('active'));
-      document.getElementById('btn-cinematic-orbit').classList.remove('active');
-      this.camCtrl.resetOverview();
+    // Camera view toggle (Third-Person <-> Aerial)
+    document.getElementById('btn-view-toggle').addEventListener('click', () => {
+      const mode = this.camCtrl.toggleAerialView();
+      this.showToast(mode === 'aerial' ? '🎥 Aerial Zoo Overview (Walk or press V to return)' : '🚶 Third-Person Manager View');
     });
 
-    const tourBtn = document.getElementById('btn-cinematic-orbit');
-    tourBtn.addEventListener('click', () => {
-      this.camCtrl.tourActive = !this.camCtrl.tourActive;
-      this.camCtrl.followEntity = null;
-      tourBtn.classList.toggle('active', this.camCtrl.tourActive);
+    // Audio mute toggle
+    const audioBtn = document.getElementById('btn-audio-toggle');
+    audioBtn.addEventListener('click', () => {
+      this.audio.resume();
+      const muted = this.audio.toggleMute();
+      audioBtn.textContent = muted ? '🔇' : '🔊';
     });
 
-    document.querySelectorAll('.focus-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const key = btn.dataset.target;
-        const preset = CAMERA_PRESETS[key];
-        if (!preset) return;
-        document.querySelectorAll('.focus-btn').forEach((b) => b.classList.remove('active'));
-        tourBtn.classList.remove('active');
-        btn.classList.add('active');
-        this.camCtrl.flyToPreset(preset);
-      });
-    });
-
-    document.getElementById('insp-close').addEventListener('click', () => {
-      this.closeInspector();
-    });
-
-    // Animal Management Panel Controls
-    const mgrPanel = document.getElementById('animal-manager-panel');
-    document.getElementById('btn-animal-mgr').addEventListener('click', () => {
-      mgrPanel.classList.toggle('hidden');
-      this.updateAnimalManagerUI();
-    });
-    document.getElementById('mgr-close').addEventListener('click', () => {
-      mgrPanel.classList.add('hidden');
-      this.setPlaceMode(false);
-    });
-    document.getElementById('btn-buy-rabbit').addEventListener('click', () => {
-      this.buyAndPlaceRabbit();
-    });
-    document.getElementById('btn-place-rabbit').addEventListener('click', () => {
-      this.setPlaceMode(!this.placingRabbit);
-      if (this.placingRabbit) {
-        this.camCtrl.flyToPreset(CAMERA_PRESETS.rabbit);
+    // Keyboard interaction shortcuts: E = primary action, B = add rabbit at habitat
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      if (k === 'e' && this.activeZone?.primaryAction) {
+        this.activeZone.primaryAction();
+      } else if (k === 'b' && this.activeZone?.secondaryAction) {
+        this.activeZone.secondaryAction();
       }
     });
-    document.getElementById('btn-cancel-place').addEventListener('click', () => {
-      this.setPlaceMode(false);
-    });
   }
 
-  setPlaceMode(active) {
-    this.placingRabbit = active;
-    const banner = document.getElementById('place-mode-banner');
-    if (banner) banner.classList.toggle('hidden', !active);
-    this.canvas.style.cursor = active ? 'crosshair' : 'grab';
-  }
-
-  buyAndPlaceRabbit(x = null, z = null) {
+  evaluateProximityInteraction() {
+    const mx = this.manager.x;
+    const mz = this.manager.z;
     const rabbitSpec = ENCLOSURE_SPECS.find((e) => e.id === 'rabbit');
+    const rabbitCount = this.animalSystem.getRabbits().length;
+    const care = this.worldState.rabbitCare;
+
+    // 1. Ticket Counter (accessible from zoo side or front)
+    if (Math.hypot(mx - 1.8, mz - (-76.8)) < 4.5 || Math.hypot(mx - 1.8, mz - (-79.2)) < 4.2) {
+      const waiting = this.worldState.ticketCounterCash;
+      return {
+        key: `ticket_${waiting}`,
+        meta: waiting > 0
+          ? `Ticket Counter: <b>₹${waiting.toLocaleString()}</b> waiting`
+          : `Ticket Counter: <b>₹0</b> waiting (guests pay as they enter)`,
+        buttons: waiting > 0
+          ? [{ label: `Collect Money (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectTicketCash() }]
+          : [],
+        primaryAction: waiting > 0 ? () => this.collectTicketCash() : null
+      };
+    }
+
+    // 2. Food Court & Drink Kiosk
+    if (Math.hypot(mx - 42, mz - 56.5) < 5.0 || Math.hypot(mx - 53, mz - 55) < 4.5) {
+      const waiting = this.worldState.foodCourtCash;
+      return {
+        key: `food_${waiting}`,
+        meta: waiting > 0
+          ? `Food & Drink Shops: <b>₹${waiting.toLocaleString()}</b> waiting`
+          : `Food & Drink Shops: <b>₹0</b> waiting`,
+        buttons: waiting > 0
+          ? [{ label: `Collect Shop Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectFoodCash() }]
+          : [],
+        primaryAction: waiting > 0 ? () => this.collectFoodCash() : null
+      };
+    }
+
+    // 3. Rabbit Water Bowl (inside Fluffy Rabbit Meadow)
+    if (Math.hypot(mx - 28.2, mz - (-60.4)) < 3.4) {
+      return {
+        key: `water_${Math.round(care.waterLevel)}`,
+        meta: `Rabbit Water Bowl: <b>${Math.round(care.waterLevel)}%</b>`,
+        buttons: [
+          { label: 'Refill Water', key: 'E', cls: 'teal', fn: () => this.doRefillWater() },
+          { label: 'Add Rabbit (₹350)', key: 'B', cls: 'secondary', fn: () => this.doBuyRabbit(rabbitSpec) }
+        ],
+        primaryAction: () => this.doRefillWater(),
+        secondaryAction: () => this.doBuyRabbit(rabbitSpec)
+      };
+    }
+
+    // 4. Rabbit Feeding Tray (inside Fluffy Rabbit Meadow)
+    if (Math.hypot(mx - 24.6, mz - (-59.8)) < 3.5) {
+      return {
+        key: `feed_${Math.round(care.foodLevel)}_${rabbitCount}`,
+        meta: `Feeding Tray: <b>${Math.round(care.foodLevel)}%</b> • Rabbits: <b>${rabbitCount}</b>`,
+        buttons: [
+          { label: 'Feed Rabbits', key: 'E', cls: '', fn: () => this.doFeedRabbits() },
+          { label: 'Add Rabbit (₹350)', key: 'B', cls: 'secondary', fn: () => this.doBuyRabbit(rabbitSpec) }
+        ],
+        primaryAction: () => this.doFeedRabbits(),
+        secondaryAction: () => this.doBuyRabbit(rabbitSpec)
+      };
+    }
+
+    // 5. Inside Rabbit Enclosure -> Clean Enclosure + Add Rabbit
+    const insideRabbitDist = Math.hypot((mx - 26) / 12.5, (mz - (-63)) / 10.0);
+    if (insideRabbitDist < 0.95) {
+      return {
+        key: `clean_${Math.round(care.cleanliness)}_${rabbitCount}`,
+        meta: `Fluffy Rabbit Meadow • Cleanliness: <b>${Math.round(care.cleanliness)}%</b> • Rabbits: <b>${rabbitCount}</b>`,
+        buttons: [
+          { label: 'Clean Enclosure', key: 'E', cls: 'teal', fn: () => this.doCleanEnclosure() },
+          { label: 'Add Rabbit (₹350)', key: 'B', cls: 'secondary', fn: () => this.doBuyRabbit(rabbitSpec) }
+        ],
+        primaryAction: () => this.doCleanEnclosure(),
+        secondaryAction: () => this.doBuyRabbit(rabbitSpec)
+      };
+    }
+
+    // 6. Outside Rabbit Meadow Gate / Fence -> Check Rabbits / Add Rabbit
+    if (Math.hypot(mx - 26.5, mz - (-52.2)) < 4.5) {
+      return {
+        key: `gate_${Math.round(care.foodLevel)}_${Math.round(care.waterLevel)}_${rabbitCount}`,
+        meta: `Fluffy Rabbit Meadow (<b>${rabbitCount}</b> Rabbits) • Food <b>${Math.round(care.foodLevel)}%</b> • Water <b>${Math.round(care.waterLevel)}%</b>`,
+        buttons: [
+          { label: 'Add Rabbit (₹350)', key: 'E', cls: '', fn: () => this.doBuyRabbit(rabbitSpec) }
+        ],
+        primaryAction: () => this.doBuyRabbit(rabbitSpec)
+      };
+    }
+
+    // 7. Washrooms Facility Inspection
+    if (Math.hypot(mx - 68, mz - 62) < 4.5) {
+      return {
+        key: `wc_${Math.round(this.worldState.washroomClean)}`,
+        meta: `Zoo Washrooms • Hygiene: <b>${Math.round(this.worldState.washroomClean)}%</b>`,
+        buttons: [
+          { label: 'Inspect Facility', key: 'E', cls: 'teal', fn: () => this.doInspectWashrooms() }
+        ],
+        primaryAction: () => this.doInspectWashrooms()
+      };
+    }
+
+    // 8. Greet Nearby Visitor
+    const nearGuest = this.visitorSystem.findNearestVisitor(mx, mz, 2.5);
+    if (nearGuest) {
+      return {
+        key: `guest_${nearGuest.id}`,
+        meta: `Visitor <b>${nearGuest.name}</b> • Happiness <b>${nearGuest.happiness}%</b>`,
+        buttons: [
+          { label: `Greet ${nearGuest.name}`, key: 'E', cls: 'teal', fn: () => this.doGreetVisitor(nearGuest) }
+        ],
+        primaryAction: () => this.doGreetVisitor(nearGuest)
+      };
+    }
+
+    return null;
+  }
+
+  collectTicketCash() {
+    const amt = this.worldState.collectTicketCounter();
+    if (amt <= 0) return;
+    this.manager.triggerAction('collect', 1.8, -77.7);
+    this.audio.playCashCollect();
+    this.showToast(`💵 Collected ₹${amt.toLocaleString()} from Ticket Counter!`);
+  }
+
+  collectFoodCash() {
+    const amt = this.worldState.collectFoodCourt();
+    if (amt <= 0) return;
+    this.manager.triggerAction('collect', 42, 55.6);
+    this.audio.playCashCollect();
+    this.showToast(`🍔 Collected ₹${amt.toLocaleString()} from Food & Drink Shops!`);
+  }
+
+  doFeedRabbits() {
+    this.worldState.feedRabbits();
+    this.manager.triggerAction('feed', 24.6, -59.8);
+    this.audio.playActionChime('feed');
+    this.showToast('🥕 Fresh carrots & hay served to the rabbits!');
+  }
+
+  doRefillWater() {
+    this.worldState.refillRabbitWater();
+    this.manager.triggerAction('water', 28.2, -60.4);
+    this.audio.playActionChime('water');
+    this.showToast('💧 Rabbit water bowl refilled to 100%!');
+  }
+
+  doCleanEnclosure() {
+    this.worldState.cleanRabbitEnclosure();
+    this.manager.triggerAction('clean', this.manager.x + Math.sin(this.manager.yaw), this.manager.z + Math.cos(this.manager.yaw));
+    this.audio.playActionChime('clean');
+    this.showToast('🧹 Fluffy Rabbit Meadow cleaned and tidied!');
+  }
+
+  doInspectWashrooms() {
+    this.worldState.inspectWashrooms();
+    this.manager.triggerAction('collect', 68, 59);
+    this.audio.playActionChime('clean');
+    this.showToast('✨ Washrooms inspected — guests appreciate spotless facilities!');
+  }
+
+  doGreetVisitor(visitor) {
+    this.visitorSystem.greetVisitor(visitor, this.manager.x, this.manager.z);
+    this.manager.triggerAction('greet', visitor.x, visitor.z);
+    this.audio.playActionChime('feed');
+    this.showToast(`😊 ${visitor.name} is delighted to meet the Zoo Manager!`);
+  }
+
+  doBuyRabbit(rabbitSpec) {
     if (!rabbitSpec) return;
     const cost = rabbitSpec.cost || 350;
     if (!this.worldState.spendCash(cost)) {
-      this.showToast(`⚠️ Need $${cost} to purchase a European Rabbit.`);
-      this.setPlaceMode(false);
+      this.showToast(`⚠️ Need ₹${cost} to add another Rabbit.`);
       return;
     }
-    const rabbit = this.animalSystem.spawnSingleAnimal(rabbitSpec, null, x, z);
+    const spawnX = THREE.MathUtils.clamp(this.manager.x + (Math.random() - 0.5) * 2, 16, 35);
+    const spawnZ = THREE.MathUtils.clamp(this.manager.z - 2, -70, -56);
+    const rabbit = this.animalSystem.spawnSingleAnimal(rabbitSpec, null, spawnX, spawnZ);
     rabbitSpec.animalCount = this.animalSystem.getRabbits().length;
-    this.showToast(`🐰 Welcome ${rabbit.name}! (${rabbitSpec.animalCount} Rabbits in Fluffy Rabbit Meadow)`);
-    this.updateAnimalManagerUI();
+    this.manager.triggerAction('feed', spawnX, spawnZ);
+    this.audio.playActionChime('feed');
+    this.showToast(`🐰 Added ${rabbit.name} to Fluffy Rabbit Meadow! (${rabbitSpec.animalCount} Rabbits)`);
   }
 
-  handleSelection(data, point = null) {
-    if (!data) return;
-    if (data.clickType === 'rabbit_ground') {
-      if (this.placingRabbit && point) {
-        this.buyAndPlaceRabbit(point.x, point.z);
-        this.setPlaceMode(false);
-      } else {
-        document.getElementById('animal-manager-panel').classList.remove('hidden');
-        this.updateAnimalManagerUI();
+  updateInteractionPromptUI() {
+    const promptEl = document.getElementById('interact-prompt');
+    const metaEl = document.getElementById('interact-context-meta');
+    const btnsEl = document.getElementById('interact-buttons');
+
+    const zone = this.evaluateProximityInteraction();
+    this.activeZone = zone;
+
+    if (!zone) {
+      if (this.lastPromptKey !== '') {
+        this.lastPromptKey = '';
+        promptEl.classList.add('hidden');
       }
       return;
     }
-    if (data.clickType === 'animal') {
-      this.openAnimalInspector(data.animalRef);
-    } else if (data.clickType === 'visitor') {
-      this.openVisitorInspector(data.visitorRef);
-    } else if (data.clickType === 'expansion') {
-      this.openExpansionInspector(data.expansionId);
+
+    promptEl.classList.remove('hidden');
+    if (this.lastPromptKey === zone.key) return;
+    this.lastPromptKey = zone.key;
+
+    metaEl.innerHTML = zone.meta;
+    btnsEl.innerHTML = '';
+    for (const b of zone.buttons) {
+      const btn = document.createElement('button');
+      btn.className = `act-btn ${b.cls}`;
+      btn.innerHTML = `<span class="key-badge">${b.key}</span> ${b.label}`;
+      btn.addEventListener('click', b.fn);
+      btnsEl.appendChild(btn);
     }
-  }
-
-  openAnimalInspector(animal) {
-    this.selected = { type: 'animal', ref: animal };
-    const panel = document.getElementById('inspector-panel');
-    panel.classList.remove('hidden');
-    document.getElementById('insp-badge').textContent = animal.enclosure.badge;
-    document.getElementById('insp-title').textContent = `${animal.name} — ${animal.species}`;
-
-    const stateLabel = {
-      walking: 'Walking Meadow',
-      hopping: 'Hopping & Bounding 🐇',
-      sitting: 'Sitting & Looking Around',
-      moving_to_eat: 'Heading to Carrots & Hay',
-      eating: 'Nibbling Food & Grass',
-      moving_to_drink: 'Heading to Water Bowl',
-      drinking: 'Drinking Water',
-      sleeping: 'Curled Up Sleeping 💤',
-      idle_look: 'Observing Guests'
-    }[animal.state] || animal.state;
-
-    document.getElementById('insp-body').innerHTML = `
-      <div class="insp-row"><span>Habitat</span><span>${animal.enclosure.name}</span></div>
-      <div class="insp-row"><span>Activity</span><span>${stateLabel}</span></div>
-      <div class="insp-row"><span>Energy</span><span>${Math.round(animal.energy)}%</span></div>
-      <div class="insp-row"><span>Nutrition</span><span>${Math.round(animal.hunger)}%</span></div>
-    `;
-
-    document.getElementById('insp-actions').innerHTML = `
-      <button class="insp-btn" id="btn-follow-sel">🎥 Follow Close-Up</button>
-      <button class="insp-btn secondary" id="btn-reset-sel">Overview</button>
-    `;
-    document.getElementById('btn-follow-sel').onclick = () => this.camCtrl.follow(animal);
-    document.getElementById('btn-reset-sel').onclick = () => this.camCtrl.resetOverview();
-  }
-
-  openVisitorInspector(visitor) {
-    this.selected = { type: 'visitor', ref: visitor };
-    const panel = document.getElementById('inspector-panel');
-    panel.classList.remove('hidden');
-    const badgeText = visitor.isChild
-      ? 'CHILD VISITOR'
-      : visitor.gender === 'female'
-        ? 'FEMALE VISITOR'
-        : 'MALE VISITOR';
-    document.getElementById('insp-badge').textContent = badgeText;
-    document.getElementById('insp-title').textContent = `Guest: ${visitor.name}`;
-
-    const modeLabel = {
-      parking: 'Arriving from Parking',
-      queue: 'Waiting in Ticket Queue',
-      paying: 'Paying Entry Ticket',
-      explore: visitor.isRunning
-        ? `Jogging excitedly to ${visitor.targetEnclosure?.name || 'Habitat'}`
-        : `Walking to ${visitor.targetEnclosure?.name || 'Zoo'}`,
-      explore_food: 'Heading to Food Court',
-      explore_poi: 'Strolling Scenic Paths',
-      explore_bench: 'Heading to Park Bench',
-      viewing: visitor.targetEnclosure ? `Watching ${visitor.targetEnclosure.species}` : 'Looking Around',
-      pointing: 'Pointing at Rabbits! 👉',
-      happy_child: 'Jumping with Excitement! 🎉',
-      photo: 'Taking Wildlife Photos 📸',
-      phone: 'Checking Mobile Phone 📱',
-      talking: visitor.talkPartner ? `Chatting with ${visitor.talkPartner.name} 💬` : 'Talking with Guests',
-      sitting: 'Resting on Park Bench 🪑',
-      leaving: 'Heading Back to Exit'
-    }[visitor.mode] || visitor.mode;
-
-    document.getElementById('insp-body').innerHTML = `
-      <div class="insp-row"><span>Status</span><span>${modeLabel}</span></div>
-      <div class="insp-row"><span>Happiness</span><span>${visitor.happiness}% 😊</span></div>
-      <div class="insp-row"><span>Photos Taken</span><span>${visitor.photosTaken}</span></div>
-    `;
-
-    document.getElementById('insp-actions').innerHTML = `
-      <button class="insp-btn" id="btn-follow-sel">🎥 Follow Guest</button>
-      <button class="insp-btn secondary" id="btn-reset-sel">Overview</button>
-    `;
-    document.getElementById('btn-follow-sel').onclick = () => this.camCtrl.follow(visitor);
-    document.getElementById('btn-reset-sel').onclick = () => this.camCtrl.resetOverview();
-  }
-
-  openExpansionInspector(expId) {
-    const exp = this.worldState.expansions[expId];
-    if (!exp) return;
-    this.selected = { type: 'expansion', ref: exp };
-    const panel = document.getElementById('inspector-panel');
-    panel.classList.remove('hidden');
-    document.getElementById('insp-badge').textContent = 'EXPANSION ZONE';
-    document.getElementById('insp-title').textContent = exp.name;
-
-    document.getElementById('insp-body').innerHTML = `
-      <div class="insp-row"><span>Planned Species</span><span>${exp.species}</span></div>
-      <div class="insp-row"><span>Status</span><span>${exp.unlocked ? 'Unlocked & Active' : 'Locked Construction Zone'}</span></div>
-      <div class="insp-row"><span>Expansion Cost</span><span>$${exp.cost.toLocaleString()}</span></div>
-    `;
-
-    document.getElementById('insp-actions').innerHTML = exp.unlocked
-      ? `<button class="insp-btn secondary" id="btn-reset-sel">Overview</button>`
-      : `<button class="insp-btn gold" id="btn-unlock-exp">Unlock Habitat ($${exp.cost.toLocaleString()})</button>`;
-
-    if (!exp.unlocked) {
-      document.getElementById('btn-unlock-exp').onclick = () => this.unlockExpansion(expId);
-    }
-  }
-
-  unlockExpansion(expId) {
-    const exp = this.worldState.expansions[expId];
-    if (!exp || exp.unlocked) return;
-    if (!this.worldState.spendCash(exp.cost)) {
-      this.showToast(`⚠️ Need $${exp.cost.toLocaleString()} to unlock ${exp.name}.`);
-      return;
-    }
-
-    exp.unlocked = true;
-    // Remove construction barricade
-    const grp = this.archSystem.expansionGroups[expId];
-    if (grp) {
-      this.scene.remove(grp);
-    }
-
-    // Prepare unlocked plot without spawning non-rabbit species yet
-    const newSpec = {
-      id: expId === 'west' ? 'reserved_west' : 'reserved_east',
-      name: exp.name,
-      species: exp.species,
-      badge: 'RESERVED EXPANSION',
-      center: exp.center,
-      rx: exp.rx - 1,
-      rz: exp.rz - 1,
-      animalCount: 0,
-      active: false,
-      viewPoints: [
-        { x: expId === 'west' ? -78 : 82, z: expId === 'west' ? 56 : -10 }
-      ]
-    };
-
-    ENCLOSURE_SPECS.push(newSpec);
-    this.enclosureSystem.buildEnclosure(newSpec);
-    this.showToast(`🛠️ Cleared ${exp.name} for future animal expansion!`);
-    this.closeInspector();
-  }
-
-  closeInspector() {
-    this.selected = null;
-    document.getElementById('inspector-panel').classList.add('hidden');
   }
 
   showToast(msg) {
@@ -425,61 +415,30 @@ class ZooTycoonApp {
     el.className = 'toast';
     el.textContent = msg;
     container.appendChild(el);
-    setTimeout(() => el.remove(), 4200);
+    setTimeout(() => el.remove(), 4000);
   }
 
-  updateTimeHUD() {
+  updateHUD() {
+    document.getElementById('ui-cash').textContent = `₹${this.worldState.cash.toLocaleString()}`;
+
+    const uncollected = this.worldState.getUncollectedCash();
+    document.getElementById('ui-uncollected').textContent = `₹${uncollected.toLocaleString()}`;
+    document.getElementById('pill-uncollected').classList.toggle('has-cash', uncollected > 0);
+
+    const inside = this.visitorSystem.getInsideCount();
+    const q = this.visitorSystem.getQueueCount();
+    document.getElementById('ui-visitors').innerHTML = `${inside} <small>(${q} queue)</small>`;
+    document.getElementById('ui-animals').textContent = `${this.animalSystem.animals.length}`;
+
     const t = this.worldState.timeOfDay;
     const h24 = Math.floor(t) % 24;
     const mins = Math.floor((t - Math.floor(t)) * 60);
     const ampm = h24 >= 12 ? 'PM' : 'AM';
     const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
     const pad = mins < 10 ? `0${mins}` : mins;
-
     document.getElementById('ui-time-label').textContent = `${h12}:${pad} ${ampm}`;
-    const icon = h24 >= 6 && h24 < 17 ? '☀️' : h24 >= 17 && h24 < 20 ? '🌅' : '🌙';
-    const skyText = h24 >= 6 && h24 < 17 ? 'Clear Sky' : h24 >= 17 && h24 < 20 ? 'Golden Hour' : 'Starlit Night';
-    document.getElementById('ui-time-icon').textContent = icon;
-    document.getElementById('ui-day-label').textContent = `Day ${this.worldState.day} • ${skyText}`;
-    document.getElementById('time-slider').value = t.toFixed(2);
-  }
-
-  updateHUD() {
-    document.getElementById('ui-cash').textContent = `$${this.worldState.cash.toLocaleString()}`;
-    document.getElementById('ui-ticket').textContent = `$${this.worldState.ticketPrice}`;
-    document.getElementById('ui-rating').textContent = `${this.worldState.rating.toFixed(1)} ★`;
-    document.getElementById('ui-animals').textContent = `${this.animalSystem.animals.length}`;
-
-    const inside = this.visitorSystem.getInsideCount();
-    const q = this.visitorSystem.getQueueCount();
-    document.getElementById('ui-visitors').innerHTML = `${inside} <small>(${q} queue)</small>`;
-
-    this.updateTimeHUD();
-    if (!document.getElementById('animal-manager-panel').classList.contains('hidden')) {
-      this.updateAnimalManagerUI();
-    }
-  }
-
-  updateAnimalManagerUI() {
-    const rabbits = this.animalSystem.getRabbits();
-    const qtyEl = document.getElementById('mgr-rabbit-qty');
-    const statusEl = document.getElementById('mgr-rabbit-status');
-    const behavEl = document.getElementById('mgr-rabbit-behav');
-    if (qtyEl) qtyEl.textContent = `${rabbits.length}`;
-    if (statusEl) statusEl.textContent = rabbits.length > 0 ? 'Healthy • Thriving' : 'Empty Habitat';
-    if (behavEl) {
-      const states = [...new Set(rabbits.map((r) => ({
-        hopping: 'Hopping',
-        walking: 'Walking',
-        eating: 'Eating',
-        moving_to_eat: 'Foraging',
-        drinking: 'Drinking',
-        moving_to_drink: 'Thirsty',
-        sitting: 'Sitting',
-        sleeping: 'Sleeping'
-      }[r.state] || r.state)))];
-      behavEl.textContent = states.slice(0, 3).join(', ') || 'Resting';
-    }
+    document.getElementById('ui-time-icon').textContent = h24 >= 6 && h24 < 17 ? '☀️' : h24 >= 17 && h24 < 20 ? '🌅' : '🌙';
+    document.getElementById('ui-day-label').textContent = `Day ${this.worldState.day}`;
   }
 
   animate() {
@@ -487,28 +446,33 @@ class ZooTycoonApp {
 
     const rawDt = Math.min(0.05, this.clock.getDelta());
     const simDt = rawDt * this.worldState.simSpeed;
+    const rabbitCount = this.animalSystem.getRabbits().length;
 
-    this.worldState.advanceTime(rawDt);
+    this.worldState.advanceTime(rawDt, rabbitCount);
     this.envSystem.update(rawDt, this.worldState.timeOfDay);
     this.vegSystem.update(rawDt);
+    this.audio.update(rawDt, this.worldState.timeOfDay);
 
     if (simDt > 0) {
       this.animalSystem.update(simDt, this.worldState.timeOfDay);
       this.visitorSystem.update(simDt);
     }
 
+    // Update playable Manager character & third-person camera
+    this.manager.update(rawDt, this.camCtrl.yaw);
     this.camCtrl.update(rawDt);
-    this.updateHUD();
 
-    // Refresh inspector if following an entity
-    if (this.selected && !document.getElementById('inspector-panel').classList.contains('hidden')) {
-      if (this.selected.type === 'animal' && Math.random() < 0.08) {
-        this.openAnimalInspector(this.selected.ref);
-      } else if (this.selected.type === 'visitor' && Math.random() < 0.08) {
-        this.openVisitorInspector(this.selected.ref);
-      }
+    // Sync world-space visuals (cash stacks, water/food/cleanliness levels, ground rings)
+    this.archSystem.updateCashVisuals();
+    this.enclosureSystem.updateRabbitCareVisuals(this.worldState.rabbitCare);
+
+    const pulse = 0.4 + 0.25 * Math.sin(performance.now() * 0.004);
+    for (const ring of this.markerRings) {
+      ring.material.opacity = pulse;
     }
 
+    this.updateInteractionPromptUI();
+    this.updateHUD();
     this.composer.render();
   }
 }

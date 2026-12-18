@@ -31,6 +31,7 @@ export class ZooArchitecture {
     this.worldState = worldState;
     this.interactables = []; // Clickable 3D objects (expansions, buildings)
     this.expansionGroups = {};
+    this.cashVisuals = {};
 
     this.buildWalkingPaths();
     this.buildParkingLot();
@@ -437,9 +438,86 @@ export class ZooArchitecture {
       }
     }
 
-    // Keep reference to ticket counter position for floating income popups
-    this.ticketCounterPos = new THREE.Vector3(1.8, 3.6, -79.2);
+    // Keep reference to ticket counter position and add physical uncollected cash tray + 3D badge
+    this.ticketCounterPos = new THREE.Vector3(1.8, 1.15, -77.6);
+    this.cashVisuals.ticket = this.createCashStationVisual(grp, 1.8, 1.15, -77.7);
+
     this.scene.add(grp);
+  }
+
+  createCashStationVisual(parentGrp, x, y, z) {
+    const trayGrp = new THREE.Group();
+    const tray = new THREE.Mesh(
+      new THREE.BoxGeometry(0.9, 0.08, 0.55),
+      new THREE.MeshStandardMaterial({ color: '#3b2c20', roughness: 0.7 })
+    );
+    trayGrp.add(tray);
+
+    const billMat = new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 });
+    const stacks = [];
+    for (let i = 0; i < 4; i++) {
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.34), billMat);
+      s.position.set(-0.27 + i * 0.18, 0.08, 0);
+      s.castShadow = true;
+      trayGrp.add(s);
+      stacks.push(s);
+    }
+
+    // Crisp 3D Floating Counter Cash Badge
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sprite.scale.set(2.6, 0.96, 1);
+    sprite.position.set(0, 1.55, 0);
+    trayGrp.add(sprite);
+
+    trayGrp.position.set(x, y, z);
+    parentGrp.add(trayGrp);
+    return { trayGrp, stacks, canvas, ctx, tex, sprite, lastVal: -1 };
+  }
+
+  updateCashVisuals() {
+    this.syncCashStation(this.cashVisuals.ticket, this.worldState.ticketCounterCash, 'TICKET COUNTER');
+    this.syncCashStation(this.cashVisuals.food, this.worldState.foodCourtCash, 'FOOD COURT');
+  }
+
+  syncCashStation(vis, amount, label) {
+    if (!vis) return;
+    const stackCount = Math.min(4, Math.ceil(amount / 300));
+    vis.stacks.forEach((s, idx) => {
+      s.visible = idx < stackCount;
+    });
+    vis.sprite.visible = amount > 0;
+    if (vis.lastVal === amount) return;
+    vis.lastVal = amount;
+
+    const { ctx, canvas, tex } = vis;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (amount <= 0) {
+      tex.needsUpdate = true;
+      return;
+    }
+    ctx.fillStyle = 'rgba(12, 18, 24, 0.86)';
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 240, 80, 16);
+    ctx.fill();
+    ctx.strokeStyle = '#f5b942';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#9eb0c0';
+    ctx.font = 'bold 18px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, 128, 34);
+
+    ctx.fillStyle = '#f5b942';
+    ctx.font = 'bold 30px Outfit, sans-serif';
+    ctx.fillText(`₹${amount.toLocaleString()}`, 128, 70);
+    tex.needsUpdate = true;
   }
 
   buildFoodCourtAndWashrooms() {
@@ -486,6 +564,7 @@ export class ZooArchitecture {
 
     grill.position.set(42, 0.05, 53);
     grp.add(grill);
+    this.cashVisuals.food = this.createCashStationVisual(grp, 42, 1.15, 55.6);
 
     // 2. Drink & Ice Cream Kiosk (x: 53, z: 56)
     const kiosk = new THREE.Group();

@@ -210,6 +210,7 @@ export class VisitorFactory {
     const scleraMat = new THREE.MeshStandardMaterial({ color: '#f6f6f6', roughness: 0.2 });
     const irisMat = new THREE.MeshStandardMaterial({ color: '#241a14', roughness: 0.15 });
     const browMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.85 });
+    const brows = [];
 
     for (const s of [-1, 1]) {
       const sclera = new THREE.Mesh(this.eyeScleraGeo, scleraMat);
@@ -223,12 +224,21 @@ export class VisitorFactory {
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.007, 0.01), browMat);
       brow.position.set(s * 0.038, 0.118, 0.105);
       headPivot.add(brow);
+      brows.push(brow);
 
       const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), skinMat);
       ear.scale.set(0.45, 1.0, 0.7);
       ear.position.set(s * 0.102, 0.08, 0.0);
       headPivot.add(ear);
     }
+
+    // Subtle expressive mouth (scales & curves slightly when smiling/talking/happy)
+    const mouth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.042, 0.008, 0.012),
+      new THREE.MeshStandardMaterial({ color: '#9c524b', roughness: 0.6 })
+    );
+    mouth.position.set(0, 0.042, 0.108);
+    headPivot.add(mouth);
 
     // Sunglasses on some visitors
     if (!isChild && seedIdx % 6 === 0) {
@@ -306,6 +316,8 @@ export class VisitorFactory {
       camGrp,
       flashMesh,
       flashMat,
+      mouth,
+      brows,
       hipHeight,
       heightScale,
       isChild,
@@ -443,5 +455,62 @@ export class VisitorFactory {
     anklePivot.add(sole);
 
     return { hipPivot, kneePivot, anklePivot };
+  }
+
+  // Dedicated high-detail Zoo Manager (Player Avatar)
+  createManagerHuman() {
+    const rig = this.createHuman(10); // Clean adult male athletic frame
+    const { spinePivot, headPivot, armR } = rig;
+
+    // Replace top look with signature Olive-Khaki Zoo Director Safari Vest + Gold Badge
+    const vestMat = this.getFabricMat('#4b5d3b', 'weave', 0.8);
+    const badgeMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.3, metalness: 0.65 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: '#1b6b7a', roughness: 0.6 });
+
+    const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.185, 0.43, 12), vestMat);
+    vest.scale.set(1.03, 1.0, 0.72);
+    vest.position.y = 0.24;
+    vest.castShadow = true;
+    spinePivot.add(vest);
+
+    // Manager ID Badge & Lanyard
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.015), badgeMat);
+    badge.position.set(0.08, 0.31, 0.145);
+    spinePivot.add(badge);
+
+    const lanyard = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.16, 0.012), strapMat);
+    lanyard.position.set(0.08, 0.4, 0.135);
+    spinePivot.add(lanyard);
+
+    // Manager Ranger/Field Hat (subtle dark olive cap for clear silhouette from 3rd person!)
+    const capMat = new THREE.MeshStandardMaterial({ color: '#2b3e30', roughness: 0.78 });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.122, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
+    dome.position.y = 0.118;
+    headPivot.add(dome);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.015, 12, 1, false, -0.95, 1.9), capMat);
+    brim.position.set(0, 0.126, 0.042);
+    headPivot.add(brim);
+
+    // Action tools (briefly visible during Feed / Clean / Water / Collect actions)
+    const broomGrp = new THREE.Group();
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.016, 1.05, 8),
+      new THREE.MeshStandardMaterial({ color: '#8f613b', roughness: 0.85 })
+    );
+    handle.position.y = -0.15;
+    broomGrp.add(handle);
+    const bristles = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.12, 0.07),
+      new THREE.MeshStandardMaterial({ color: '#c49d4d', roughness: 0.95 })
+    );
+    bristles.position.y = -0.68;
+    broomGrp.add(bristles);
+    broomGrp.visible = false;
+    armR.hand.add(broomGrp);
+
+    rig.broomGrp = broomGrp;
+    rig.root.scale.setScalar(1.06);
+    rig.heightScale = 1.06;
+    return rig;
   }
 }

@@ -154,11 +154,15 @@ export class VisitorSystem {
     const nameList = rig.isChild ? CHILD_NAMES : rig.gender === 'female' ? FEMALE_NAMES : MALE_NAMES;
     const baseSpeed = rig.isChild ? 2.15 + Math.random() * 0.45 : 1.75 + Math.random() * 0.45;
 
+    const personalities = ['curious', 'photographer', 'relaxed', 'energetic'];
+    const personality = personalities[seed % personalities.length];
+
     const visitor = {
       id: `guest_${seed}`,
       name: nameList[seed % nameList.length],
       gender: rig.gender,
       isChild: rig.isChild,
+      personality,
       rig,
       x,
       z,
@@ -365,7 +369,8 @@ export class VisitorSystem {
         v.yaw += diff * Math.min(1, dt * 8);
         v.payTimer -= dt;
         if (v.payTimer <= 0) {
-          this.worldState.addCash(this.worldState.ticketPrice, 'ticket');
+          // Money stays at Ticket Counter until the Zoo Manager collects it manually!
+          this.worldState.addPendingTicketCash(this.worldState.ticketPrice);
           this.worldState.totalTicketsSold += 1;
           occupiedSlots.delete(v.queueSlotIdx);
 
@@ -413,8 +418,8 @@ export class VisitorSystem {
           } else if (v.mode === 'explore_food') {
             v.mode = 'viewing';
             v.waitTimer = 4.5 + Math.random() * 3.0;
-            this.worldState.addCash(12, 'food');
-            this.worldState.foodSales += 12;
+            // Food sales stay at the Food Court counter until collected manually!
+            this.worldState.addPendingFoodCash(this.worldState.foodPrice);
           } else {
             // Check if another visitor is nearby to chat with, or check phone
             const partner = this.findNearbyIdlePartner(v);
@@ -445,16 +450,27 @@ export class VisitorSystem {
         }
         v.waitTimer -= dt;
 
-        // Rich Rabbit Enclosure Reactions!
+        // Rich Rabbit Enclosure & Parent-Child Reactions!
         if (v.targetEnclosure) {
-          if (v.isChild && v.waitTimer < 4.2 && Math.random() < 0.16) {
-            v.mode = 'happy_child';
-            v.waitTimer = 2.6;
+          if (v.isChild && v.waitTimer < 4.4 && Math.random() < 0.16) {
+            // Check if a nearby adult is watching so child can excitedly point/interact with parent!
+            const nearbyAdult = this.findNearbyParent(v);
+            if (nearbyAdult && Math.random() < 0.5) {
+              v.mode = 'talking';
+              v.talkPartner = nearbyAdult;
+              v.waitTimer = 2.6;
+              nearbyAdult.mode = 'talking';
+              nearbyAdult.talkPartner = v;
+              nearbyAdult.waitTimer = 2.6;
+            } else {
+              v.mode = 'happy_child';
+              v.waitTimer = 2.6;
+            }
             v.happiness = Math.min(100, v.happiness + 4);
           } else if (!v.isChild && v.waitTimer < 3.8 && v.waitTimer > 2.4 && Math.random() < 0.08) {
             v.mode = 'pointing';
             v.waitTimer = 2.0;
-          } else if (!v.isChild && v.waitTimer < 2.4 && v.waitTimer > 1.2 && Math.random() < 0.12) {
+          } else if (!v.isChild && v.waitTimer < 2.4 && v.waitTimer > 1.2 && Math.random() < (v.personality === 'photographer' ? 0.24 : 0.12)) {
             v.mode = 'photo';
             v.waitTimer = 1.4;
             v.photosTaken += 1;
@@ -532,6 +548,38 @@ export class VisitorSystem {
       if (d > 0.7 && d < 2.2) return other;
     }
     return null;
+  }
+
+  findNearbyParent(child) {
+    for (const other of this.visitors) {
+      if (other === child || other.isChild || other.mode !== 'viewing') continue;
+      const d = Math.hypot(other.x - child.x, other.z - child.z);
+      if (d > 0.5 && d < 2.8) return other;
+    }
+    return null;
+  }
+
+  findNearestVisitor(x, z, maxDist = 2.8) {
+    let best = null;
+    let bestD = maxDist;
+    for (const v of this.visitors) {
+      if (v.mode === 'queue' || v.mode === 'paying' || v.mode === 'sitting') continue;
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  greetVisitor(v, managerX, managerZ) {
+    if (!v) return;
+    v.yaw = Math.atan2(managerX - v.x, managerZ - v.z);
+    v.mode = v.isChild ? 'happy_child' : 'talking';
+    v.talkPartner = { x: managerX, z: managerZ };
+    v.waitTimer = 2.4;
+    v.happiness = Math.min(100, v.happiness + 6);
   }
 
   followNavRoute(v, speed, dt) {
@@ -782,5 +830,16 @@ export class VisitorSystem {
     }
     r.headPivot.rotation.y = damp(r.headPivot.rotation.y, targetHeadYaw, 4.5, dt);
     r.headPivot.rotation.x = damp(r.headPivot.rotation.x, targetHeadPitch, 4.5, dt);
+
+    // Subtle facial expressions (smile/open mouth while talking or happy; raised eyebrows)
+    if (r.mouth) {
+      const smile = Math.max(v.happyBlend, v.pointBlend * 0.6, v.talkBlend * (0.4 + 0.4 * Math.abs(Math.sin(now * 0.01))));
+      r.mouth.scale.set(1 + smile * 0.35, 1 + smile * 1.4, 1);
+    }
+    if (r.brows && r.brows.length === 2) {
+      const lift = (v.happyBlend + v.pointBlend) * 0.008;
+      r.brows[0].position.y = 0.118 + lift;
+      r.brows[1].position.y = 0.118 + lift;
+    }
   }
 }
