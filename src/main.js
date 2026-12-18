@@ -90,10 +90,8 @@ class ZooTycoonApp {
 
   buildWorldInteractionRings() {
     const spots = [
-      { x: 1.8, z: -76.4, color: '#f5b942' },  // Ticket Counter collection spot
-      { x: 42, z: 56.8, color: '#f5b942' },    // Food Court collection spot
-      { x: 26.5, z: -53.0, color: '#34d399' }, // Rabbit Enclosure keeper gate
-      { x: 68, z: 62.2, color: '#38bdf8' }     // Washrooms inspection spot
+      { x: 1.8, z: -76.4, color: '#f5b942' }, // Ticket Counter collection spot
+      { x: 26.5, z: -53.0, color: '#34d399' } // Rabbit Enclosure keeper gate
     ];
     for (const s of spots) {
       const ring = new THREE.Mesh(
@@ -156,15 +154,6 @@ class ZooTycoonApp {
       if (this.aoPass) this.aoPass.setSize(w, h);
     });
 
-    // Speed buttons
-    document.querySelectorAll('.speed-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.speed-btn').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.worldState.setSimSpeed(Number(btn.dataset.speed));
-      });
-    });
-
     // Camera view toggle (Third-Person <-> Aerial)
     document.getElementById('btn-view-toggle').addEventListener('click', () => {
       const mode = this.camCtrl.toggleAerialView();
@@ -213,22 +202,7 @@ class ZooTycoonApp {
       };
     }
 
-    // 2. Food Court & Drink Kiosk
-    if (Math.hypot(mx - 42, mz - 56.5) < 5.0 || Math.hypot(mx - 53, mz - 55) < 4.5) {
-      const waiting = this.worldState.foodCourtCash;
-      return {
-        key: `food_${waiting}`,
-        meta: waiting > 0
-          ? `Food & Drink Shops: <b>₹${waiting.toLocaleString()}</b> waiting`
-          : `Food & Drink Shops: <b>₹0</b> waiting`,
-        buttons: waiting > 0
-          ? [{ label: `Collect Shop Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectFoodCash() }]
-          : [],
-        primaryAction: waiting > 0 ? () => this.collectFoodCash() : null
-      };
-    }
-
-    // 3. Rabbit Water Bowl (inside Fluffy Rabbit Meadow)
+    // 2. Rabbit Water Bowl (inside Fluffy Rabbit Meadow)
     if (Math.hypot(mx - 28.2, mz - (-60.4)) < 3.4) {
       return {
         key: `water_${Math.round(care.waterLevel)}`,
@@ -242,7 +216,7 @@ class ZooTycoonApp {
       };
     }
 
-    // 4. Rabbit Feeding Tray (inside Fluffy Rabbit Meadow)
+    // 3. Rabbit Feeding Tray (inside Fluffy Rabbit Meadow)
     if (Math.hypot(mx - 24.6, mz - (-59.8)) < 3.5) {
       return {
         key: `feed_${Math.round(care.foodLevel)}_${rabbitCount}`,
@@ -256,7 +230,7 @@ class ZooTycoonApp {
       };
     }
 
-    // 5. Inside Rabbit Enclosure -> Clean Enclosure + Add Rabbit
+    // 4. Inside Rabbit Enclosure -> Clean Enclosure + Add Rabbit
     const insideRabbitDist = Math.hypot((mx - 26) / 12.5, (mz - (-63)) / 10.0);
     if (insideRabbitDist < 0.95) {
       return {
@@ -271,7 +245,7 @@ class ZooTycoonApp {
       };
     }
 
-    // 6. Outside Rabbit Meadow Gate / Fence -> Check Rabbits / Add Rabbit
+    // 5. Outside Rabbit Meadow Gate / Fence -> Check Rabbits / Add Rabbit
     if (Math.hypot(mx - 26.5, mz - (-52.2)) < 4.5) {
       return {
         key: `gate_${Math.round(care.foodLevel)}_${Math.round(care.waterLevel)}_${rabbitCount}`,
@@ -283,19 +257,7 @@ class ZooTycoonApp {
       };
     }
 
-    // 7. Washrooms Facility Inspection
-    if (Math.hypot(mx - 68, mz - 62) < 4.5) {
-      return {
-        key: `wc_${Math.round(this.worldState.washroomClean)}`,
-        meta: `Zoo Washrooms • Hygiene: <b>${Math.round(this.worldState.washroomClean)}%</b>`,
-        buttons: [
-          { label: 'Inspect Facility', key: 'E', cls: 'teal', fn: () => this.doInspectWashrooms() }
-        ],
-        primaryAction: () => this.doInspectWashrooms()
-      };
-    }
-
-    // 8. Greet Nearby Visitor
+    // 6. Greet Nearby Visitor
     const nearGuest = this.visitorSystem.findNearestVisitor(mx, mz, 2.5);
     if (nearGuest) {
       return {
@@ -319,14 +281,6 @@ class ZooTycoonApp {
     this.showToast(`💵 Collected ₹${amt.toLocaleString()} from Ticket Counter!`);
   }
 
-  collectFoodCash() {
-    const amt = this.worldState.collectFoodCourt();
-    if (amt <= 0) return;
-    this.manager.triggerAction('collect', 42, 55.6);
-    this.audio.playCashCollect();
-    this.showToast(`🍔 Collected ₹${amt.toLocaleString()} from Food & Drink Shops!`);
-  }
-
   doFeedRabbits() {
     this.worldState.feedRabbits();
     this.manager.triggerAction('feed', 24.6, -59.8);
@@ -346,13 +300,6 @@ class ZooTycoonApp {
     this.manager.triggerAction('clean', this.manager.x + Math.sin(this.manager.yaw), this.manager.z + Math.cos(this.manager.yaw));
     this.audio.playActionChime('clean');
     this.showToast('🧹 Fluffy Rabbit Meadow cleaned and tidied!');
-  }
-
-  doInspectWashrooms() {
-    this.worldState.inspectWashrooms();
-    this.manager.triggerAction('collect', 68, 59);
-    this.audio.playActionChime('clean');
-    this.showToast('✨ Washrooms inspected — guests appreciate spotless facilities!');
   }
 
   doGreetVisitor(visitor) {
@@ -421,9 +368,9 @@ class ZooTycoonApp {
   updateHUD() {
     document.getElementById('ui-cash').textContent = `₹${this.worldState.cash.toLocaleString()}`;
 
-    const uncollected = this.worldState.getUncollectedCash();
-    document.getElementById('ui-uncollected').textContent = `₹${uncollected.toLocaleString()}`;
-    document.getElementById('pill-uncollected').classList.toggle('has-cash', uncollected > 0);
+    const counterCash = this.worldState.getCounterCash();
+    document.getElementById('ui-uncollected').textContent = `₹${counterCash.toLocaleString()}`;
+    document.getElementById('pill-uncollected').classList.toggle('has-cash', counterCash > 0);
 
     const inside = this.visitorSystem.getInsideCount();
     const q = this.visitorSystem.getQueueCount();

@@ -1,19 +1,16 @@
 export class WorldState {
   constructor() {
     this.cash = 25000;
-    this.ticketPrice = 150;
-    this.foodPrice = 120;
+    this.ticketPrice = 100;
 
-    // Uncollected cash waiting at physical counters/shops until Manager collects it manually!
-    this.ticketCounterCash = 450;
-    this.foodCourtCash = 240;
+    // Money is ONLY paid at the official Ticket Counter and stays there until collected manually!
+    this.ticketCounterCash = 0;
 
     this.day = 1;
     this.timeOfDay = 10.25; // 0..24 hours
     this.simSpeed = 1;      // 0 = paused, 1 = normal, 3 = fast
     this.rating = 4.8;
-    this.totalTicketsSold = 3;
-    this.foodSales = 240;
+    this.totalTicketsSold = 0;
 
     // Rabbit Enclosure Care Metrics (0..100)
     this.rabbitCare = {
@@ -21,9 +18,6 @@ export class WorldState {
       waterLevel: 70,
       cleanliness: 74
     };
-
-    // Facility Hygiene Score
-    this.washroomClean = 88;
 
     this.expansions = {
       west: {
@@ -62,19 +56,14 @@ export class WorldState {
     }
   }
 
-  getUncollectedCash() {
-    return this.ticketCounterCash + this.foodCourtCash;
+  getCounterCash() {
+    return this.ticketCounterCash;
   }
 
-  addPendingTicketCash(amount = this.ticketPrice) {
+  recordTicketPayment(amount = this.ticketPrice) {
     this.ticketCounterCash += amount;
+    this.totalTicketsSold += 1;
     this.emit('pendingCash', { source: 'ticket', amount });
-  }
-
-  addPendingFoodCash(amount = this.foodPrice) {
-    this.foodCourtCash += amount;
-    this.foodSales += amount;
-    this.emit('pendingCash', { source: 'food', amount });
   }
 
   collectTicketCounter() {
@@ -83,15 +72,6 @@ export class WorldState {
     this.ticketCounterCash = 0;
     this.cash += amt;
     this.emit('collect', { source: 'ticket', amount: amt });
-    return amt;
-  }
-
-  collectFoodCourt() {
-    const amt = this.foodCourtCash;
-    if (amt <= 0) return 0;
-    this.foodCourtCash = 0;
-    this.cash += amt;
-    this.emit('collect', { source: 'food', amount: amt });
     return amt;
   }
 
@@ -117,11 +97,6 @@ export class WorldState {
     this.emit('care', 'clean');
   }
 
-  inspectWashrooms() {
-    this.washroomClean = 100;
-    this.rating = Number(Math.min(5.0, this.rating + 0.1).toFixed(1));
-  }
-
   setSimSpeed(speed) {
     this.simSpeed = speed;
     this.emit('simSpeed', speed);
@@ -137,12 +112,10 @@ export class WorldState {
       this.day += 1;
     }
 
-    // Gradual habitat consumption so Manager care feels rewarding
     const factor = Math.max(1, rabbitCount * 0.25);
     this.rabbitCare.foodLevel = Math.max(10, this.rabbitCare.foodLevel - simDt * 0.22 * factor);
     this.rabbitCare.waterLevel = Math.max(10, this.rabbitCare.waterLevel - simDt * 0.2 * factor);
     this.rabbitCare.cleanliness = Math.max(15, this.rabbitCare.cleanliness - simDt * 0.18 * factor);
-    this.washroomClean = Math.max(30, this.washroomClean - simDt * 0.08);
 
     if (Math.floor(prev * 10) !== Math.floor(this.timeOfDay * 10)) {
       this.emit('time', this.timeOfDay);

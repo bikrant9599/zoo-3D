@@ -30,8 +30,8 @@ export class ManagerCharacter {
     this.x = -2.5;
     this.z = -64;
     this.yaw = 0.28;
-    this.walkSpeed = 3.4;
-    this.runSpeed = 6.0;
+    this.walkSpeed = 2.15;
+    this.runSpeed = 4.1;
     this.currentSpeed = 0;
     this.isRunning = false;
     this.walkPhase = 0;
@@ -175,11 +175,11 @@ export class ManagerCharacter {
       dirZ /= len;
 
       const targetSpeed = this.isRunning ? this.runSpeed : this.walkSpeed;
-      this.currentSpeed = damp(this.currentSpeed, targetSpeed, 11, dt);
+      this.currentSpeed = damp(this.currentSpeed, targetSpeed, 7.5, dt);
 
       const desiredYaw = Math.atan2(dirX, dirZ);
       const diff = Math.atan2(Math.sin(desiredYaw - this.yaw), Math.cos(desiredYaw - this.yaw));
-      this.yaw += diff * Math.min(1, dt * 11.5);
+      this.yaw += diff * Math.min(1, dt * 8.0);
 
       const nextX = this.x + dirX * this.currentSpeed * dt;
       const nextZ = this.z + dirZ * this.currentSpeed * dt;
@@ -254,7 +254,7 @@ export class ManagerCharacter {
     r.root.rotation.y = this.yaw;
 
     if (isMoving) {
-      this.walkPhase += dt * (this.currentSpeed / r.heightScale) * 2.55;
+      this.walkPhase += dt * (this.currentSpeed / r.heightScale) * 4.65;
       const halfStep = Math.floor(this.walkPhase / Math.PI);
       if (halfStep !== this.lastStepHalf) {
         this.lastStepHalf = halfStep;
@@ -264,12 +264,12 @@ export class ManagerCharacter {
 
     const sinP = Math.sin(this.walkPhase);
     const cosP = Math.cos(this.walkPhase);
-    const strideAmp = (0.48 + this.runBlend * 0.34) * this.moveBlend;
+    const strideAmp = (0.42 + this.runBlend * 0.32) * this.moveBlend;
 
     let hipLX = sinP * strideAmp;
     let hipRX = -sinP * strideAmp;
-    let kneeLX = Math.max(0, -cosP) * (0.58 + this.runBlend * 0.44) * this.moveBlend;
-    let kneeRX = Math.max(0, cosP) * (0.58 + this.runBlend * 0.44) * this.moveBlend;
+    let kneeLX = Math.max(0, -cosP) * (0.54 + this.runBlend * 0.44) * this.moveBlend;
+    let kneeRX = Math.max(0, cosP) * (0.54 + this.runBlend * 0.44) * this.moveBlend;
     let ankleLX = -hipLX * 0.35 - kneeLX * 0.35;
     let ankleRX = -hipRX * 0.35 - kneeRX * 0.35;
 
@@ -278,13 +278,18 @@ export class ManagerCharacter {
     let elbowLX = -0.18 - this.runBlend * 0.9 - Math.max(0, -sinP) * 0.25 * this.moveBlend;
     let elbowRX = -0.18 - this.runBlend * 0.9 - Math.max(0, sinP) * 0.25 * this.moveBlend;
 
-    let pelvisY = r.hipHeight - Math.abs(sinP) * 0.025 * this.moveBlend;
+    let pelvisY = r.hipHeight - Math.abs(sinP) * 0.022 * this.moveBlend;
+    let pelvisX = Math.cos(this.walkPhase) * 0.018 * this.moveBlend;
+    let pelvisRoll = Math.sin(this.walkPhase) * 0.025 * this.moveBlend;
     let spineX = this.runBlend * 0.16;
-    let spineY = -sinP * 0.07 * this.moveBlend;
+    let spineY = -sinP * 0.075 * this.moveBlend;
 
-    // Natural breathing & relaxed look when standing idle
+    // Natural breathing & subtle idle weight shift
     if (!isMoving && !this.actionType) {
+      const idleShift = Math.sin(now * 0.0011 + this.idlePhase);
       spineX += Math.sin(now * 0.0022) * 0.015;
+      pelvisX += idleShift * 0.015;
+      pelvisRoll += idleShift * 0.016;
       r.headPivot.rotation.y = damp(r.headPivot.rotation.y, Math.sin(now * 0.0009) * 0.25, 3, dt);
       r.headPivot.rotation.x = damp(r.headPivot.rotation.x, 0.02, 4, dt);
     } else {
@@ -326,6 +331,8 @@ export class ManagerCharacter {
     }
 
     r.pelvisPivot.position.y = pelvisY;
+    r.pelvisPivot.position.x = pelvisX;
+    r.pelvisPivot.rotation.z = pelvisRoll;
     r.spinePivot.rotation.x = spineX;
     r.spinePivot.rotation.y = spineY;
 

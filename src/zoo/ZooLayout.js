@@ -235,8 +235,11 @@ export function getTerrainHeight(x, z) {
 export const PATH_ROUTES = [
   // Parking walkway -> Queue entry
   { id: 'parking_walk', width: 5.2, points: [[0, -114], [0, -101]] },
-  // Gate exit -> Main North Concourse
+  // Dedicated Exit walkway from Gate Exit back to Parking (keeps exit traffic clear of queue!)
+  { id: 'exit_walk', width: 3.6, points: [[2.5, -74], [9.5, -79], [9.5, -102], [4, -114]] },
+  // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
   { id: 'gate_concourse', width: 6.4, points: [[0, -73], [0, -58], [-10, -52]] },
+  { id: 'rabbit_promenade', width: 5.2, points: [[0, -58], [14, -52], [20, -51.5], [27, -50.5], [34, -48]] },
   // West Loop (Deer & Zebra)
   {
     id: 'west_loop',
@@ -248,7 +251,6 @@ export const PATH_ROUTES = [
       [-31, -12],
       [-29, 14],
       [-30, 32],
-      [-34, 45],
       [-26, 33]
     ]
   },
@@ -291,6 +293,7 @@ export const PATH_ROUTES = [
     id: 'south_promenade',
     width: 5.0,
     points: [
+      [-30, 32],
       [-34, 45],
       [-38, 62],
       [-26, 84],
@@ -379,7 +382,7 @@ export function buildNavGraph() {
   }
 
   for (const route of PATH_ROUTES) {
-    if (route.id === 'parking_walk') continue; // parking->queue handled separately
+    if (route.id === 'parking_walk' || route.id === 'exit_walk') continue; // entrance/exit lanes handled separately
     let prev = null;
     for (const [px, pz] of route.points) {
       const curr = getOrAddNode(px, pz, route.id);

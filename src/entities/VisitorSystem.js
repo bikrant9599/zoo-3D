@@ -13,18 +13,26 @@ const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Danie
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
 const CHILD_NAMES = ['Timmy', 'Lily', 'Max', 'Mia', 'Leo Jr.', 'Ruby', 'Benny', 'Ella'];
 
-// Park bench coordinates matching ZooArchitecture.js (kept in sync without altering map)
+// Park bench coordinates matching ZooArchitecture.js (kept neatly off path centerlines)
 const BENCH_SPOTS = [
-  { x: -12, z: -48, ry: 0.4 },
-  { x: 12, z: -48, ry: -0.4 },
-  { x: -27, z: -20, ry: Math.PI / 2 },
-  { x: -26, z: 20, ry: Math.PI / 2 },
-  { x: 25, z: 16, ry: -Math.PI / 2 },
-  { x: -10, z: 29, ry: 0 },
-  { x: 12, z: 29, ry: 0 },
-  { x: -22, z: 82, ry: 0.2 },
-  { x: 22, z: 82, ry: -0.2 },
-  { x: 32, z: -22, ry: -Math.PI / 2 }
+  { x: -15.2, z: -49.2, ry: 0.35 },
+  { x: 14.5, z: -49.0, ry: -0.2 },
+  { x: 22.0, z: -47.2, ry: Math.PI },
+  { x: -27.8, z: -20, ry: Math.PI / 2 },
+  { x: -25.8, z: 20, ry: Math.PI / 2 },
+  { x: 24.5, z: 16, ry: -Math.PI / 2 },
+  { x: -10, z: 28.5, ry: 0 },
+  { x: 12, z: 28.5, ry: 0 },
+  { x: -22, z: 80.5, ry: 0.2 },
+  { x: 22, z: 80.5, ry: -0.2 },
+  { x: 31.2, z: -22, ry: -Math.PI / 2 }
+];
+
+const EXIT_WAYPOINTS = [
+  { x: 2.5, z: -74 },
+  { x: 9.5, z: -79 },
+  { x: 9.5, z: -102 },
+  { x: 4.0, z: -114 }
 ];
 
 // Solid architectural building footprints so visitors steer cleanly around them
@@ -97,51 +105,24 @@ export class VisitorSystem {
   }
 
   seedInitialVisitors() {
-    // 1. Place 10 visitors neatly spaced in the long zig-zag ticket waiting queue
-    for (let q = 0; q < 10; q++) {
+    // Every customer must enter through the queue and pay at the Ticket Counter!
+    // Place 14 visitors neatly spaced along the serpentine waiting queue (front guest pays immediately!)
+    for (let q = 0; q < 14; q++) {
       const slotIdx = QUEUE_SLOTS.length - 1 - q * 2;
       if (slotIdx < 0) break;
       const slot = QUEUE_SLOTS[slotIdx];
-      this.spawnVisitor('queue', slot.x, slot.z, slotIdx);
-    }
-
-    // 2. Place 6 visitors (adults + happy kids) right outside the Rabbit Enclosure wooden fence
-    const rabbitEnc = ENCLOSURE_SPECS.find((e) => e.id === 'rabbit');
-    if (rabbitEnc && rabbitEnc.viewPoints) {
-      for (let r = 0; r < 6; r++) {
-        const vp = rabbitEnc.viewPoints[r % rabbitEnc.viewPoints.length];
-        const vx = vp.x + (Math.random() - 0.5) * 2.4;
-        const vz = vp.z + (Math.random() - 0.5) * 1.4;
-        const v = this.spawnVisitor('viewing', vx, vz, 0);
-        v.currNode = rabbitEnc.navNodes[r % rabbitEnc.navNodes.length];
-        v.targetEnclosure = rabbitEnc;
-        v.yaw = Math.atan2(rabbitEnc.center.x - vx, rabbitEnc.center.z - vz);
-        v.waitTimer = 3.5 + Math.random() * 4.5;
-        if (v.isChild && r % 2 === 0) v.mode = 'happy_child';
-        else if (!v.isChild && r === 1) v.mode = 'pointing';
+      const v = this.spawnVisitor('queue', slot.x, slot.z, slotIdx);
+      if (q === 0) {
+        v.mode = 'paying';
+        v.payTimer = 0.6;
       }
     }
 
-    // 3. Place 2 visitors resting peacefully on park benches
-    for (let b = 0; b < 2; b++) {
-      const bench = BENCH_SPOTS[b * 3];
-      const v = this.spawnVisitor('sitting', bench.x, bench.z, 0);
-      v.benchIdx = b * 3;
-      this.occupiedBenches.add(v.benchIdx);
-      v.yaw = bench.ry;
-      v.waitTimer = 6 + Math.random() * 6;
-      v.sitBlend = 1;
-    }
-
-    // 4. Place 18 varied visitors strolling, chatting, or using phones along zoo paths
-    for (let i = 0; i < 18; i++) {
-      const nodeIdx = Math.floor(Math.random() * this.nav.nodes.length);
-      const node = this.nav.nodes[nodeIdx];
-      const vx = node.x + (Math.random() - 0.5) * 1.5;
-      const vz = node.z + (Math.random() - 0.5) * 1.5;
-      const v = this.spawnVisitor('explore', vx, vz, 0);
-      v.currNode = nodeIdx;
-      this.assignNextZooDestination(v);
+    // Place 4 new arrivals walking cleanly up from the parking entrance walkway
+    for (let p = 0; p < 4; p++) {
+      const px = (p - 1.5) * 1.4;
+      const pz = -104 - p * 2.4;
+      this.spawnVisitor('parking', px, pz, 0);
     }
   }
 
@@ -152,7 +133,8 @@ export class VisitorSystem {
     this.scene.add(rig.root);
 
     const nameList = rig.isChild ? CHILD_NAMES : rig.gender === 'female' ? FEMALE_NAMES : MALE_NAMES;
-    const baseSpeed = rig.isChild ? 2.15 + Math.random() * 0.45 : 1.75 + Math.random() * 0.45;
+    // Realistic natural human walking speeds (m/s) with subtle personal variation
+    const baseSpeed = rig.isChild ? 1.24 + Math.random() * 0.22 : 1.32 + Math.random() * 0.28;
 
     const personalities = ['curious', 'photographer', 'relaxed', 'energetic'];
     const personality = personalities[seed % personalities.length];
@@ -369,9 +351,8 @@ export class VisitorSystem {
         v.yaw += diff * Math.min(1, dt * 8);
         v.payTimer -= dt;
         if (v.payTimer <= 0) {
-          // Money stays at Ticket Counter until the Zoo Manager collects it manually!
-          this.worldState.addPendingTicketCash(this.worldState.ticketPrice);
-          this.worldState.totalTicketsSold += 1;
+          // Money is ONLY paid at the Ticket Counter and stays there until manually collected!
+          this.worldState.recordTicketPayment(this.worldState.ticketPrice);
           occupiedSlots.delete(v.queueSlotIdx);
 
           v.currNode = this.nav.pois.gateExit;
@@ -380,13 +361,20 @@ export class VisitorSystem {
         }
       } else if (v.mode === 'leaving') {
         if (v.route.length === 0) {
-          const dist = Math.hypot(0 - v.x, -114 - v.z);
-          if (dist < 3.0) {
+          // Follow dedicated exit walkway outside the queue back to Parking
+          if (v.exitStep === undefined) v.exitStep = 0;
+          if (v.exitStep >= EXIT_WAYPOINTS.length) {
             this.despawnVisitor(v);
             continue;
           }
-          targetMoveSpeed = v.baseSpeed;
-          this.steerMove(v, 0, -114, targetMoveSpeed, dt, true);
+          const wp = EXIT_WAYPOINTS[v.exitStep];
+          const dist = Math.hypot(wp.x - v.x, wp.z - v.z);
+          if (dist < 1.1) {
+            v.exitStep += 1;
+          } else {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, wp.x, wp.z, targetMoveSpeed, dt, true);
+          }
         } else {
           targetMoveSpeed = v.baseSpeed;
           this.followNavRoute(v, targetMoveSpeed, dt);
@@ -416,10 +404,9 @@ export class VisitorSystem {
             v.mode = 'viewing';
             v.waitTimer = 4.5 + Math.random() * 5.0;
           } else if (v.mode === 'explore_food') {
+            // Visitors relax at the Food Court picnic area; no money generated outside Ticket Counter!
             v.mode = 'viewing';
             v.waitTimer = 4.5 + Math.random() * 3.0;
-            // Food sales stay at the Food Court counter until collected manually!
-            this.worldState.addPendingFoodCash(this.worldState.foodPrice);
           } else {
             // Check if another visitor is nearby to chat with, or check phone
             const partner = this.findNearbyIdlePartner(v);
@@ -667,9 +654,9 @@ export class VisitorSystem {
 
     const desiredYaw = Math.atan2(vx, vz);
     const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
-    v.yaw += diff * Math.min(1, dt * 7.5);
+    v.yaw += diff * Math.min(1, dt * 5.2);
 
-    const actualSpeed = Math.min(speed * 1.15, Math.hypot(vx, vz));
+    const actualSpeed = Math.min(speed * 1.1, Math.hypot(vx, vz));
     const prevX = v.x;
     const prevZ = v.z;
     v.x += Math.sin(v.yaw) * actualSpeed * dt;
@@ -703,7 +690,7 @@ export class VisitorSystem {
 
     // Synchronize stride phase directly to actual ground speed -> zero foot sliding!
     if (isMoving) {
-      v.walkPhase += dt * (v.currentSpeed / r.heightScale) * 2.55;
+      v.walkPhase += dt * (v.currentSpeed / r.heightScale) * 4.65;
     }
 
     // Natural head look-around timer when standing/walking/sitting
@@ -717,12 +704,12 @@ export class VisitorSystem {
     // Base gait joint angles (2-segment hip + knee + ankle)
     const sinP = Math.sin(v.walkPhase);
     const cosP = Math.cos(v.walkPhase);
-    const strideAmp = (0.46 + v.runBlend * 0.34) * v.moveBlend;
+    const strideAmp = (0.42 + v.runBlend * 0.32) * v.moveBlend;
 
     let hipLX = sinP * strideAmp;
     let hipRX = -sinP * strideAmp;
-    let kneeLX = Math.max(0, -cosP) * (0.55 + v.runBlend * 0.45) * v.moveBlend;
-    let kneeRX = Math.max(0, cosP) * (0.55 + v.runBlend * 0.45) * v.moveBlend;
+    let kneeLX = Math.max(0, -cosP) * (0.52 + v.runBlend * 0.44) * v.moveBlend;
+    let kneeRX = Math.max(0, cosP) * (0.52 + v.runBlend * 0.44) * v.moveBlend;
     let ankleLX = -hipLX * 0.35 - kneeLX * 0.35;
     let ankleRX = -hipRX * 0.35 - kneeRX * 0.35;
 
@@ -731,15 +718,20 @@ export class VisitorSystem {
     let elbowLX = -0.18 - v.runBlend * 0.85 - Math.max(0, -sinP) * 0.25 * v.moveBlend;
     let elbowRX = -0.18 - v.runBlend * 0.85 - Math.max(0, sinP) * 0.25 * v.moveBlend;
 
-    // Ground-locked vertical pelvis bounce during walk/run
-    let pelvisY = r.hipHeight - Math.abs(sinP) * 0.025 * v.moveBlend;
+    // Ground-locked vertical pelvis bounce + natural lateral weight shift
+    let pelvisY = r.hipHeight - Math.abs(sinP) * 0.022 * v.moveBlend;
+    let pelvisX = Math.cos(v.walkPhase) * 0.018 * v.moveBlend;
+    let pelvisRoll = Math.sin(v.walkPhase) * 0.025 * v.moveBlend;
     let spineX = v.runBlend * 0.16;
-    let spineY = -sinP * 0.08 * v.moveBlend;
+    let spineY = -sinP * 0.075 * v.moveBlend;
 
-    // Idle subtle breathing & weight shift
+    // Idle subtle breathing & weight shift from foot to foot
     const idleBreath = Math.sin(now * 0.0024 + v.idlePhase);
+    const idleShift = Math.sin(now * 0.0011 + v.idlePhase);
     const idleWeight = (1 - v.moveBlend) * (1 - v.sitBlend);
     spineX += idleBreath * 0.015 * idleWeight;
+    pelvisX += idleShift * 0.016 * idleWeight;
+    pelvisRoll += idleShift * 0.018 * idleWeight;
 
     // Sitting on park bench pose blend (legs bend -90 deg forward at hip, +88 deg at knee, pelvis drops to seat height!)
     if (v.sitBlend > 0.01) {
@@ -806,6 +798,8 @@ export class VisitorSystem {
 
     // Apply all joint transforms smoothly
     r.pelvisPivot.position.y = pelvisY;
+    r.pelvisPivot.position.x = pelvisX;
+    r.pelvisPivot.rotation.z = pelvisRoll;
     r.spinePivot.rotation.x = spineX;
     r.spinePivot.rotation.y = spineY;
 

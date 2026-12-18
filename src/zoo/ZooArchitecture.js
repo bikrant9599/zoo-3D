@@ -482,7 +482,6 @@ export class ZooArchitecture {
 
   updateCashVisuals() {
     this.syncCashStation(this.cashVisuals.ticket, this.worldState.ticketCounterCash, 'TICKET COUNTER');
-    this.syncCashStation(this.cashVisuals.food, this.worldState.foodCourtCash, 'FOOD COURT');
   }
 
   syncCashStation(vis, amount, label) {
@@ -564,7 +563,6 @@ export class ZooArchitecture {
 
     grill.position.set(42, 0.05, 53);
     grp.add(grill);
-    this.cashVisuals.food = this.createCashStationVisual(grp, 42, 1.15, 55.6);
 
     // 2. Drink & Ice Cream Kiosk (x: 53, z: 56)
     const kiosk = new THREE.Group();
@@ -695,11 +693,11 @@ export class ZooArchitecture {
       roughness: 0.2
     });
 
-    // Benches & Trash Bins along walkways
+    // Benches & Trash Bins placed cleanly beside path curbs (never blocking walkways!)
     const benchSpots = [
-      [-12, -48, 0.4], [12, -48, -0.4], [-27, -20, Math.PI / 2],
-      [-26, 20, Math.PI / 2], [25, 16, -Math.PI / 2], [-10, 29, 0],
-      [12, 29, 0], [-22, 82, 0.2], [22, 82, -0.2], [32, -22, -Math.PI / 2]
+      [-15.2, -49.2, 0.35], [14.5, -49.0, -0.2], [22.0, -47.2, Math.PI], [-27.8, -20, Math.PI / 2],
+      [-25.8, 20, Math.PI / 2], [24.5, 16, -Math.PI / 2], [-10, 28.5, 0],
+      [12, 28.5, 0], [-22, 80.5, 0.2], [22, 80.5, -0.2], [31.2, -22, -Math.PI / 2]
     ];
 
     for (const [bx, bz, ry] of benchSpots) {
@@ -729,12 +727,12 @@ export class ZooArchitecture {
       this.scene.add(bench);
     }
 
-    // Streetlamps with dynamic Night Illumination
+    // Streetlamps placed beside path curbs (clear of walking lanes)
     const lampSpots = [
-      [-6, -72], [6, -72], [-16, -48], [16, -48],
-      [-28, -32], [-27, 8], [-31, 44], [26, -4],
-      [28, 28], [0, 31], [-18, 84], [20, 84],
-      [40, 58], [62, 62], [-18, -118], [18, -118]
+      [-6.5, -72], [6.5, -72], [-16.5, -48], [16.5, -54], [32.5, -52],
+      [-34.5, -32], [-25.5, 8], [-37.5, 44], [24.5, -4],
+      [24.5, 28], [0, 28.5], [-18, 80], [20, 80],
+      [38, 56], [62, 66], [-18, -118], [18, -118]
     ];
 
     for (const [lx, lz] of lampSpots) {

@@ -259,8 +259,13 @@ export class AnimalSystem {
           const nextX = a.x + Math.sin(a.yaw) * a.speed * dt;
           const nextZ = a.z + Math.cos(a.yaw) * a.speed * dt;
 
-          // Keep strictly inside enclosure boundary
-          if (ellipseDist(nextX, nextZ, a.enclosure.center.x, a.enclosure.center.z, a.enclosure.rx * 0.86, a.enclosure.rz * 0.86) < 1) {
+          // Keep strictly inside enclosure boundary & clear of hutch/rocks/bowl
+          const insideFence = ellipseDist(nextX, nextZ, a.enclosure.center.x, a.enclosure.center.z, a.enclosure.rx * 0.84, a.enclosure.rz * 0.84) < 1;
+          const hitsHutch = a.enclosure.id === 'rabbit' && Math.hypot(nextX - 21.8, nextZ - (-66.6)) < 2.25;
+          const hitsRocks = a.enclosure.id === 'rabbit' && Math.hypot(nextX - 30.8, nextZ - (-66.2)) < 1.85;
+          const hitsBowl = a.enclosure.id === 'rabbit' && a.state !== 'moving_to_drink' && Math.hypot(nextX - 28.2, nextZ - (-60.4)) < 1.05;
+
+          if (insideFence && !hitsHutch && !hitsRocks && !hitsBowl) {
             a.x = nextX;
             a.z = nextZ;
           } else {
