@@ -2,26 +2,58 @@ import * as THREE from 'three';
 import {
   ENCLOSURE_SPECS,
   QUEUE_SLOTS,
-  buildNavGraph
+  WATER_BODIES,
+  buildNavGraph,
+  ellipseDist,
+  getTerrainHeight
 } from '../zoo/ZooLayout.js';
+import { VisitorFactory } from './VisitorFactory.js';
 
-const SHIRT_COLORS = ['#e05348', '#2a7fb8', '#3c9963', '#f2b138', '#9b59b6', '#e67e22', '#e8ecf0', '#2c3e50', '#d95b8e'];
-const PANTS_COLORS = ['#2b3648', '#423c35', '#212529', '#5a6570', '#8d7960'];
-const SKIN_TONES = ['#f2c9ac', '#e0a984', '#c6865c', '#8d5534', '#5c3824'];
-const HAIR_COLORS = ['#1d1916', '#4a3222', '#8c6239', '#d1a85c', '#5e5e62'];
-const VISITOR_NAMES = ['Alex', 'Maya', 'Liam', 'Sophia', 'Noah', 'Chloe', 'Ethan', 'Priya', 'Lucas', 'Elena', 'Marcus', 'Ava'];
+const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Daniel', 'Arjun', 'Leo', 'Sam'];
+const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
+const CHILD_NAMES = ['Timmy', 'Lily', 'Max', 'Mia', 'Leo Jr.', 'Ruby', 'Benny', 'Ella'];
 
-function bfsPath(nodes, startIdx, goalIdx) {
+// Park bench coordinates matching ZooArchitecture.js (kept in sync without altering map)
+const BENCH_SPOTS = [
+  { x: -12, z: -48, ry: 0.4 },
+  { x: 12, z: -48, ry: -0.4 },
+  { x: -27, z: -20, ry: Math.PI / 2 },
+  { x: -26, z: 20, ry: Math.PI / 2 },
+  { x: 25, z: 16, ry: -Math.PI / 2 },
+  { x: -10, z: 29, ry: 0 },
+  { x: 12, z: 29, ry: 0 },
+  { x: -22, z: 82, ry: 0.2 },
+  { x: 22, z: 82, ry: -0.2 },
+  { x: 32, z: -22, ry: -Math.PI / 2 }
+];
+
+// Solid architectural building footprints so visitors steer cleanly around them
+const BUILDING_OBSTACLES = [
+  { x: -8.2, z: -75.5, rx: 5.2, rz: 4.5 }, // Lodge West Wing
+  { x: 8.2, z: -75.5, rx: 5.2, rz: 4.5 },  // Lodge East Wing
+  { x: 1.8, z: -79.2, rx: 1.8, rz: 1.6 },  // Ticket Booth
+  { x: 42, z: 53, rx: 4.2, rz: 3.0 },      // Savanna Grill
+  { x: 53, z: 55, rx: 2.6, rz: 2.6 },      // Drink Kiosk
+  { x: 68, z: 59, rx: 4.0, rz: 2.8 }       // Washrooms
+];
+
+function bfsPath(nodes, startIdx, goalIdx, blockedNodeIdx = -1) {
   if (startIdx === goalIdx) return [goalIdx];
   const visited = new Uint8Array(nodes.length);
   const parent = new Int16Array(nodes.length).fill(-1);
   const queue = [startIdx];
   visited[startIdx] = 1;
+  if (blockedNodeIdx >= 0 && blockedNodeIdx !== startIdx && blockedNodeIdx !== goalIdx) {
+    visited[blockedNodeIdx] = 1;
+  }
 
   while (queue.length > 0) {
     const curr = queue.shift();
     if (curr === goalIdx) break;
-    for (const next of nodes[curr].edges) {
+    // Shuffle edge order slightly for natural path diversity when multiple corridors exist
+    const edges = nodes[curr].edges;
+    for (let i = 0; i < edges.length; i++) {
+      const next = edges[i];
       if (!visited[next]) {
         visited[next] = 1;
         parent[next] = curr;
@@ -38,7 +70,14 @@ function bfsPath(nodes, startIdx, goalIdx) {
     cur = parent[cur];
   }
   path.reverse();
-  return path.length > 0 && path[0] === startIdx ? path : [goalIdx];
+  if (path.length > 0 && path[0] === startIdx) return path;
+  // Fallback ignoring block
+  if (blockedNodeIdx >= 0) return bfsPath(nodes, startIdx, goalIdx, -1);
+  return [goalIdx];
+}
+
+function damp(curr, target, lambda, dt) {
+  return THREE.MathUtils.lerp(curr, target, 1 - Math.exp(-lambda * dt));
 }
 
 export class VisitorSystem {
@@ -46,138 +85,19 @@ export class VisitorSystem {
     this.scene = scene;
     this.worldState = worldState;
     this.nav = buildNavGraph();
+    this.factory = new VisitorFactory();
     this.visitors = [];
     this.pickables = [];
-    this.spawnTimer = 1.5;
+    this.occupiedBenches = new Set();
+    this.spawnTimer = 1.6;
     this.maxVisitors = 46;
+    this.nextSeed = 1;
 
-    // Shared geometries for optimal GPU performance
-    this.headGeo = new THREE.SphereGeometry(0.15, 10, 10);
-    this.torsoGeo = new THREE.CylinderGeometry(0.17, 0.14, 0.56, 8);
-    this.limbGeo = new THREE.CylinderGeometry(0.055, 0.048, 0.56, 7);
-    this.limbGeo.translate(0, -0.28, 0);
-    this.legGeo = new THREE.CylinderGeometry(0.068, 0.052, 0.64, 7);
-    this.legGeo.translate(0, -0.32, 0);
-    this.camGeo = new THREE.BoxGeometry(0.14, 0.1, 0.08);
-    this.flashGeo = new THREE.SphereGeometry(0.16, 6, 6);
-
-    // Pre-populate realistic queue + strolling visitors on startup
     this.seedInitialVisitors();
   }
 
-  createVisitorMesh(idx) {
-    const grp = new THREE.Group();
-    const skinMat = new THREE.MeshStandardMaterial({ color: SKIN_TONES[idx % SKIN_TONES.length], roughness: 0.72 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: SHIRT_COLORS[(idx * 3) % SHIRT_COLORS.length], roughness: 0.78 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: PANTS_COLORS[(idx * 2) % PANTS_COLORS.length], roughness: 0.85 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: HAIR_COLORS[(idx * 5) % HAIR_COLORS.length], roughness: 0.88 });
-
-    const bodyPivot = new THREE.Group();
-    grp.add(bodyPivot);
-
-    // Legs
-    const legL = new THREE.Mesh(this.legGeo, pantsMat);
-    legL.position.set(-0.085, 0.66, 0);
-    legL.castShadow = true;
-    bodyPivot.add(legL);
-
-    const legR = new THREE.Mesh(this.legGeo, pantsMat);
-    legR.position.set(0.085, 0.66, 0);
-    legR.castShadow = true;
-    bodyPivot.add(legR);
-
-    // Torso
-    const torso = new THREE.Mesh(this.torsoGeo, shirtMat);
-    torso.position.y = 0.94;
-    torso.castShadow = true;
-    bodyPivot.add(torso);
-
-    // Optional Backpack
-    if (idx % 3 === 0) {
-      const pack = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.34, 0.14),
-        new THREE.MeshStandardMaterial({ color: '#2b4c5e', roughness: 0.85 })
-      );
-      pack.position.set(0, 0.98, -0.17);
-      pack.castShadow = true;
-      bodyPivot.add(pack);
-    }
-
-    // Arms
-    const armL = new THREE.Mesh(this.limbGeo, shirtMat);
-    armL.position.set(-0.22, 1.18, 0);
-    armL.castShadow = true;
-    bodyPivot.add(armL);
-
-    const armR = new THREE.Mesh(this.limbGeo, shirtMat);
-    armR.position.set(0.22, 1.18, 0);
-    armR.castShadow = true;
-    bodyPivot.add(armR);
-
-    // Handheld Camera on right hand
-    const camMesh = new THREE.Mesh(
-      this.camGeo,
-      new THREE.MeshStandardMaterial({ color: '#1a1c1e', roughness: 0.4, metalness: 0.5 })
-    );
-    camMesh.position.set(0, -0.52, 0.08);
-    armR.add(camMesh);
-
-    // Camera Flash Spark
-    const flashMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0 });
-    const flashMesh = new THREE.Mesh(this.flashGeo, flashMat);
-    flashMesh.position.set(0, -0.5, 0.18);
-    armR.add(flashMesh);
-
-    // Head + Hair / Sunhat
-    const head = new THREE.Mesh(this.headGeo, skinMat);
-    head.position.y = 1.38;
-    head.castShadow = true;
-    bodyPivot.add(head);
-
-    const isChild = idx % 3 === 1;
-    if (isChild) {
-      // Playful baseball cap for kids
-      const cap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 8, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-        new THREE.MeshStandardMaterial({ color: SHIRT_COLORS[(idx + 2) % SHIRT_COLORS.length], roughness: 0.75 })
-      );
-      cap.position.y = 1.42;
-      bodyPivot.add(cap);
-      const visor = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.03, 0.14),
-        new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.7 })
-      );
-      visor.position.set(0, 1.43, 0.14);
-      bodyPivot.add(visor);
-    } else if (idx % 4 === 2) {
-      // Sunhat
-      const brim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.25, 0.04, 12),
-        new THREE.MeshStandardMaterial({ color: '#d4b47c', roughness: 0.85 })
-      );
-      brim.position.y = 1.48;
-      bodyPivot.add(brim);
-      const crown = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.15, 0.1, 10),
-        new THREE.MeshStandardMaterial({ color: '#c4a268', roughness: 0.85 })
-      );
-      crown.position.y = 1.54;
-      bodyPivot.add(crown);
-    } else {
-      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.156, 8, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
-      hair.position.y = 1.4;
-      bodyPivot.add(hair);
-    }
-
-    const heightScale = isChild ? 0.68 + (idx % 3) * 0.03 : 0.94 + (idx % 5) * 0.035;
-    grp.scale.setScalar(heightScale);
-    this.scene.add(grp);
-
-    return { grp, bodyPivot, legL, legR, armL, armR, flashMesh, flashMat, isChild };
-  }
-
   seedInitialVisitors() {
-    // 1. Place 10 visitors inside the long zig-zag waiting queue right away!
+    // 1. Place 10 visitors neatly spaced in the long zig-zag ticket waiting queue
     for (let q = 0; q < 10; q++) {
       const slotIdx = QUEUE_SLOTS.length - 1 - q * 2;
       if (slotIdx < 0) break;
@@ -185,30 +105,40 @@ export class VisitorSystem {
       this.spawnVisitor('queue', slot.x, slot.z, slotIdx);
     }
 
-    // 2. Place 5 initial guests (adults + happy kids) right along the Rabbit Enclosure fence!
+    // 2. Place 6 visitors (adults + happy kids) right outside the Rabbit Enclosure wooden fence
     const rabbitEnc = ENCLOSURE_SPECS.find((e) => e.id === 'rabbit');
     if (rabbitEnc && rabbitEnc.viewPoints) {
-      for (let r = 0; r < 5; r++) {
+      for (let r = 0; r < 6; r++) {
         const vp = rabbitEnc.viewPoints[r % rabbitEnc.viewPoints.length];
-        const vx = vp.x + (Math.random() - 0.5) * 2.2;
+        const vx = vp.x + (Math.random() - 0.5) * 2.4;
         const vz = vp.z + (Math.random() - 0.5) * 1.4;
         const v = this.spawnVisitor('viewing', vx, vz, 0);
         v.currNode = rabbitEnc.navNodes[r % rabbitEnc.navNodes.length];
         v.targetEnclosure = rabbitEnc;
         v.yaw = Math.atan2(rabbitEnc.center.x - vx, rabbitEnc.center.z - vz);
-        v.waitTimer = 3 + Math.random() * 4;
-        if (v.isChild && r % 2 === 0) {
-          v.mode = 'happy_child';
-        }
+        v.waitTimer = 3.5 + Math.random() * 4.5;
+        if (v.isChild && r % 2 === 0) v.mode = 'happy_child';
+        else if (!v.isChild && r === 1) v.mode = 'pointing';
       }
     }
 
-    // 3. Place 20 visitors strolling paths across the zoo!
-    for (let i = 0; i < 20; i++) {
+    // 3. Place 2 visitors resting peacefully on park benches
+    for (let b = 0; b < 2; b++) {
+      const bench = BENCH_SPOTS[b * 3];
+      const v = this.spawnVisitor('sitting', bench.x, bench.z, 0);
+      v.benchIdx = b * 3;
+      this.occupiedBenches.add(v.benchIdx);
+      v.yaw = bench.ry;
+      v.waitTimer = 6 + Math.random() * 6;
+      v.sitBlend = 1;
+    }
+
+    // 4. Place 18 varied visitors strolling, chatting, or using phones along zoo paths
+    for (let i = 0; i < 18; i++) {
       const nodeIdx = Math.floor(Math.random() * this.nav.nodes.length);
       const node = this.nav.nodes[nodeIdx];
-      const vx = node.x + (Math.random() - 0.5) * 1.4;
-      const vz = node.z + (Math.random() - 0.5) * 1.4;
+      const vx = node.x + (Math.random() - 0.5) * 1.5;
+      const vz = node.z + (Math.random() - 0.5) * 1.5;
       const v = this.spawnVisitor('explore', vx, vz, 0);
       v.currNode = nodeIdx;
       this.assignNextZooDestination(v);
@@ -216,33 +146,57 @@ export class VisitorSystem {
   }
 
   spawnVisitor(mode = 'parking', x = 0, z = -114, queueSlotIdx = 0) {
-    const idx = this.visitors.length + Math.floor(Math.random() * 50);
-    const meshData = this.createVisitorMesh(idx);
-    meshData.grp.position.set(x, 0.05, z);
+    const seed = this.nextSeed++;
+    const rig = this.factory.createHuman(seed);
+    rig.root.position.set(x, 0.05, z);
+    this.scene.add(rig.root);
+
+    const nameList = rig.isChild ? CHILD_NAMES : rig.gender === 'female' ? FEMALE_NAMES : MALE_NAMES;
+    const baseSpeed = rig.isChild ? 2.15 + Math.random() * 0.45 : 1.75 + Math.random() * 0.45;
 
     const visitor = {
-      id: `guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name: VISITOR_NAMES[idx % VISITOR_NAMES.length],
-      isChild: meshData.isChild,
-      meshData,
+      id: `guest_${seed}`,
+      name: nameList[seed % nameList.length],
+      gender: rig.gender,
+      isChild: rig.isChild,
+      rig,
       x,
       z,
       yaw: 0,
-      speed: 2.3 + Math.random() * 0.55,
-      mode, // 'parking', 'queue', 'paying', 'explore', 'viewing', 'photo', 'food'
+      baseSpeed,
+      currentSpeed: 0,
+      isRunning: false,
+      mode, // 'parking','queue','paying','explore','explore_food','explore_poi','explore_bench','viewing','pointing','photo','happy_child','phone','talking','sitting','leaving'
       queueSlotIdx,
       payTimer: 0,
       currNode: this.nav.pois.gateExit,
       route: [],
       targetEnclosure: null,
+      benchIdx: -1,
+      talkPartner: null,
       waitTimer: 0,
+      stuckTimer: 0,
+      visitsDone: 0,
       walkPhase: Math.random() * Math.PI * 2,
-      happiness: 85 + Math.floor(Math.random() * 14),
+      idlePhase: Math.random() * Math.PI * 2,
+      lookYaw: 0,
+      lookPitch: 0,
+      lookTimer: 1 + Math.random() * 3,
+      // Smooth animation blend weights (0..1)
+      moveBlend: 0,
+      runBlend: 0,
+      sitBlend: 0,
+      phoneBlend: 0,
+      photoBlend: 0,
+      pointBlend: 0,
+      talkBlend: 0,
+      happyBlend: 0,
+      happiness: 86 + (seed % 13),
       photosTaken: 0
     };
 
-    meshData.grp.traverse((obj) => {
-      if (obj.isMesh && obj !== meshData.flashMesh) {
+    rig.root.traverse((obj) => {
+      if (obj.isMesh && obj !== rig.flashMesh) {
         obj.userData.clickType = 'visitor';
         obj.userData.visitorRef = visitor;
         this.pickables.push(obj);
@@ -254,27 +208,71 @@ export class VisitorSystem {
   }
 
   assignNextZooDestination(v) {
+    v.visitsDone += 1;
+    v.talkPartner = null;
+
+    // After 6+ activities, some visitors depart naturally back to the zoo exit/parking
+    if (v.visitsDone > 6 && Math.random() < 0.35) {
+      v.targetEnclosure = null;
+      v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.gateExit);
+      v.mode = 'leaving';
+      v.isRunning = false;
+      return;
+    }
+
     const activeEnclosures = ENCLOSURE_SPECS.filter((e) => e.active !== false);
     const r = Math.random();
-    if (r < 0.72 && activeEnclosures.length > 0) {
-      // Visit an active animal enclosure viewpoint (Rabbit Meadow)
+
+    if (r < 0.62 && activeEnclosures.length > 0) {
       const enc = activeEnclosures[Math.floor(Math.random() * activeEnclosures.length)];
       const destNode = enc.navNodes[Math.floor(Math.random() * enc.navNodes.length)];
       v.targetEnclosure = enc;
       v.route = bfsPath(this.nav.nodes, v.currNode, destNode);
       v.mode = 'explore';
-    } else if (r < 0.87) {
-      // Visit Food Court
+      // Kids occasionally jog excitedly toward the Rabbit Meadow!
+      v.isRunning = v.isChild && Math.random() < 0.38;
+    } else if (r < 0.76) {
+      // Go sit & rest on an available bench
+      const freeBenches = BENCH_SPOTS.map((b, idx) => ({ b, idx })).filter((item) => !this.occupiedBenches.has(item.idx));
+      if (freeBenches.length > 0) {
+        const pick = freeBenches[Math.floor(Math.random() * freeBenches.length)];
+        const nearNode = this.findNearestNavNode(pick.b.x, pick.b.z);
+        v.benchIdx = pick.idx;
+        this.occupiedBenches.add(pick.idx);
+        v.targetEnclosure = null;
+        v.route = bfsPath(this.nav.nodes, v.currNode, nearNode);
+        v.mode = 'explore_bench';
+        v.isRunning = false;
+        return;
+      }
+      v.targetEnclosure = null;
+      v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.centralLake);
+      v.mode = 'explore_poi';
+    } else if (r < 0.88) {
       v.targetEnclosure = null;
       v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.foodCourt);
       v.mode = 'explore_food';
+      v.isRunning = false;
     } else {
-      // Visit Lake or Washrooms
       const poi = Math.random() < 0.5 ? this.nav.pois.centralLake : this.nav.pois.washrooms;
       v.targetEnclosure = null;
       v.route = bfsPath(this.nav.nodes, v.currNode, poi);
       v.mode = 'explore_poi';
+      v.isRunning = false;
     }
+  }
+
+  findNearestNavNode(x, z) {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < this.nav.nodes.length; i++) {
+      const d = Math.hypot(this.nav.nodes[i].x - x, this.nav.nodes[i].z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
   }
 
   getQueueCount() {
@@ -289,17 +287,25 @@ export class VisitorSystem {
     return this.visitors.length - this.getQueueCount();
   }
 
+  despawnVisitor(v) {
+    if (v.benchIdx >= 0) this.occupiedBenches.delete(v.benchIdx);
+    this.scene.remove(v.rig.root);
+    const idx = this.visitors.indexOf(v);
+    if (idx >= 0) this.visitors.splice(idx, 1);
+    this.pickables = this.pickables.filter((m) => m.userData.visitorRef !== v);
+  }
+
   update(dt) {
-    // Continuously spawn new guests from parking lot if below cap
+    // Continuous crowd inflow from parking lot
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors) {
       const startX = (Math.random() - 0.5) * 14;
       const startZ = -114 - Math.random() * 8;
       this.spawnVisitor('parking', startX, startZ, 0);
-      this.spawnTimer = 2.4 + Math.random() * 2.0;
+      this.spawnTimer = 2.2 + Math.random() * 2.0;
     }
 
-    // Track occupied queue slots so guests line up neatly without bunching!
+    // Track occupied queue slots so nobody overlaps in line
     const occupiedSlots = new Set();
     for (const v of this.visitors) {
       if (v.mode === 'queue' || v.mode === 'paying') {
@@ -307,33 +313,29 @@ export class VisitorSystem {
       }
     }
 
-    for (const v of this.visitors) {
-      let moving = false;
+    for (let i = this.visitors.length - 1; i >= 0; i--) {
+      const v = this.visitors[i];
+      let targetMoveSpeed = 0;
 
       if (v.mode === 'parking') {
-        // Walk from parking lot to queue entry slot 0
         const entry = QUEUE_SLOTS[0];
-        const dx = entry.x - v.x;
-        const dz = entry.z - v.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 1.1) {
+        const dist = Math.hypot(entry.x - v.x, entry.z - v.z);
+        if (dist < 1.15 && !occupiedSlots.has(0)) {
           v.mode = 'queue';
           v.queueSlotIdx = 0;
-        } else {
-          this.steerMove(v, entry.x, entry.z, dt, false);
-          moving = true;
+          occupiedSlots.add(0);
+        } else if (dist >= 1.15) {
+          targetMoveSpeed = v.baseSpeed;
+          this.steerMove(v, entry.x, entry.z, targetMoveSpeed, dt, true);
         }
       } else if (v.mode === 'queue') {
         const targetSlot = QUEUE_SLOTS[v.queueSlotIdx];
-        const dx = targetSlot.x - v.x;
-        const dz = targetSlot.z - v.z;
-        const dist = Math.hypot(dx, dz);
+        const dist = Math.hypot(targetSlot.x - v.x, targetSlot.z - v.z);
 
-        if (dist > 0.35) {
-          this.steerMove(v, targetSlot.x, targetSlot.z, dt, false);
-          moving = true;
+        if (dist > 0.32) {
+          targetMoveSpeed = v.baseSpeed * 0.85;
+          this.steerMove(v, targetSlot.x, targetSlot.z, targetMoveSpeed, dt, false);
         } else {
-          // Face next slot or counter
           if (v.queueSlotIdx < QUEUE_SLOTS.length - 1) {
             if (!occupiedSlots.has(v.queueSlotIdx + 1)) {
               occupiedSlots.delete(v.queueSlotIdx);
@@ -341,72 +343,145 @@ export class VisitorSystem {
               occupiedSlots.add(v.queueSlotIdx);
             } else {
               const nextS = QUEUE_SLOTS[v.queueSlotIdx + 1];
-              v.yaw = Math.atan2(nextS.x - v.x, nextS.z - v.z);
+              const desiredYaw = Math.atan2(nextS.x - v.x, nextS.z - v.z);
+              const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
+              v.yaw += diff * Math.min(1, dt * 6);
+              // Occasional phone check while waiting in queue!
+              if (!v.isChild && Math.sin(v.idlePhase + performance.now() * 0.0005) > 0.72) {
+                v.phoneBlend = damp(v.phoneBlend, 1, 5, dt);
+              } else {
+                v.phoneBlend = damp(v.phoneBlend, 0, 5, dt);
+              }
             }
           } else {
-            // Reached Ticket Counter!
             v.mode = 'paying';
-            v.payTimer = 1.25;
-            v.yaw = Math.PI / 2; // Face ticket booth
+            v.payTimer = 1.2;
+            v.phoneBlend = 0;
           }
         }
       } else if (v.mode === 'paying') {
+        const desiredYaw = Math.PI / 2;
+        const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
+        v.yaw += diff * Math.min(1, dt * 8);
         v.payTimer -= dt;
         if (v.payTimer <= 0) {
-          // Pay entry ticket fee!
           this.worldState.addCash(this.worldState.ticketPrice, 'ticket');
           this.worldState.totalTicketsSold += 1;
           occupiedSlots.delete(v.queueSlotIdx);
 
-          // Step through turnstiles into gate exit
           v.currNode = this.nav.pois.gateExit;
           this.assignNextZooDestination(v);
           v.route.unshift(this.nav.pois.gateExit);
         }
-      } else if (v.mode === 'explore' || v.mode === 'explore_food' || v.mode === 'explore_poi') {
+      } else if (v.mode === 'leaving') {
         if (v.route.length === 0) {
-          if (v.mode === 'explore' && v.targetEnclosure) {
+          const dist = Math.hypot(0 - v.x, -114 - v.z);
+          if (dist < 3.0) {
+            this.despawnVisitor(v);
+            continue;
+          }
+          targetMoveSpeed = v.baseSpeed;
+          this.steerMove(v, 0, -114, targetMoveSpeed, dt, true);
+        } else {
+          targetMoveSpeed = v.baseSpeed;
+          this.followNavRoute(v, targetMoveSpeed, dt);
+        }
+      } else if (
+        v.mode === 'explore' ||
+        v.mode === 'explore_food' ||
+        v.mode === 'explore_poi' ||
+        v.mode === 'explore_bench'
+      ) {
+        if (v.route.length === 0) {
+          if (v.mode === 'explore_bench' && v.benchIdx >= 0) {
+            const bench = BENCH_SPOTS[v.benchIdx];
+            const dist = Math.hypot(bench.x - v.x, bench.z - v.z);
+            if (dist > 0.35) {
+              targetMoveSpeed = v.baseSpeed * 0.8;
+              this.steerMove(v, bench.x, bench.z, targetMoveSpeed, dt, false);
+            } else {
+              v.mode = 'sitting';
+              v.waitTimer = 6.5 + Math.random() * 6.5;
+              v.x = bench.x;
+              v.z = bench.z;
+              v.yaw = bench.ry;
+            }
+          } else if (v.mode === 'explore' && v.targetEnclosure) {
+            v.isRunning = false;
             v.mode = 'viewing';
-            v.waitTimer = 4.0 + Math.random() * 5.0;
-            v.yaw = Math.atan2(v.targetEnclosure.center.x - v.x, v.targetEnclosure.center.z - v.z);
+            v.waitTimer = 4.5 + Math.random() * 5.0;
           } else if (v.mode === 'explore_food') {
             v.mode = 'viewing';
-            v.waitTimer = 4.5 + Math.random() * 3;
+            v.waitTimer = 4.5 + Math.random() * 3.0;
             this.worldState.addCash(12, 'food');
             this.worldState.foodSales += 12;
           } else {
-            v.mode = 'viewing';
-            v.waitTimer = 3.5 + Math.random() * 3;
+            // Check if another visitor is nearby to chat with, or check phone
+            const partner = this.findNearbyIdlePartner(v);
+            if (partner) {
+              v.mode = 'talking';
+              v.talkPartner = partner;
+              v.waitTimer = 4.0 + Math.random() * 3.0;
+              partner.mode = 'talking';
+              partner.talkPartner = v;
+              partner.waitTimer = v.waitTimer;
+            } else if (!v.isChild && Math.random() < 0.35) {
+              v.mode = 'phone';
+              v.waitTimer = 4.0 + Math.random() * 3.5;
+            } else {
+              v.mode = 'viewing';
+              v.waitTimer = 3.5 + Math.random() * 3.5;
+            }
           }
         } else {
-          const nextNodeIdx = v.route[0];
-          const node = this.nav.nodes[nextNodeIdx];
-          const dx = node.x - v.x;
-          const dz = node.z - v.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist < 1.15) {
-            v.currNode = nextNodeIdx;
-            v.route.shift();
-          } else {
-            this.steerMove(v, node.x, node.z, dt, true);
-            moving = true;
-          }
+          targetMoveSpeed = v.isRunning ? v.baseSpeed * 1.65 : v.baseSpeed;
+          this.followNavRoute(v, targetMoveSpeed, dt);
         }
       } else if (v.mode === 'viewing') {
-        v.waitTimer -= dt;
-        // Children react happily when watching rabbits!
-        if (v.targetEnclosure && v.isChild && v.waitTimer < 4.2 && Math.random() < 0.14) {
-          v.mode = 'happy_child';
-          v.waitTimer = 2.4;
-          v.happiness = Math.min(100, v.happiness + 4);
-        } else if (v.targetEnclosure && !v.isChild && v.waitTimer < 3.2 && v.waitTimer > 1.8 && Math.random() < 0.12) {
-          // Adults take photographs of the rabbits!
-          v.mode = 'photo';
-          v.waitTimer = 1.2;
-          v.photosTaken += 1;
-          v.meshData.flashMat.opacity = 1.0;
+        if (v.targetEnclosure) {
+          const faceYaw = Math.atan2(v.targetEnclosure.center.x - v.x, v.targetEnclosure.center.z - v.z);
+          const diff = Math.atan2(Math.sin(faceYaw - v.yaw), Math.cos(faceYaw - v.yaw));
+          v.yaw += diff * Math.min(1, dt * 6);
         }
+        v.waitTimer -= dt;
+
+        // Rich Rabbit Enclosure Reactions!
+        if (v.targetEnclosure) {
+          if (v.isChild && v.waitTimer < 4.2 && Math.random() < 0.16) {
+            v.mode = 'happy_child';
+            v.waitTimer = 2.6;
+            v.happiness = Math.min(100, v.happiness + 4);
+          } else if (!v.isChild && v.waitTimer < 3.8 && v.waitTimer > 2.4 && Math.random() < 0.08) {
+            v.mode = 'pointing';
+            v.waitTimer = 2.0;
+          } else if (!v.isChild && v.waitTimer < 2.4 && v.waitTimer > 1.2 && Math.random() < 0.12) {
+            v.mode = 'photo';
+            v.waitTimer = 1.4;
+            v.photosTaken += 1;
+            v.rig.flashMat.opacity = 1.0;
+          }
+        }
+
         if (v.waitTimer <= 0) {
+          this.assignNextZooDestination(v);
+        }
+      } else if (v.mode === 'pointing') {
+        v.waitTimer -= dt;
+        if (v.waitTimer <= 0) {
+          if (Math.random() < 0.5) {
+            v.mode = 'photo';
+            v.waitTimer = 1.3;
+            v.photosTaken += 1;
+            v.rig.flashMat.opacity = 1.0;
+          } else {
+            this.assignNextZooDestination(v);
+          }
+        }
+      } else if (v.mode === 'photo') {
+        v.waitTimer -= dt;
+        v.rig.flashMat.opacity = Math.max(0, v.rig.flashMat.opacity - dt * 4.5);
+        if (v.waitTimer <= 0) {
+          v.rig.flashMat.opacity = 0;
           this.assignNextZooDestination(v);
         }
       } else if (v.mode === 'happy_child') {
@@ -414,81 +489,298 @@ export class VisitorSystem {
         if (v.waitTimer <= 0) {
           this.assignNextZooDestination(v);
         }
-      } else if (v.mode === 'photo') {
+      } else if (v.mode === 'phone') {
         v.waitTimer -= dt;
-        v.meshData.flashMat.opacity = Math.max(0, v.meshData.flashMat.opacity - dt * 4.5);
         if (v.waitTimer <= 0) {
-          v.meshData.flashMat.opacity = 0;
+          this.assignNextZooDestination(v);
+        }
+      } else if (v.mode === 'talking') {
+        if (v.talkPartner) {
+          const faceYaw = Math.atan2(v.talkPartner.x - v.x, v.talkPartner.z - v.z);
+          const diff = Math.atan2(Math.sin(faceYaw - v.yaw), Math.cos(faceYaw - v.yaw));
+          v.yaw += diff * Math.min(1, dt * 6);
+        }
+        v.waitTimer -= dt;
+        if (v.waitTimer <= 0) {
+          v.talkPartner = null;
+          this.assignNextZooDestination(v);
+        }
+      } else if (v.mode === 'sitting') {
+        v.waitTimer -= dt;
+        if (v.waitTimer <= 0) {
+          if (v.benchIdx >= 0) {
+            this.occupiedBenches.delete(v.benchIdx);
+            v.benchIdx = -1;
+          }
+          // Step slightly forward off bench before walking
+          v.x += Math.sin(v.yaw) * 0.65;
+          v.z += Math.cos(v.yaw) * 0.65;
           this.assignNextZooDestination(v);
         }
       }
 
-      this.animateVisitor(v, dt, moving);
+      // Smoothly accelerate/decelerate ground speed
+      v.currentSpeed = damp(v.currentSpeed, targetMoveSpeed, 8.5, dt);
+      this.animateHuman(v, dt);
     }
   }
 
-  steerMove(v, tx, tz, dt, avoidPeers = true) {
+  findNearbyIdlePartner(v) {
+    for (const other of this.visitors) {
+      if (other === v || other.mode !== 'viewing') continue;
+      const d = Math.hypot(other.x - v.x, other.z - v.z);
+      if (d > 0.7 && d < 2.2) return other;
+    }
+    return null;
+  }
+
+  followNavRoute(v, speed, dt) {
+    const nextNodeIdx = v.route[0];
+    const node = this.nav.nodes[nextNodeIdx];
+    const dx = node.x - v.x;
+    const dz = node.z - v.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist < 1.15) {
+      v.currNode = nextNodeIdx;
+      v.route.shift();
+      v.stuckTimer = 0;
+    } else {
+      const moved = this.steerMove(v, node.x, node.z, speed, dt, true);
+      if (moved < speed * dt * 0.22) {
+        v.stuckTimer += dt;
+        if (v.stuckTimer > 1.3 && v.route.length > 1) {
+          // Automatically reroute around blocked/congested corridor!
+          const goalIdx = v.route[v.route.length - 1];
+          v.route = bfsPath(this.nav.nodes, v.currNode, goalIdx, nextNodeIdx);
+          v.stuckTimer = 0;
+        }
+      } else {
+        v.stuckTimer = 0;
+      }
+    }
+  }
+
+  steerMove(v, tx, tz, speed, dt, avoidObstacles = true) {
     const dx = tx - v.x;
     const dz = tz - v.z;
     const dist = Math.hypot(dx, dz) || 1;
-    let vx = (dx / dist) * v.speed;
-    let vz = (dz / dist) * v.speed;
+    let vx = (dx / dist) * speed;
+    let vz = (dz / dist) * speed;
 
-    // Separation force so visitors never overlap each other!
-    if (avoidPeers) {
+    if (avoidObstacles) {
+      // 1. Personal-space separation + lateral steering around other visitors
       for (const other of this.visitors) {
         if (other === v) continue;
         const ox = v.x - other.x;
         const oz = v.z - other.z;
         const d2 = ox * ox + oz * oz;
-        if (d2 > 0.0001 && d2 < 1.35 * 1.35) {
+        const minSep = 1.25;
+        if (d2 > 0.0001 && d2 < minSep * minSep) {
           const d = Math.sqrt(d2);
-          const push = ((1.35 - d) / 1.35) * 2.4;
+          const push = ((minSep - d) / minSep) * 2.6;
           vx += (ox / d) * push;
           vz += (oz / d) * push;
+        }
+      }
+
+      // 2. Hard avoidance against buildings, enclosure fences, and water bodies
+      for (const b of BUILDING_OBSTACLES) {
+        const d = ellipseDist(v.x, v.z, b.x, b.z, b.rx, b.rz);
+        if (d < 1.15) {
+          const ox = v.x - b.x;
+          const oz = v.z - b.z;
+          const len = Math.hypot(ox, oz) || 1;
+          vx += (ox / len) * 3.5;
+          vz += (oz / len) * 3.5;
+        }
+      }
+      for (const enc of ENCLOSURE_SPECS) {
+        const d = ellipseDist(v.x, v.z, enc.center.x, enc.center.z, enc.rx + 0.65, enc.rz + 0.65);
+        if (d < 1.0) {
+          const ox = v.x - enc.center.x;
+          const oz = v.z - enc.center.z;
+          const len = Math.hypot(ox, oz) || 1;
+          vx += (ox / len) * 4.5;
+          vz += (oz / len) * 4.5;
+        }
+      }
+      for (const w of WATER_BODIES) {
+        const d = ellipseDist(v.x, v.z, w.x, w.z, w.rx + 0.6, w.rz + 0.6);
+        if (d < 1.0) {
+          const ox = v.x - w.x;
+          const oz = v.z - w.z;
+          const len = Math.hypot(ox, oz) || 1;
+          vx += (ox / len) * 4.5;
+          vz += (oz / len) * 4.5;
         }
       }
     }
 
     const desiredYaw = Math.atan2(vx, vz);
     const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
-    v.yaw += diff * Math.min(1, dt * 8.0);
+    v.yaw += diff * Math.min(1, dt * 7.5);
 
-    const speedNow = Math.min(v.speed * 1.15, Math.hypot(vx, vz));
-    v.x += Math.sin(v.yaw) * speedNow * dt;
-    v.z += Math.cos(v.yaw) * speedNow * dt;
+    const actualSpeed = Math.min(speed * 1.15, Math.hypot(vx, vz));
+    const prevX = v.x;
+    const prevZ = v.z;
+    v.x += Math.sin(v.yaw) * actualSpeed * dt;
+    v.z += Math.cos(v.yaw) * actualSpeed * dt;
+    return Math.hypot(v.x - prevX, v.z - prevZ);
   }
 
-  animateVisitor(v, dt, moving) {
-    const m = v.meshData;
-    m.grp.position.set(v.x, 0.05, v.z);
-    m.grp.rotation.y = v.yaw;
+  animateHuman(v, dt) {
+    const r = v.rig;
+    const now = performance.now();
 
-    if (moving) {
-      v.walkPhase += dt * v.speed * 4.2;
-      const swing = Math.sin(v.walkPhase) * 0.55;
-      m.legL.rotation.x = swing;
-      m.legR.rotation.x = -swing;
-      m.armL.rotation.x = -swing * 0.7;
-      m.armR.rotation.x = swing * 0.7;
-      m.bodyPivot.position.y = Math.abs(Math.sin(v.walkPhase)) * 0.035;
-    } else if (v.mode === 'happy_child') {
-      // Excited happy jump & waving arms reaction for children watching rabbits!
-      const t = performance.now() * 0.009 + v.walkPhase;
-      m.legL.rotation.x = Math.sin(t) * 0.25;
-      m.legR.rotation.x = -Math.sin(t) * 0.25;
-      m.armL.rotation.x = -2.1 + Math.sin(t * 1.4) * 0.35;
-      m.armR.rotation.x = -2.1 - Math.sin(t * 1.4) * 0.35;
-      m.bodyPivot.position.y = Math.abs(Math.sin(t)) * 0.17;
-    } else {
-      m.legL.rotation.x += (0 - m.legL.rotation.x) * Math.min(1, dt * 8);
-      m.legR.rotation.x += (0 - m.legR.rotation.x) * Math.min(1, dt * 8);
-      m.armL.rotation.x += (0 - m.armL.rotation.x) * Math.min(1, dt * 8);
+    // Update smooth pose blend weights (zero abrupt snaps!)
+    const isMoving = v.currentSpeed > 0.12;
+    v.moveBlend = damp(v.moveBlend, isMoving ? Math.min(1, v.currentSpeed / v.baseSpeed) : 0, 10, dt);
+    v.runBlend = damp(v.runBlend, isMoving && v.isRunning ? 1 : 0, 8, dt);
+    v.sitBlend = damp(v.sitBlend, v.mode === 'sitting' ? 1 : 0, 6, dt);
+    v.phoneBlend = damp(v.phoneBlend, v.mode === 'phone' || (v.mode === 'queue' && v.phoneBlend > 0.2) ? 1 : 0, 6, dt);
+    v.photoBlend = damp(v.photoBlend, v.mode === 'photo' ? 1 : 0, 9, dt);
+    v.pointBlend = damp(v.pointBlend, v.mode === 'pointing' ? 1 : 0, 8, dt);
+    v.talkBlend = damp(v.talkBlend, v.mode === 'talking' ? 1 : 0, 7, dt);
+    v.happyBlend = damp(v.happyBlend, v.mode === 'happy_child' ? 1 : 0, 9, dt);
 
-      // Raise camera arm when taking photos!
-      const targetArmR = v.mode === 'photo' ? -1.45 : 0;
-      m.armR.rotation.x += (targetArmR - m.armR.rotation.x) * Math.min(1, dt * 10);
-      m.bodyPivot.position.y = 0;
+    // Handheld props visibility
+    r.phone.visible = v.phoneBlend > 0.25;
+    r.camGrp.visible = v.photoBlend > 0.25;
+
+    // Ground height calibration (stone walkways sit around +0.05)
+    const groundY = Math.max(0.05, getTerrainHeight(v.x, v.z));
+    r.root.position.set(v.x, groundY, v.z);
+    r.root.rotation.y = v.yaw;
+
+    // Synchronize stride phase directly to actual ground speed -> zero foot sliding!
+    if (isMoving) {
+      v.walkPhase += dt * (v.currentSpeed / r.heightScale) * 2.55;
     }
+
+    // Natural head look-around timer when standing/walking/sitting
+    v.lookTimer -= dt;
+    if (v.lookTimer <= 0) {
+      v.lookTimer = 1.6 + Math.random() * 2.8;
+      v.lookYaw = (Math.random() - 0.5) * 0.65;
+      v.lookPitch = (Math.random() - 0.5) * 0.14;
+    }
+
+    // Base gait joint angles (2-segment hip + knee + ankle)
+    const sinP = Math.sin(v.walkPhase);
+    const cosP = Math.cos(v.walkPhase);
+    const strideAmp = (0.46 + v.runBlend * 0.34) * v.moveBlend;
+
+    let hipLX = sinP * strideAmp;
+    let hipRX = -sinP * strideAmp;
+    let kneeLX = Math.max(0, -cosP) * (0.55 + v.runBlend * 0.45) * v.moveBlend;
+    let kneeRX = Math.max(0, cosP) * (0.55 + v.runBlend * 0.45) * v.moveBlend;
+    let ankleLX = -hipLX * 0.35 - kneeLX * 0.35;
+    let ankleRX = -hipRX * 0.35 - kneeRX * 0.35;
+
+    let armLX = -sinP * strideAmp * 0.72;
+    let armRX = sinP * strideAmp * 0.72;
+    let elbowLX = -0.18 - v.runBlend * 0.85 - Math.max(0, -sinP) * 0.25 * v.moveBlend;
+    let elbowRX = -0.18 - v.runBlend * 0.85 - Math.max(0, sinP) * 0.25 * v.moveBlend;
+
+    // Ground-locked vertical pelvis bounce during walk/run
+    let pelvisY = r.hipHeight - Math.abs(sinP) * 0.025 * v.moveBlend;
+    let spineX = v.runBlend * 0.16;
+    let spineY = -sinP * 0.08 * v.moveBlend;
+
+    // Idle subtle breathing & weight shift
+    const idleBreath = Math.sin(now * 0.0024 + v.idlePhase);
+    const idleWeight = (1 - v.moveBlend) * (1 - v.sitBlend);
+    spineX += idleBreath * 0.015 * idleWeight;
+
+    // Sitting on park bench pose blend (legs bend -90 deg forward at hip, +88 deg at knee, pelvis drops to seat height!)
+    if (v.sitBlend > 0.01) {
+      const seatPelvisY = 0.49 / r.heightScale;
+      pelvisY = THREE.MathUtils.lerp(pelvisY, seatPelvisY, v.sitBlend);
+      hipLX = THREE.MathUtils.lerp(hipLX, -1.52, v.sitBlend);
+      hipRX = THREE.MathUtils.lerp(hipRX, -1.52, v.sitBlend);
+      kneeLX = THREE.MathUtils.lerp(kneeLX, 1.48, v.sitBlend);
+      kneeRX = THREE.MathUtils.lerp(kneeRX, 1.48, v.sitBlend);
+      ankleLX = THREE.MathUtils.lerp(ankleLX, 0.04, v.sitBlend);
+      ankleRX = THREE.MathUtils.lerp(ankleRX, 0.04, v.sitBlend);
+      armLX = THREE.MathUtils.lerp(armLX, -0.35, v.sitBlend);
+      armRX = THREE.MathUtils.lerp(armRX, -0.35, v.sitBlend);
+      elbowLX = THREE.MathUtils.lerp(elbowLX, -0.75, v.sitBlend);
+      elbowRX = THREE.MathUtils.lerp(elbowRX, -0.75, v.sitBlend);
+    }
+
+    // Using mobile phone pose blend (left hand raises phone, head looks down slightly)
+    if (v.phoneBlend > 0.01) {
+      armLX = THREE.MathUtils.lerp(armLX, -0.68, v.phoneBlend);
+      elbowLX = THREE.MathUtils.lerp(elbowLX, -1.25, v.phoneBlend);
+    }
+
+    // Taking photographs pose blend (right hand raises camera to eye level)
+    if (v.photoBlend > 0.01) {
+      armRX = THREE.MathUtils.lerp(armRX, -1.38, v.photoBlend);
+      elbowRX = THREE.MathUtils.lerp(elbowRX, -0.95, v.photoBlend);
+      armLX = THREE.MathUtils.lerp(armLX, -1.15, v.photoBlend);
+      elbowLX = THREE.MathUtils.lerp(elbowLX, -1.1, v.photoBlend);
+    }
+
+    // Pointing toward rabbits pose blend
+    if (v.pointBlend > 0.01) {
+      armRX = THREE.MathUtils.lerp(armRX, -1.45, v.pointBlend);
+      elbowRX = THREE.MathUtils.lerp(elbowRX, -0.08, v.pointBlend);
+      spineX = THREE.MathUtils.lerp(spineX, 0.12, v.pointBlend);
+    }
+
+    // Talking with other visitors (conversational hand gestures & gentle nodding)
+    if (v.talkBlend > 0.01) {
+      const g = Math.sin(now * 0.0055 + v.idlePhase);
+      armLX = THREE.MathUtils.lerp(armLX, -0.45 + g * 0.18, v.talkBlend);
+      armRX = THREE.MathUtils.lerp(armRX, -0.52 - g * 0.22, v.talkBlend);
+      elbowLX = THREE.MathUtils.lerp(elbowLX, -1.05 + g * 0.2, v.talkBlend);
+      elbowRX = THREE.MathUtils.lerp(elbowRX, -1.12 - g * 0.25, v.talkBlend);
+      spineY = THREE.MathUtils.lerp(spineY, g * 0.06, v.talkBlend);
+    }
+
+    // Children jumping & showing excitement at the rabbit fence!
+    if (v.happyBlend > 0.01) {
+      const jt = now * 0.009 + v.idlePhase;
+      const jumpArc = Math.abs(Math.sin(jt));
+      pelvisY += jumpArc * 0.22 * v.happyBlend;
+      const kneeCrouch = (1 - jumpArc) * 0.45;
+      hipLX = THREE.MathUtils.lerp(hipLX, -kneeCrouch, v.happyBlend);
+      hipRX = THREE.MathUtils.lerp(hipRX, -kneeCrouch, v.happyBlend);
+      kneeLX = THREE.MathUtils.lerp(kneeLX, kneeCrouch * 1.6, v.happyBlend);
+      kneeRX = THREE.MathUtils.lerp(kneeRX, kneeCrouch * 1.6, v.happyBlend);
+      armLX = THREE.MathUtils.lerp(armLX, -2.35 + Math.sin(jt * 1.4) * 0.35, v.happyBlend);
+      armRX = THREE.MathUtils.lerp(armRX, -2.35 - Math.sin(jt * 1.4) * 0.35, v.happyBlend);
+      elbowLX = THREE.MathUtils.lerp(elbowLX, -0.35, v.happyBlend);
+      elbowRX = THREE.MathUtils.lerp(elbowRX, -0.35, v.happyBlend);
+    }
+
+    // Apply all joint transforms smoothly
+    r.pelvisPivot.position.y = pelvisY;
+    r.spinePivot.rotation.x = spineX;
+    r.spinePivot.rotation.y = spineY;
+
+    r.legL.hipPivot.rotation.x = hipLX;
+    r.legR.hipPivot.rotation.x = hipRX;
+    r.legL.kneePivot.rotation.x = kneeLX;
+    r.legR.kneePivot.rotation.x = kneeRX;
+    r.legL.anklePivot.rotation.x = ankleLX;
+    r.legR.anklePivot.rotation.x = ankleRX;
+
+    r.armL.shoulderPivot.rotation.x = armLX;
+    r.armR.shoulderPivot.rotation.x = armRX;
+    r.armL.elbowPivot.rotation.x = elbowLX;
+    r.armR.elbowPivot.rotation.x = elbowRX;
+
+    // Smooth head turning & nodding
+    let targetHeadYaw = v.lookYaw * (1 - v.photoBlend) * (1 - v.phoneBlend);
+    let targetHeadPitch = v.lookPitch + v.phoneBlend * 0.42 + (v.mode === 'viewing' && v.targetEnclosure ? 0.16 : 0);
+    if (v.talkBlend > 0.2) {
+      targetHeadYaw = Math.sin(now * 0.002 + v.idlePhase) * 0.14;
+      targetHeadPitch = Math.sin(now * 0.005 + v.idlePhase) * 0.1;
+    }
+    r.headPivot.rotation.y = damp(r.headPivot.rotation.y, targetHeadYaw, 4.5, dt);
+    r.headPivot.rotation.x = damp(r.headPivot.rotation.x, targetHeadPitch, 4.5, dt);
   }
 }

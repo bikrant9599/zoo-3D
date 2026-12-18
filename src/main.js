@@ -311,19 +311,32 @@ class ZooTycoonApp {
     this.selected = { type: 'visitor', ref: visitor };
     const panel = document.getElementById('inspector-panel');
     panel.classList.remove('hidden');
-    document.getElementById('insp-badge').textContent = visitor.isChild ? 'CHILD VISITOR' : 'ZOO VISITOR';
+    const badgeText = visitor.isChild
+      ? 'CHILD VISITOR'
+      : visitor.gender === 'female'
+        ? 'FEMALE VISITOR'
+        : 'MALE VISITOR';
+    document.getElementById('insp-badge').textContent = badgeText;
     document.getElementById('insp-title').textContent = `Guest: ${visitor.name}`;
 
     const modeLabel = {
       parking: 'Arriving from Parking',
       queue: 'Waiting in Ticket Queue',
       paying: 'Paying Entry Ticket',
-      explore: visitor.targetEnclosure ? `Walking to ${visitor.targetEnclosure.name}` : 'Exploring Zoo',
+      explore: visitor.isRunning
+        ? `Jogging excitedly to ${visitor.targetEnclosure?.name || 'Habitat'}`
+        : `Walking to ${visitor.targetEnclosure?.name || 'Zoo'}`,
       explore_food: 'Heading to Food Court',
       explore_poi: 'Strolling Scenic Paths',
-      viewing: visitor.targetEnclosure ? `Watching ${visitor.targetEnclosure.species}` : 'Relaxing',
-      happy_child: 'Reacting Happily to Rabbits! 🎉',
-      photo: 'Taking Wildlife Photos 📸'
+      explore_bench: 'Heading to Park Bench',
+      viewing: visitor.targetEnclosure ? `Watching ${visitor.targetEnclosure.species}` : 'Looking Around',
+      pointing: 'Pointing at Rabbits! 👉',
+      happy_child: 'Jumping with Excitement! 🎉',
+      photo: 'Taking Wildlife Photos 📸',
+      phone: 'Checking Mobile Phone 📱',
+      talking: visitor.talkPartner ? `Chatting with ${visitor.talkPartner.name} 💬` : 'Talking with Guests',
+      sitting: 'Resting on Park Bench 🪑',
+      leaving: 'Heading Back to Exit'
     }[visitor.mode] || visitor.mode;
 
     document.getElementById('insp-body').innerHTML = `
