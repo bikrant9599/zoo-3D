@@ -282,16 +282,16 @@ export class ZooArchitecture {
     const roofMat = new THREE.MeshStandardMaterial({ map: this.textures.shingles, roughness: 0.78 });
     const trimMat = new THREE.MeshStandardMaterial({ color: '#ece7dc', roughness: 0.6 });
 
-    // Left & Right Lodge Wings flanking the central portal
+    // Left & Right Lodge Wings flanking the central 8.6m walkthrough portal
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(9.5, 5.2, 8.2), wallMat);
-      wing.position.set(side * 8.2, 2.6, -75.5);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(8.6, 5.2, 8.2), wallMat);
+      wing.position.set(side * 8.6, 2.6, -75.5);
       wing.castShadow = true;
       wing.receiveShadow = true;
       grp.add(wing);
 
-      const base = new THREE.Mesh(new THREE.BoxGeometry(9.7, 1.4, 8.4), stoneMat);
-      base.position.set(side * 8.2, 0.7, -75.5);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(8.8, 1.4, 8.4), stoneMat);
+      base.position.set(side * 8.6, 0.7, -75.5);
       base.castShadow = true;
       grp.add(base);
     }
@@ -358,25 +358,25 @@ export class ZooArchitecture {
     // 3. Ticket Collection Counter & Turnstiles (right in front of gate arch at Z: -79.5)
     const boothMat = new THREE.MeshStandardMaterial({ color: '#1f4e5f', roughness: 0.5 });
     const glassMat = new THREE.MeshStandardMaterial({ color: '#9ed5e8', transparent: true, opacity: 0.55, roughness: 0.1 });
-    const ticketBooth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 2.2), boothMat);
-    ticketBooth.position.set(1.8, 1.3, -79.2);
+    const ticketBooth = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 2.2), boothMat);
+    ticketBooth.position.set(1.5, 1.3, -79.2);
     ticketBooth.castShadow = true;
     grp.add(ticketBooth);
 
-    const boothWin = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.1, 1.5), glassMat);
-    boothWin.position.set(1.8, 1.85, -79.2);
+    const boothWin = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.1, 1.5), glassMat);
+    boothWin.position.set(1.5, 1.85, -79.2);
     grp.add(boothWin);
 
-    const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.25, 2.9), trimMat);
-    boothRoof.position.set(1.8, 2.7, -79.2);
+    const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.25, 2.8), trimMat);
+    boothRoof.position.set(1.5, 2.7, -79.2);
     grp.add(boothRoof);
 
     const ticketSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.4, 0.7),
+      new THREE.PlaneGeometry(2.3, 0.7),
       new THREE.MeshBasicMaterial({ map: makeSignTexture('TICKETS', 'ENTRY COUNTER', '#14323d', '#34d399') })
     );
     ticketSign.rotation.y = Math.PI;
-    ticketSign.position.set(1.8, 3.25, -79.25);
+    ticketSign.position.set(1.5, 3.25, -79.25);
     grp.add(ticketSign);
 
     // Turnstiles at the entrance passage (x = -1.5, z = -78.2)
@@ -439,8 +439,8 @@ export class ZooArchitecture {
     }
 
     // Keep reference to ticket counter position and add physical uncollected cash tray + 3D badge
-    this.ticketCounterPos = new THREE.Vector3(1.8, 1.15, -77.6);
-    this.cashVisuals.ticket = this.createCashStationVisual(grp, 1.8, 1.15, -77.7);
+    this.ticketCounterPos = new THREE.Vector3(1.5, 1.15, -77.6);
+    this.cashVisuals.ticket = this.createCashStationVisual(grp, 1.5, 1.15, -77.7);
 
     this.scene.add(grp);
   }

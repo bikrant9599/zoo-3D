@@ -235,8 +235,8 @@ export function getTerrainHeight(x, z) {
 export const PATH_ROUTES = [
   // Parking walkway -> Queue entry
   { id: 'parking_walk', width: 5.2, points: [[0, -114], [0, -101]] },
-  // Dedicated Exit walkway from Gate Exit back to Parking (keeps exit traffic clear of queue!)
-  { id: 'exit_walk', width: 3.6, points: [[2.5, -74], [9.5, -79], [9.5, -102], [4, -114]] },
+  // Dedicated Exit walkway from Gate Exit back to Parking (clears Lodge wings, Ticket Booth & Queue!)
+  { id: 'exit_walk', width: 2.6, points: [[3.4, -74], [3.4, -81.2], [9.4, -81.2], [9.4, -102], [4.5, -114]] },
   // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
   { id: 'gate_concourse', width: 6.4, points: [[0, -73], [0, -58], [-10, -52]] },
   { id: 'rabbit_promenade', width: 5.2, points: [[0, -58], [14, -52], [20, -51.5], [27, -50.5], [34, -48]] },
@@ -347,7 +347,7 @@ export const QUEUE_SLOTS = (() => {
     { z: -84.5, x0: 6.5, x1: -1.5 }
   ];
   for (const lane of lanes) {
-    const steps = 6;
+    const steps = Math.max(4, Math.round(Math.abs(lane.x1 - lane.x0) / 2.15));
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       slots.push({
@@ -356,9 +356,9 @@ export const QUEUE_SLOTS = (() => {
       });
     }
   }
-  // Final approach to ticket counter
-  slots.push({ x: -1.5, z: -81.5 });
-  slots.push({ x: -1.5, z: -79.2 });
+  // Final approach to ticket counter (spaced cleanly clear of stanchion rail z=-82.5)
+  slots.push({ x: -1.5, z: -81.3 });
+  slots.push({ x: -1.5, z: -79.1 });
   return slots;
 })();
 

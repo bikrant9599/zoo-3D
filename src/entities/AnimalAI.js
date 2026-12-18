@@ -15,10 +15,11 @@ const SPECIES_NAMES = {
 };
 
 export class AnimalSystem {
-  constructor(scene, textures, enclosureSystem) {
+  constructor(scene, textures, enclosureSystem, collisionWorld) {
     this.scene = scene;
     this.textures = textures;
     this.enclosureSystem = enclosureSystem;
+    this.collisionWorld = collisionWorld;
     this.animals = [];
     this.pickables = [];
 
@@ -50,10 +51,18 @@ export class AnimalSystem {
         if (spec.waterHole && ellipseDist(tx, tz, spec.waterHole.x, spec.waterHole.z, spec.waterHole.rx * 1.1, spec.waterHole.rz * 1.1) < 1) {
           continue;
         }
+        if (spec.id === 'rabbit' && (Math.hypot(tx - 21.8, tz - (-66.6)) < 2.4 || Math.hypot(tx - 30.8, tz - (-66.2)) < 2.0 || Math.hypot(tx - 28.2, tz - (-60.4)) < 1.2)) {
+          continue;
+        }
         x = tx;
         z = tz;
         break;
       }
+    }
+    if (this.collisionWorld) {
+      const safe = this.collisionWorld.resolveAnimal(x, z, 0.36, spec, false);
+      x = safe.x;
+      z = safe.z;
     }
 
     const yaw = Math.random() * Math.PI * 2;
@@ -69,6 +78,8 @@ export class AnimalSystem {
     const animal = {
       id: `${spec.id}_${idx}_${Date.now().toString(36)}`,
       name: names[idx % names.length],
+      colliderRadius: isRabbit ? 0.36 : 0.85,
+      skipDynamicCollision: false,
       species: spec.species,
       enclosure: spec,
       model,
@@ -162,32 +173,32 @@ export class AnimalSystem {
           a.state = 'sleeping';
           a.stateTimer = 8 + Math.random() * 10;
         } else if (isRabbit) {
-          if (r < 0.30) {
+          if (r < 0.32) {
             a.state = 'hopping';
-            a.speed = 2.65;
+            a.speed = 2.95;
             this.pickNextTarget(a, 'walking');
-            a.stateTimer = 4 + Math.random() * 4.5;
-          } else if (r < 0.48) {
+            a.stateTimer = 3.2 + Math.random() * 3.5;
+          } else if (r < 0.52) {
             a.state = 'walking';
-            a.speed = 1.45;
+            a.speed = 1.65;
             this.pickNextTarget(a, 'walking');
-            a.stateTimer = 4.5 + Math.random() * 4;
-          } else if (r < 0.66) {
+            a.stateTimer = 3.2 + Math.random() * 3.5;
+          } else if (r < 0.68) {
             a.state = 'moving_to_eat';
-            a.speed = 2.1;
+            a.speed = 2.35;
             this.pickNextTarget(a, 'eating');
-            a.stateTimer = 8;
-          } else if (r < 0.79 && hasDrink) {
+            a.stateTimer = 7;
+          } else if (r < 0.81 && hasDrink) {
             a.state = 'moving_to_drink';
-            a.speed = 2.0;
+            a.speed = 2.25;
             this.pickNextTarget(a, 'drinking');
-            a.stateTimer = 8;
+            a.stateTimer = 7;
           } else if (r < 0.92) {
             a.state = 'sitting';
-            a.stateTimer = 3.5 + Math.random() * 4;
+            a.stateTimer = 2.5 + Math.random() * 3.0;
           } else {
             a.state = 'sleeping';
-            a.stateTimer = 6 + Math.random() * 6;
+            a.stateTimer = 4.5 + Math.random() * 4.5;
           }
         } else if (r < 0.42) {
           a.state = 'walking';
@@ -254,27 +265,36 @@ export class AnimalSystem {
           const vz = (dz / dist) * a.speed + sepZ;
           const desiredYaw = Math.atan2(vx, vz);
           const diff = Math.atan2(Math.sin(desiredYaw - a.yaw), Math.cos(desiredYaw - a.yaw));
-          a.yaw += diff * Math.min(1, dt * 4.5);
+          a.yaw += diff * Math.min(1, dt * 7.2);
 
           const nextX = a.x + Math.sin(a.yaw) * a.speed * dt;
           const nextZ = a.z + Math.cos(a.yaw) * a.speed * dt;
 
-          // Keep strictly inside enclosure boundary & clear of hutch/rocks/bowl
-          const insideFence = ellipseDist(nextX, nextZ, a.enclosure.center.x, a.enclosure.center.z, a.enclosure.rx * 0.84, a.enclosure.rz * 0.84) < 1;
-          const hitsHutch = a.enclosure.id === 'rabbit' && Math.hypot(nextX - 21.8, nextZ - (-66.6)) < 2.25;
-          const hitsRocks = a.enclosure.id === 'rabbit' && Math.hypot(nextX - 30.8, nextZ - (-66.2)) < 1.85;
-          const hitsBowl = a.enclosure.id === 'rabbit' && a.state !== 'moving_to_drink' && Math.hypot(nextX - 28.2, nextZ - (-60.4)) < 1.05;
-
-          if (insideFence && !hitsHutch && !hitsRocks && !hitsBowl) {
-            a.x = nextX;
-            a.z = nextZ;
-          } else {
+          const resolved = this.collisionWorld
+            ? this.collisionWorld.resolveAnimal(nextX, nextZ, a.colliderRadius, a.enclosure, a.state === 'moving_to_drink')
+            : { x: nextX, z: nextZ };
+          const blocked = Math.hypot(resolved.x - nextX, resolved.z - nextZ) > 0.08;
+          a.x = resolved.x;
+          a.z = resolved.z;
+          if (blocked) {
             this.pickNextTarget(a, 'walking');
           }
         }
       }
+    }
 
-      // Smoothly animate articulated joints
+    // Hard non-overlapping separation between rabbits (and Manager if inside meadow!)
+    if (this.collisionWorld && this.animals.length > 0) {
+      this.collisionWorld.resolveDynamicCrowd(this.animals, 0.36);
+    }
+
+    for (const a of this.animals) {
+      if (this.collisionWorld) {
+        const clamped = this.collisionWorld.resolveAnimal(a.x, a.z, a.colliderRadius, a.enclosure, a.state === 'moving_to_drink' || a.state === 'drinking');
+        a.x = clamped.x;
+        a.z = clamped.z;
+      }
+      const isMoving = a.state === 'walking' || a.state === 'hopping' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
       this.animateAnimal(a, dt, isMoving);
     }
   }

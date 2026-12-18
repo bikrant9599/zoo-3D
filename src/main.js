@@ -8,6 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import { WorldState } from './core/WorldState.js';
 import { AudioSystem } from './core/AudioSystem.js';
+import { CollisionWorld } from './core/CollisionWorld.js';
 import { createTextureLibrary } from './core/Textures.js';
 import { EnvironmentSystem } from './environment/TerrainAndSky.js';
 import { VegetationSystem } from './environment/Vegetation.js';
@@ -24,6 +25,7 @@ class ZooTycoonApp {
     this.canvas = document.getElementById('zoo-canvas');
     this.worldState = new WorldState();
     this.audio = new AudioSystem();
+    this.collisionWorld = new CollisionWorld();
     this.clock = new THREE.Clock();
 
     this.activeZone = null;
@@ -78,11 +80,11 @@ class ZooTycoonApp {
 
     this.setLoadingProgress(88, 'Creating Rabbit Meadow & animated rabbits...');
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
-    this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem);
+    this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
 
     this.setLoadingProgress(94, 'Spawning visitors & your Zoo Manager character...');
-    this.visitorSystem = new VisitorSystem(this.scene, this.worldState);
-    this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio);
+    this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld);
+    this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
 
     this.buildWorldInteractionRings();
@@ -90,7 +92,7 @@ class ZooTycoonApp {
 
   buildWorldInteractionRings() {
     const spots = [
-      { x: 1.8, z: -76.4, color: '#f5b942' }, // Ticket Counter collection spot
+      { x: 1.5, z: -76.4, color: '#f5b942' }, // Ticket Counter collection spot
       { x: 26.5, z: -53.0, color: '#34d399' } // Rabbit Enclosure keeper gate
     ];
     for (const s of spots) {
@@ -188,7 +190,7 @@ class ZooTycoonApp {
     const care = this.worldState.rabbitCare;
 
     // 1. Ticket Counter (accessible from zoo side or front)
-    if (Math.hypot(mx - 1.8, mz - (-76.8)) < 4.5 || Math.hypot(mx - 1.8, mz - (-79.2)) < 4.2) {
+    if (Math.hypot(mx - 1.5, mz - (-76.8)) < 4.5 || Math.hypot(mx - 1.5, mz - (-79.2)) < 4.2) {
       const waiting = this.worldState.ticketCounterCash;
       return {
         key: `ticket_${waiting}`,
@@ -402,7 +404,7 @@ class ZooTycoonApp {
 
     if (simDt > 0) {
       this.animalSystem.update(simDt, this.worldState.timeOfDay);
-      this.visitorSystem.update(simDt);
+      this.visitorSystem.update(simDt, this.manager);
     }
 
     // Update playable Manager character & third-person camera

@@ -305,10 +305,10 @@ export class VegetationSystem {
     const flowerMat = new THREE.MeshStandardMaterial({ color: '#e65564', roughness: 0.7 });
 
     const spots = [
-      [-10, -68], [10, -68], [-22, -48], [22, -48],
-      [-26, 2], [-26, 24], [25, 2], [25, 24],
-      [-34, 38], [34, 38], [32, 62], [58, 76], [82, 68],
-      [-4, 18], [-24, 12], [65, -30], [45, -58]
+      [-10, -68], [10, -68], [-22, -55], [18, -46],
+      [-26, 2], [-26, 24], [24, 2], [24, 24],
+      [-37, 38], [34, 38], [34, 72], [58, 76], [82, 68],
+      [1, 20], [-29, 2], [65, -30], [45, -58]
     ];
 
     const inst = new THREE.InstancedMesh(shrubGeo, shrubMat, spots.length * 3);

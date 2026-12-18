@@ -29,10 +29,11 @@ const BENCH_SPOTS = [
 ];
 
 const EXIT_WAYPOINTS = [
-  { x: 2.5, z: -74 },
-  { x: 9.5, z: -79 },
-  { x: 9.5, z: -102 },
-  { x: 4.0, z: -114 }
+  { x: 3.4, z: -74 },
+  { x: 3.4, z: -81.2 },
+  { x: 9.4, z: -81.2 },
+  { x: 9.4, z: -102 },
+  { x: 4.5, z: -114 }
 ];
 
 // Solid architectural building footprints so visitors steer cleanly around them
@@ -89,15 +90,16 @@ function damp(curr, target, lambda, dt) {
 }
 
 export class VisitorSystem {
-  constructor(scene, worldState) {
+  constructor(scene, worldState, collisionWorld) {
     this.scene = scene;
     this.worldState = worldState;
+    this.collisionWorld = collisionWorld;
     this.nav = buildNavGraph();
     this.factory = new VisitorFactory();
     this.visitors = [];
     this.pickables = [];
     this.occupiedBenches = new Set();
-    this.spawnTimer = 1.6;
+    this.spawnTimer = 1.4;
     this.maxVisitors = 46;
     this.nextSeed = 1;
 
@@ -133,8 +135,8 @@ export class VisitorSystem {
     this.scene.add(rig.root);
 
     const nameList = rig.isChild ? CHILD_NAMES : rig.gender === 'female' ? FEMALE_NAMES : MALE_NAMES;
-    // Realistic natural human walking speeds (m/s) with subtle personal variation
-    const baseSpeed = rig.isChild ? 1.24 + Math.random() * 0.22 : 1.32 + Math.random() * 0.28;
+    // Responsive yet natural human walking speeds (m/s)
+    const baseSpeed = rig.isChild ? 1.55 + Math.random() * 0.25 : 1.65 + Math.random() * 0.3;
 
     const personalities = ['curious', 'photographer', 'relaxed', 'energetic'];
     const personality = personalities[seed % personalities.length];
@@ -142,6 +144,8 @@ export class VisitorSystem {
     const visitor = {
       id: `guest_${seed}`,
       name: nameList[seed % nameList.length],
+      colliderRadius: rig.isChild ? 0.32 : 0.37,
+      skipDynamicCollision: false,
       gender: rig.gender,
       isChild: rig.isChild,
       personality,
@@ -281,14 +285,14 @@ export class VisitorSystem {
     this.pickables = this.pickables.filter((m) => m.userData.visitorRef !== v);
   }
 
-  update(dt) {
+  update(dt, manager = null) {
     // Continuous crowd inflow from parking lot
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors) {
-      const startX = (Math.random() - 0.5) * 14;
-      const startZ = -114 - Math.random() * 8;
+      const startX = (Math.random() - 0.5) * 12;
+      const startZ = -114 - Math.random() * 6;
       this.spawnVisitor('parking', startX, startZ, 0);
-      this.spawnTimer = 2.2 + Math.random() * 2.0;
+      this.spawnTimer = 1.9 + Math.random() * 1.6;
     }
 
     // Track occupied queue slots so nobody overlaps in line
@@ -302,6 +306,7 @@ export class VisitorSystem {
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
       let targetMoveSpeed = 0;
+      v.skipDynamicCollision = v.mode === 'sitting';
 
       if (v.mode === 'parking') {
         const entry = QUEUE_SLOTS[0];
@@ -318,8 +323,9 @@ export class VisitorSystem {
         const targetSlot = QUEUE_SLOTS[v.queueSlotIdx];
         const dist = Math.hypot(targetSlot.x - v.x, targetSlot.z - v.z);
 
-        if (dist > 0.32) {
-          targetMoveSpeed = v.baseSpeed * 0.85;
+        if (dist > 0.28) {
+          // Faster responsive queue step-up when slot ahead frees up!
+          targetMoveSpeed = v.baseSpeed * 1.15;
           this.steerMove(v, targetSlot.x, targetSlot.z, targetMoveSpeed, dt, false);
         } else {
           if (v.queueSlotIdx < QUEUE_SLOTS.length - 1) {
@@ -331,8 +337,7 @@ export class VisitorSystem {
               const nextS = QUEUE_SLOTS[v.queueSlotIdx + 1];
               const desiredYaw = Math.atan2(nextS.x - v.x, nextS.z - v.z);
               const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
-              v.yaw += diff * Math.min(1, dt * 6);
-              // Occasional phone check while waiting in queue!
+              v.yaw += diff * Math.min(1, dt * 7);
               if (!v.isChild && Math.sin(v.idlePhase + performance.now() * 0.0005) > 0.72) {
                 v.phoneBlend = damp(v.phoneBlend, 1, 5, dt);
               } else {
@@ -341,7 +346,7 @@ export class VisitorSystem {
             }
           } else {
             v.mode = 'paying';
-            v.payTimer = 1.2;
+            v.payTimer = 0.75;
             v.phoneBlend = 0;
           }
         }
@@ -523,7 +528,24 @@ export class VisitorSystem {
       }
 
       // Smoothly accelerate/decelerate ground speed
-      v.currentSpeed = damp(v.currentSpeed, targetMoveSpeed, 8.5, dt);
+      v.currentSpeed = damp(v.currentSpeed, targetMoveSpeed, 10.5, dt);
+    }
+
+    // O(N) Spatial Hash Hard Separation: prevents any two humans (or Manager + Guest) from overlapping!
+    const crowdActors = manager ? [manager, ...this.visitors] : this.visitors;
+    this.collisionWorld.resolveDynamicCrowd(crowdActors, 0.36);
+
+    // Final static collider clamp + smooth skeletal pose update
+    for (let i = 0; i < this.visitors.length; i++) {
+      const v = this.visitors[i];
+      if (v.mode !== 'sitting') {
+        const res = this.collisionWorld.resolveStatic(v.x, v.z, v.colliderRadius, {
+          ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying',
+          ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
+        });
+        v.x = res.x;
+        v.z = res.z;
+      }
       this.animateHuman(v, dt);
     }
   }
@@ -604,63 +626,48 @@ export class VisitorSystem {
     let vz = (dz / dist) * speed;
 
     if (avoidObstacles) {
-      // 1. Personal-space separation + lateral steering around other visitors
-      for (const other of this.visitors) {
-        if (other === v) continue;
-        const ox = v.x - other.x;
-        const oz = v.z - other.z;
-        const d2 = ox * ox + oz * oz;
-        const minSep = 1.25;
-        if (d2 > 0.0001 && d2 < minSep * minSep) {
-          const d = Math.sqrt(d2);
-          const push = ((minSep - d) / minSep) * 2.6;
-          vx += (ox / d) * push;
-          vz += (oz / d) * push;
-        }
-      }
-
-      // 2. Hard avoidance against buildings, enclosure fences, and water bodies
-      for (const b of BUILDING_OBSTACLES) {
-        const d = ellipseDist(v.x, v.z, b.x, b.z, b.rx, b.rz);
-        if (d < 1.15) {
-          const ox = v.x - b.x;
-          const oz = v.z - b.z;
-          const len = Math.hypot(ox, oz) || 1;
-          vx += (ox / len) * 3.5;
-          vz += (oz / len) * 3.5;
-        }
-      }
-      for (const enc of ENCLOSURE_SPECS) {
-        const d = ellipseDist(v.x, v.z, enc.center.x, enc.center.z, enc.rx + 0.65, enc.rz + 0.65);
-        if (d < 1.0) {
-          const ox = v.x - enc.center.x;
-          const oz = v.z - enc.center.z;
-          const len = Math.hypot(ox, oz) || 1;
-          vx += (ox / len) * 4.5;
-          vz += (oz / len) * 4.5;
-        }
-      }
-      for (const w of WATER_BODIES) {
-        const d = ellipseDist(v.x, v.z, w.x, w.z, w.rx + 0.6, w.rz + 0.6);
-        if (d < 1.0) {
-          const ox = v.x - w.x;
-          const oz = v.z - w.z;
-          const len = Math.hypot(ox, oz) || 1;
-          vx += (ox / len) * 4.5;
-          vz += (oz / len) * 4.5;
+      // Fast spatial-hash neighbor avoidance (O(1) local cells instead of O(N^2))
+      const cs = this.collisionWorld.cellSize;
+      const cx = Math.floor(v.x / cs);
+      const cz = Math.floor(v.z / cs);
+      for (let gx = -1; gx <= 1; gx++) {
+        for (let gz = -1; gz <= 1; gz++) {
+          const bucket = this.collisionWorld.grid.get(`${cx + gx},${cz + gz}`);
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const other = bucket[k];
+            if (other === v) continue;
+            const ox = v.x - other.x;
+            const oz = v.z - other.z;
+            const d2 = ox * ox + oz * oz;
+            const minSep = 1.18;
+            if (d2 > 0.0001 && d2 < minSep * minSep) {
+              const d = Math.sqrt(d2);
+              const push = ((minSep - d) / minSep) * 2.5;
+              vx += (ox / d) * push;
+              vz += (oz / d) * push;
+            }
+          }
         }
       }
     }
 
     const desiredYaw = Math.atan2(vx, vz);
     const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
-    v.yaw += diff * Math.min(1, dt * 5.2);
+    v.yaw += diff * Math.min(1, dt * 7.2);
 
-    const actualSpeed = Math.min(speed * 1.1, Math.hypot(vx, vz));
+    const actualSpeed = Math.min(speed * 1.12, Math.hypot(vx, vz));
     const prevX = v.x;
     const prevZ = v.z;
-    v.x += Math.sin(v.yaw) * actualSpeed * dt;
-    v.z += Math.cos(v.yaw) * actualSpeed * dt;
+    const nextX = v.x + Math.sin(v.yaw) * actualSpeed * dt;
+    const nextZ = v.z + Math.cos(v.yaw) * actualSpeed * dt;
+
+    const resolved = this.collisionWorld.resolveStatic(nextX, nextZ, v.colliderRadius, {
+      ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying',
+      ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
+    });
+    v.x = resolved.x;
+    v.z = resolved.z;
     return Math.hypot(v.x - prevX, v.z - prevZ);
   }
 

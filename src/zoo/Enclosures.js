@@ -295,7 +295,7 @@ export class EnclosureSystem {
     board.castShadow = true;
     grp.add(board);
 
-    grp.position.set(x + 1.2, 0.05, z + 0.6);
+    grp.position.set(x, 0.05, z);
     return grp;
   }
 
@@ -591,8 +591,8 @@ export class EnclosureSystem {
       }
     }
 
-    // 6. Info Plaque right on the visitor path outside the wooden fence
-    const info = this.createInfoPlaque(20, -52.5, spec.name, spec.species);
+    // 6. Info Plaque cleanly positioned outside the wooden fence (clear of walking path!)
+    const info = this.createInfoPlaque(21.2, -54.0, spec.name, spec.species);
     grp.add(info);
 
     this.enclosureGroups.set(spec.id, grp);

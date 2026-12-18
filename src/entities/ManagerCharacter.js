@@ -1,37 +1,27 @@
 import * as THREE from 'three';
-import {
-  ENCLOSURE_SPECS,
-  WATER_BODIES,
-  ZOO_BOUNDS,
-  ellipseDist,
-  getTerrainHeight
-} from '../zoo/ZooLayout.js';
-
-const MANAGER_BUILDING_COLLIDERS = [
-  { x: -8.2, z: -75.5, rx: 5.1, rz: 4.4 }, // Lodge West Wing
-  { x: 8.2, z: -75.5, rx: 5.1, rz: 4.4 },  // Lodge East Wing
-  { x: 1.8, z: -79.2, rx: 1.7, rz: 1.5 },  // Ticket Booth
-  { x: 42, z: 53, rx: 4.0, rz: 2.8 },      // Savanna Grill
-  { x: 53, z: 55, rx: 2.5, rz: 2.5 },      // Drink Kiosk
-  { x: 68, z: 59, rx: 3.8, rz: 2.6 }       // Washrooms
-];
+import { getTerrainHeight } from '../zoo/ZooLayout.js';
 
 function damp(a, b, lambda, dt) {
   return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * dt));
 }
 
 export class ManagerCharacter {
-  constructor(scene, visitorFactory, audioSystem) {
+  constructor(scene, visitorFactory, audioSystem, collisionWorld) {
     this.scene = scene;
     this.audio = audioSystem;
+    this.collisionWorld = collisionWorld;
     this.rig = visitorFactory.createManagerHuman();
+
+    this.id = 'manager_player';
+    this.colliderRadius = 0.44;
+    this.skipDynamicCollision = false;
 
     // Start inside the Zoo Entrance Concourse, facing toward Fluffy Rabbit Meadow & Central Plaza
     this.x = -2.5;
     this.z = -64;
     this.yaw = 0.28;
-    this.walkSpeed = 2.15;
-    this.runSpeed = 4.1;
+    this.walkSpeed = 2.65;
+    this.runSpeed = 4.9;
     this.currentSpeed = 0;
     this.isRunning = false;
     this.walkPhase = 0;
@@ -175,70 +165,30 @@ export class ManagerCharacter {
       dirZ /= len;
 
       const targetSpeed = this.isRunning ? this.runSpeed : this.walkSpeed;
-      this.currentSpeed = damp(this.currentSpeed, targetSpeed, 7.5, dt);
+      this.currentSpeed = damp(this.currentSpeed, targetSpeed, 12.5, dt);
 
       const desiredYaw = Math.atan2(dirX, dirZ);
       const diff = Math.atan2(Math.sin(desiredYaw - this.yaw), Math.cos(desiredYaw - this.yaw));
-      this.yaw += diff * Math.min(1, dt * 8.0);
+      this.yaw += diff * Math.min(1, dt * 10.5);
 
       const nextX = this.x + dirX * this.currentSpeed * dt;
       const nextZ = this.z + dirZ * this.currentSpeed * dt;
       this.resolveAndApplyPosition(nextX, nextZ);
     } else {
-      this.currentSpeed = damp(this.currentSpeed, 0, 12, dt);
+      this.currentSpeed = damp(this.currentSpeed, 0, 14, dt);
     }
 
     this.animate(dt);
   }
 
   resolveAndApplyPosition(nx, nz) {
-    let x = THREE.MathUtils.clamp(nx, ZOO_BOUNDS.minX + 4, ZOO_BOUNDS.maxX - 4);
-    let z = THREE.MathUtils.clamp(nz, ZOO_BOUNDS.minZ + 6, ZOO_BOUNDS.maxZ - 4);
-
-    // Push out of solid buildings
-    for (const b of MANAGER_BUILDING_COLLIDERS) {
-      const d = ellipseDist(x, z, b.x, b.z, b.rx, b.rz);
-      if (d < 1.0 && d > 0.001) {
-        x = b.x + ((x - b.x) / d) * 1.01;
-        z = b.z + ((z - b.z) / d) * 1.01;
-      }
-    }
-
-    // Push out of water lakes (allow lakeside boardwalk up to water rim)
-    for (const w of WATER_BODIES) {
-      const d = ellipseDist(x, z, w.x, w.z, w.rx * 0.95, w.rz * 0.95);
-      if (d < 1.0 && d > 0.001) {
-        x = w.x + ((x - w.x) / d) * 1.01;
-        z = w.z + ((z - w.z) / d) * 1.01;
-      }
-    }
-
-    // Keep out of non-rabbit reserved fences; allow entering Rabbit Meadow through its south gate!
-    for (const enc of ENCLOSURE_SPECS) {
-      if (enc.id === 'rabbit') {
-        // Wooden fence ring around Rabbit Meadow except south keeper gate (x: 24.2..28.8, z: -55..-51)
-        const d = ellipseDist(x, z, enc.center.x, enc.center.z, enc.rx, enc.rz);
-        const prevD = ellipseDist(this.x, this.z, enc.center.x, enc.center.z, enc.rx, enc.rz);
-        const nearGate = x > 23.6 && x < 29.4 && z < -51.0 && z > -56.5;
-        if (!nearGate && ((prevD >= 1.0 && d < 1.02) || (prevD < 1.0 && d > 0.93))) {
-          const targetScale = prevD >= 1.0 ? 1.03 : 0.92;
-          if (d > 0.001) {
-            x = enc.center.x + ((x - enc.center.x) / d) * targetScale;
-            z = enc.center.z + ((z - enc.center.z) / d) * targetScale;
-          }
-        }
-        continue;
-      }
-
-      const d = ellipseDist(x, z, enc.center.x, enc.center.z, enc.rx + 0.5, enc.rz + 0.5);
-      if (d < 1.0 && d > 0.001) {
-        x = enc.center.x + ((x - enc.center.x) / d) * 1.01;
-        z = enc.center.z + ((z - enc.center.z) / d) * 1.01;
-      }
-    }
-
-    this.x = x;
-    this.z = z;
+    const resolved = this.collisionWorld.resolveStatic(nx, nz, this.colliderRadius, {
+      allowRabbitGate: true,
+      prevX: this.x,
+      prevZ: this.z
+    });
+    this.x = resolved.x;
+    this.z = resolved.z;
   }
 
   animate(dt) {
