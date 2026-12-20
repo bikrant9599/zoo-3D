@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS, WATER_BODIES, ZOO_BOUNDS, ZOO_WALL_BOUNDS, ellipseDist } from '../zoo/ZooLayout.js';
+import {
+  BENCH_SPOTS,
+  ENCLOSURE_SPECS,
+  OAK_TREE_SPOTS,
+  STREETLIGHT_SPOTS,
+  WATER_BODIES,
+  ZOO_BOUNDS,
+  ZOO_WALL_BOUNDS,
+  ellipseDist
+} from '../zoo/ZooLayout.js';
 
 export const STATIC_AABBS = [
   // Entrance Lodge Wings (central 8.6m portal x: -4.3 .. +4.3 is completely open!)
@@ -56,38 +65,21 @@ export const STATIC_CIRCLES = [
   { id: 'table_3', x: 51, z: 63, r: 1.15 },
   { id: 'table_4', x: 42, z: 70, r: 1.15 },
   { id: 'table_5', x: 49, z: 70, r: 1.15 },
-  // Park Benches (matched to ZooArchitecture.js)
-  { id: 'bench_0', x: -16.5, z: -53.8, r: 1.1, benchIdx: 0 },
-  { id: 'bench_1', x: 14.2, z: -47.2, r: 1.1, benchIdx: 1 },
-  { id: 'bench_2', x: 22.0, z: -46.8, r: 1.1, benchIdx: 2 },
-  { id: 'bench_3', x: -27.8, z: -20, r: 1.1, benchIdx: 3 },
-  { id: 'bench_4', x: -25.8, z: 20, r: 1.1, benchIdx: 4 },
-  { id: 'bench_5', x: 24.5, z: 16, r: 1.1, benchIdx: 5 },
-  { id: 'bench_6', x: -10, z: 28.5, r: 1.1, benchIdx: 6 },
-  { id: 'bench_7', x: 12, z: 28.5, r: 1.1, benchIdx: 7 },
-  { id: 'bench_8', x: -22, z: 80.5, r: 1.1, benchIdx: 8 },
-  { id: 'bench_9', x: 22, z: 80.5, r: 1.1, benchIdx: 9 },
-  { id: 'bench_10', x: 31.2, z: -22, r: 1.1, benchIdx: 10 },
+  // Park Benches & Curb Trash Bins (synced to ZooLayout.BENCH_SPOTS!)
+  ...BENCH_SPOTS.map((b, idx) => ({ id: `bench_${idx}`, x: b.x, z: b.z, r: 1.05, benchIdx: idx })),
+  ...BENCH_SPOTS.map((b, idx) => ({ id: `bin_${idx}`, x: b.x + b.binOffsetX, z: b.z + b.binOffsetZ, r: 0.35 })),
+  // Curb-Aligned Streetlight Poles (synced to ZooLayout.STREETLIGHT_SPOTS!)
+  ...STREETLIGHT_SPOTS.map((l, idx) => ({ id: `lamp_${idx}`, x: l.x, z: l.z, r: 0.32 })),
   // Garden Pine Trees & Acacia Trunks inside playable zoo
   { id: 'tree_1', x: -52, z: -74, r: 0.65 },
   { id: 'tree_2', x: -38, z: -74, r: 0.65 },
   { id: 'tree_3', x: 38, z: -74, r: 0.65 },
   { id: 'tree_4', x: 54, z: -74, r: 0.65 },
-  { id: 'tree_5', x: 46, z: 94, r: 0.65 },
+  { id: 'tree_5', x: 56, z: 96, r: 0.65 },
   { id: 'tree_6', x: -52, z: 88, r: 0.65 },
   { id: 'acacia_plaza', x: 18, z: 14, r: 0.6 },
-  // Natural Broadleaf Park Oak Trunks
-  { id: 'oak_1', x: -16, z: -66, r: 0.55 },
-  { id: 'oak_2', x: 11, z: -66, r: 0.55 },
-  { id: 'oak_3', x: 40, z: -66, r: 0.55 },
-  { id: 'oak_4', x: 11.2, z: -61.5, r: 0.55 },
-  { id: 'oak_5', x: -24, z: -58, r: 0.55 },
-  { id: 'oak_6', x: 4, z: 22, r: 0.55 },
-  { id: 'oak_7', x: -36, z: -6, r: 0.55 },
-  { id: 'oak_8', x: 42, z: 41, r: 0.55 },
-  { id: 'oak_9', x: 58, z: 72, r: 0.55 },
-  { id: 'oak_10', x: -28, z: -102, r: 0.55 },
-  { id: 'oak_11', x: 28, z: -102, r: 0.55 },
+  // Natural Broadleaf Park Oak Trunks (synced to ZooLayout.OAK_TREE_SPOTS!)
+  ...OAK_TREE_SPOTS.map((t, idx) => ({ id: `oak_${idx + 1}`, x: t.x, z: t.z, r: 0.55 })),
   // Rabbit Meadow Interior Props (avoided by Manager & Rabbits)
   { id: 'rabbit_hutch', x: 21.8, z: -66.6, r: 2.0 },
   { id: 'rabbit_rocks', x: 30.8, z: -66.2, r: 1.65 },

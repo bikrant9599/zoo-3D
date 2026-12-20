@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 
 // Master Zoo Layout, Terrain Height Function, Enclosure Specs, and Visitor Path Network
 
@@ -947,6 +948,180 @@ export function distToPavedWalkways(x, z) {
 
   return minD;
 }
+
+// Curated Broadleaf Oak & Pine Garden Trees (zero overlap with roads, shops, plaques & viewing decks!)
+export const OAK_TREE_SPOTS = [
+  { x: -16, z: -68.5, s: 1.05 }, // Left of Entrance Plaza
+  { x: 38, z: -70.5, s: 1.05 },  // North-East Entrance lawn
+  { x: 42, z: -64, s: 1.1 },     // East of Rabbit Meadow
+  { x: -21, z: -70.5, s: 0.98 }, // North-West Entrance lawn
+  { x: -18, z: -42, s: 1.05 },   // West of Lion / South of Primate
+  { x: 4, z: 22, s: 1.05 },      // Lakeside shade
+  { x: -36, z: -6, s: 1.0 },     // West central walkway shade
+  { x: 42, z: 39, s: 1.08 },     // Food court north garden shade
+  { x: 58, z: 72, s: 1.12 },     // South-east pond promenade
+  { x: -28, z: -102, s: 1.15 },  // Parking border west
+  { x: 28, z: -102, s: 1.15 }    // Parking border east
+];
+
+export const PINE_GARDEN_SPOTS = [
+  [-86, 28], [-88, 12], [-82, -32], [-86, -42], [-82, -62],
+  [-52, -74], [-38, -74], [38, -74], [54, -74], [86, -58],
+  [90, -28], [88, 36], [88, 66], [56, 96], [-52, 88],
+  [-62, 14], [-45, 22], [52, -52], [72, -32]
+];
+
+function isPropSpotClear(x, z, radius, encMargin = 1.3) {
+  if (Math.abs(x) > 108 || z < -72 || z > 108) return false;
+  // Clear of Entrance Lodge & Queue Forecourt
+  if (Math.abs(x) < 14.5 && z < -68) return false;
+  // Clear of Washrooms & apron
+  if (Math.hypot(x - 63.5, z - 51.5) < 5.2 || Math.hypot(x - 64.8, z - 57.6) < 4.5) return false;
+  // Clear of Central Lake boardwalk
+  if (Math.hypot(x - (-4), z - 5) < 5.6) return false;
+  // Clear of Food Court tables
+  for (const [tx, tz] of [[38, 63], [45, 65], [51, 63], [42, 70], [49, 70]]) {
+    if (Math.hypot(x - tx, z - tz) < 2.8) return false;
+  }
+  // Clear of all water bodies
+  for (const w of WATER_BODIES) {
+    if (ellipseDist(x, z, w.x, w.z, w.rx + radius + 0.8, w.rz + radius + 0.8) < 1) return false;
+  }
+  // Clear of all enclosures, viewing counters, viewing decks & queues
+  for (const enc of ENCLOSURE_SPECS) {
+    if (ellipseDist(x, z, enc.center.x, enc.center.z, enc.rx + encMargin, enc.rz + encMargin) < 1) return false;
+    const vc = enc.viewingCounter;
+    if (vc) {
+      if (Math.hypot(x - vc.boothPos.x, z - vc.boothPos.z) < 3.0) return false;
+      if (vc.viewingDeck) {
+        const dk = vc.viewingDeck;
+        if (Math.abs(x - dk.x) < dk.w * 0.5 + 1.8 && Math.abs(z - dk.z) < dk.d * 0.5 + 1.8) return false;
+      }
+      for (const sl of vc.queueSlots) {
+        if (Math.hypot(x - sl.x, z - sl.z) < 2.2) return false;
+      }
+    }
+  }
+  // Clear of all 10 Shops & their front service aprons
+  for (const s of SHOP_SPECS) {
+    if (Math.hypot(x - s.center.x, z - s.center.z) < Math.max(s.w, s.d) * 0.65 + 2.8) return false;
+  }
+  // Clear of Oak & Acacia tree trunks
+  for (const t of OAK_TREE_SPOTS) {
+    if (Math.hypot(x - t.x, z - t.z) < radius + 2.0) return false;
+  }
+  return true;
+}
+
+// Systematically generated Benches (parallel to road curbs, facing walkways/scenic views, never blocking viewing areas!)
+// and Streetlights (evenly spaced along road curbs with vertical clearance from trees & benches!)
+const _curbLayout = (() => {
+  const benches = [];
+  const lamps = [];
+  const bollards = [];
+
+  const benchRoutes = ['gate_concourse', 'rabbit_promenade', 'west_loop', 'central_spine', 'east_loop', 'south_promenade', 'lake_spur', 'west_exp_spur', 'east_exp_spur', 'south_habitats_walk'];
+
+  // 1. Place Benches systematically at scenic roadside setbacks (~0.98m outside road edge)
+  for (const r of PATH_ROUTES) {
+    if (!benchRoutes.includes(r.id)) continue;
+    const vecs = r.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
+    const len = curve.getLength();
+    const steps = Math.max(3, Math.floor(len / 7.5));
+    const offset = r.width * 0.5 + 1.05;
+
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const pt = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t).normalize();
+      const nx = -tan.z;
+      const nz = tan.x;
+
+      for (const side of [1, -1]) {
+        const bx = pt.x + nx * side * offset;
+        const bz = pt.z + nz * side * offset;
+        const rd = distToCurvedRoads(bx, bz);
+        if (rd < 0.72 || rd > 1.75) continue;
+        if (!isPropSpotClear(bx, bz, 1.35, 1.75)) continue;
+        // Ensure bench & adjacent trash bin stay >= 15m from neighboring benches
+        if (benches.some((b) => Math.hypot(b.x - bx, b.z - bz) < 15.5)) continue;
+
+        // Check left/right bin endpoint along tangent also clears road & obstacles
+        const binX = bx + tan.x * 1.35;
+        const binZ = bz + tan.z * 1.35;
+        if (distToCurvedRoads(binX, binZ) < 0.55 || !isPropSpotClear(binX, binZ, 0.5, 1.3)) continue;
+
+        // Face straight toward the walkway (opposite the outward normal: -side * normal)
+        const ry = Math.atan2(-side * nx, -side * nz);
+        benches.push({ x: bx, z: bz, ry, binOffsetX: tan.x * 1.35, binOffsetZ: tan.z * 1.35 });
+        registerPavedApron(bx, bz, 1.35, 0.75, ry);
+        break; // At most 1 bench per station so opposite side stays open
+      }
+    }
+  }
+
+  // 2. Place Streetlights evenly along every walkway curb (~15m spacing, alternating sides)
+  let sideToggle = 0;
+  for (const r of PATH_ROUTES) {
+    if (r.id === 'parking_walk' || r.id === 'exit_walk') continue;
+    const vecs = r.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
+    const len = curve.getLength();
+    const steps = Math.max(3, Math.floor(len / 6.5));
+    const offset = r.width * 0.5 + 0.68;
+
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const pt = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t).normalize();
+      const nx = -tan.z;
+      const nz = tan.x;
+      const preferSide = sideToggle % 2 === 0 ? 1 : -1;
+
+      for (const side of [preferSide, -preferSide]) {
+        const lx = pt.x + nx * side * offset;
+        const lz = pt.z + nz * side * offset;
+        const rd = distToCurvedRoads(lx, lz);
+        if (rd < 0.44 || rd > 1.25) continue;
+        if (!isPropSpotClear(lx, lz, 0.6, 1.15)) continue;
+        if (benches.some((b) => Math.hypot(b.x - lx, b.z - lz) < 3.4)) continue;
+        if (lamps.some((l) => Math.hypot(l.x - lx, l.z - lz) < 14.5)) continue;
+
+        // Arm points toward the walkway (-side * normal)
+        const armYaw = Math.atan2(-side * nx, -side * nz);
+        lamps.push({ x: lx, z: lz, ry: armYaw });
+        sideToggle++;
+        break;
+      }
+    }
+  }
+
+  // Add symmetrical Entrance Forecourt & Parking Perimeter Streetlights
+  for (const [lx, lz, ry] of [
+    [-11.8, -73.0, Math.PI * 0.5],
+    [11.8, -73.0, -Math.PI * 0.5],
+    [-33.8, -134.0, Math.PI * 0.5],
+    [33.8, -134.0, -Math.PI * 0.5],
+    [-33.8, -110.0, Math.PI * 0.5],
+    [33.8, -110.0, -Math.PI * 0.5]
+  ]) {
+    lamps.push({ x: lx, z: lz, ry });
+  }
+
+  // 3. Symmetrical Curb Bollards along Main Entrance Concourse & Lake Approach
+  for (const [bx, bz] of [[-4.0, -66.0], [4.0, -66.0], [-4.0, -60.5], [4.0, -60.5]]) {
+    if (distToCurvedRoads(bx, bz) >= 0.4) {
+      bollards.push([bx, bz]);
+    }
+  }
+
+  return { benches, lamps, bollards };
+})();
+
+export const BENCH_SPOTS = _curbLayout.benches;
+export const STREETLIGHT_SPOTS = _curbLayout.lamps;
+export const BOLLARD_SPOTS = _curbLayout.bollards;
 
 // Build a clean navigation graph from PATH_ROUTES for visitors
 export function buildNavGraph() {

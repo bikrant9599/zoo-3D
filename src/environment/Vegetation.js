@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import {
+  BENCH_SPOTS,
   ENCLOSURE_SPECS,
+  OAK_TREE_SPOTS,
   PATH_ROUTES,
+  PINE_GARDEN_SPOTS,
+  STREETLIGHT_SPOTS,
   WATER_BODIES,
   distToCurvedRoads,
   distToPavedWalkways,
@@ -41,8 +45,16 @@ function isInsideZooClearZone(x, z) {
     const vc = enc.viewingCounter;
     if (!vc) continue;
     if (Math.hypot(x - vc.boothPos.x, z - vc.boothPos.z) < 2.2) return true;
-    if (vc.viewingDeck && Math.abs(x - vc.viewingDeck.x) < vc.viewingDeck.w * 0.55 + 0.8 && Math.abs(z - vc.viewingDeck.z) < vc.viewingDeck.d * 0.55 + 0.8) {
+    if (vc.viewingDeck && Math.abs(x - vc.viewingDeck.x) < vc.viewingDeck.w * 0.55 + 1.4 && Math.abs(z - vc.viewingDeck.z) < vc.viewingDeck.d * 0.55 + 1.4) {
       return true;
+    }
+    // Keep clear animal viewing sightline between viewing deck and fence!
+    if (vc.viewingDeck) {
+      const midX = (vc.viewingDeck.x + enc.center.x) * 0.5;
+      const midZ = (vc.viewingDeck.z + enc.center.z) * 0.5;
+      if (Math.hypot(x - vc.viewingDeck.x, z - vc.viewingDeck.z) < 4.5 && Math.hypot(x - midX, z - midZ) < Math.hypot(vc.viewingDeck.x - midX, vc.viewingDeck.z - midZ) + 1.5) {
+        return true;
+      }
     }
     for (const sl of vc.queueSlots) {
       if (Math.hypot(x - sl.x, z - sl.z) < 1.35) return true;
@@ -66,20 +78,17 @@ function isInsideAnyEnclosure(x, z, margin = 0.05) {
 
 const LANDSCAPE_AVOID_POINTS = (() => {
   const pts = [
-    // Park benches
-    [-16.5, -53.8], [14.2, -47.2], [22.0, -46.8], [-27.8, -20],
-    [-25.8, 20], [24.5, 16], [-10, 28.5], [12, 28.5],
-    [-22, 80.5], [22, 80.5], [31.2, -22],
-    // Rabbit plaque spot
+    ...BENCH_SPOTS.map((b) => [b.x, b.z]),
+    ...BENCH_SPOTS.map((b) => [b.x + b.binOffsetX, b.z + b.binOffsetZ]),
+    ...STREETLIGHT_SPOTS.map((l) => [l.x, l.z]),
     [20.2, -52.2],
-    // Broadleaf oaks & plaza acacia
-    [-16, -66], [11, -66], [40, -66], [11.2, -61.5], [-24, -58],
-    [4, 22], [-36, -6], [42, 41], [58, 72], [-28, -102], [28, -102], [18, 14]
+    ...OAK_TREE_SPOTS.map((t) => [t.x, t.z]),
+    [18, 14]
   ];
   for (const enc of ENCLOSURE_SPECS) {
     if (enc.fenceStyle === 'wooden') continue;
     const toCenterAngle = Math.atan2(-enc.center.z, -enc.center.x);
-    const pa = toCenterAngle + 0.28;
+    const pa = toCenterAngle + 0.34;
     pts.push([
       enc.center.x + Math.cos(pa) * (enc.rx + 1.05),
       enc.center.z + Math.sin(pa) * (enc.rz + 1.05)
@@ -359,14 +368,8 @@ export class VegetationSystem {
       pineColors.push(c.clone());
     }
 
-    // Add scenic pines inside Deer meadow & Tiger jungle & Zoo gardens
-    const gardenSpots = [
-      [-86, 28], [-88, 12], [-84, -8], [-86, -42], [-82, -62],
-      [-52, -74], [-38, -74], [38, -74], [54, -74], [86, -58],
-      [90, -28], [88, 36], [88, 66], [46, 94], [-52, 88],
-      [-66, 12], [-44, 24], [52, -52], [72, -32]
-    ];
-    for (const [gx, gz] of gardenSpots) {
+    // Add scenic pines inside Deer meadow & Tiger jungle & Zoo gardens (synced to ZooLayout.PINE_GARDEN_SPOTS)
+    for (const [gx, gz] of PINE_GARDEN_SPOTS) {
       const y = getTerrainHeight(gx, gz);
       const s = 0.85 + Math.random() * 0.35;
       dummy.position.set(gx, y, gz);
@@ -406,19 +409,7 @@ export class VegetationSystem {
   }
 
   buildBroadleafParkTrees() {
-    const oakSpots = [
-      { x: -16, z: -66, s: 1.05 }, // Left of Entrance Plaza
-      { x: 11, z: -66, s: 0.92 },  // Between Lodge & Rabbit Meadow
-      { x: 40, z: -66, s: 1.15 },  // East of Rabbit Meadow
-      { x: 11.2, z: -61.5, s: 0.88 }, // Shade tree beside Rabbit Meadow & Counter
-      { x: -24, z: -58, s: 1.1 },  // North-West lawn
-      { x: 4, z: 22, s: 1.05 },    // Lakeside shade
-      { x: -36, z: -6, s: 1.0 },   // West central walkway shade
-      { x: 42, z: 41, s: 1.12 },   // Food court entrance shade
-      { x: 58, z: 72, s: 1.15 },   // South-east pond promenade
-      { x: -28, z: -102, s: 1.18 },// Parking border west
-      { x: 28, z: -102, s: 1.18 }  // Parking border east
-    ];
+    const oakSpots = OAK_TREE_SPOTS;
 
     const barkMat = new THREE.MeshStandardMaterial({ map: this.textures.bark, color: '#5c4432', roughness: 0.93 });
     const leafMats = [

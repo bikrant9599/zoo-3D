@@ -1,5 +1,15 @@
 import * as THREE from 'three';
-import { PATH_ROUTES, PLAZA_SPOTS, QUEUE_SLOTS, ZOO_WALL_BOUNDS, getTerrainHeight, registerPavedApron } from './ZooLayout.js';
+import {
+  BENCH_SPOTS,
+  BOLLARD_SPOTS,
+  PATH_ROUTES,
+  PLAZA_SPOTS,
+  QUEUE_SLOTS,
+  STREETLIGHT_SPOTS,
+  ZOO_WALL_BOUNDS,
+  getTerrainHeight,
+  registerPavedApron
+} from './ZooLayout.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -776,14 +786,14 @@ export class ZooArchitecture {
       roughness: 0.2
     });
 
-    // Benches & Trash Bins placed cleanly beside path curbs (never blocking walkways!)
-    const benchSpots = [
-      [-16.5, -53.8, 0.35], [14.2, -47.2, -0.2], [22.0, -46.8, Math.PI], [-27.8, -20, Math.PI / 2],
-      [-25.8, 20, Math.PI / 2], [24.5, 16, -Math.PI / 2], [-10, 28.5, 0],
-      [12, 28.5, 0], [-22, 80.5, 0.2], [22, 80.5, -0.2], [31.2, -22, -Math.PI / 2]
-    ];
-
-    for (const [bx, bz, ry] of benchSpots) {
+    // Systematically Aligned Benches & Roadside Trash Bins (parallel to road curbs, clear of viewing decks!)
+    const padMat = new THREE.MeshStandardMaterial({
+      map: this.textures.pathColor,
+      bumpMap: this.textures.pathBump,
+      bumpScale: 0.03,
+      roughness: 0.88
+    });
+    for (const b of BENCH_SPOTS) {
       const bench = new THREE.Group();
       const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 0.65), woodMat);
       seat.position.y = 0.48;
@@ -799,62 +809,59 @@ export class ZooArchitecture {
         leg.position.set(lx, 0.24, 0);
         bench.add(leg);
       }
-      // Trash bin next to bench
-      const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.72, 10), binMat);
-      bin.position.set(1.45, 0.36, 0);
-      bin.castShadow = true;
-      bench.add(bin);
-
-      bench.position.set(bx, 0.04, bz);
-      bench.rotation.y = ry;
+      bench.position.set(b.x, 0.05, b.z);
+      bench.rotation.y = b.ry;
       this.scene.add(bench);
+
+      // Paved stone pad directly under the bench connecting cleanly to road curb
+      const benchPad = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.06, 1.45), padMat);
+      benchPad.position.set(b.x, 0.045, b.z);
+      benchPad.rotation.y = b.ry;
+      benchPad.receiveShadow = true;
+      this.scene.add(benchPad);
+
+      // Trash bin neatly aligned beside bench along the road curb
+      const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.72, 10), binMat);
+      bin.position.set(b.x + b.binOffsetX, 0.36, b.z + b.binOffsetZ);
+      bin.castShadow = true;
+      this.scene.add(bin);
     }
 
-    // Streetlamps placed beside path curbs (clear of walking lanes & viewing decks)
-    const lampSpots = [
-      [-6.5, -72], [6.5, -72], [-16.5, -48], [16.2, -55.4], [32.5, -52],
-      [-34.5, -32], [-25.5, 8], [-37.5, 44], [24.5, -4],
-      [24.5, 28], [0, 28.5], [-18, 80], [20, 80],
-      [38, 56], [62, 66], [-18, -118], [18, -118]
-    ];
-
-    for (const [lx, lz] of lampSpots) {
+    // Realistic Daytime Decorative Streetlights evenly spaced along walking path curbs
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#c49a45', metalness: 0.65, roughness: 0.35 });
+    for (const l of STREETLIGHT_SPOTS) {
       const lamp = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 4.4, 8), ironMat);
-      pole.position.y = 2.2;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.45, 8), ironMat);
+      base.position.y = 0.22;
+      base.castShadow = true;
+      lamp.add(base);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.11, 4.15, 8), ironMat);
+      pole.position.y = 2.3;
       pole.castShadow = true;
       lamp.add(pole);
 
-      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 10), bulbMat);
-      lantern.position.y = 4.55;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.68), ironMat);
+      arm.position.set(0, 4.32, 0.3);
+      arm.castShadow = true;
+      lamp.add(arm);
+
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), bulbMat);
+      lantern.position.set(0, 4.18, 0.58);
       lamp.add(lantern);
 
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.25, 8), ironMat);
-      cap.position.y = 4.82;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.22, 8), brassMat);
+      cap.position.set(0, 4.4, 0.58);
       lamp.add(cap);
 
-      // Add real PointLights on key plaza, rabbit & entrance lamps
-      let ptLight = null;
-      if (Math.abs(lx) < 42 && (lz < -40 || lz > 20)) {
-        ptLight = new THREE.PointLight('#ffca74', 0, 22, 1.7);
-        ptLight.position.set(0, 4.4, 0);
-        lamp.add(ptLight);
-      }
-      this.envSystem.registerNightLight(ptLight, bulbMat, 2.5);
-
-      lamp.position.set(lx, getTerrainHeight(lx, lz), lz);
+      lamp.position.set(l.x, getTerrainHeight(l.x, l.z), l.z);
+      lamp.rotation.y = l.ry;
       this.scene.add(lamp);
     }
 
-    // Warm Timber & Copper Garden Pathway Bollard Lights along walkways & lakeside
+    // Curb-Aligned Timber & Copper Pathway Bollards flanking main entrance concourse
     const copperMat = new THREE.MeshStandardMaterial({ color: '#4a3a2b', metalness: 0.4, roughness: 0.55 });
-    const bollardSpots = [
-      [-4.2, -66], [4.2, -66], [-4.2, -60], [4.2, -60],
-      [11.0, -52.2], [25.5, -52.0], [31.0, -51.2],
-      [-5.8, -18], [5.8, -10], [2.2, 6.5],
-      [34, 48], [46, 58]
-    ];
-    for (const [bx, bz] of bollardSpots) {
+    for (const [bx, bz] of BOLLARD_SPOTS) {
       const bollard = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.85, 8), copperMat);
       post.position.y = 0.42;
@@ -869,7 +876,6 @@ export class ZooArchitecture {
       cap.position.y = 1.1;
       bollard.add(cap);
 
-      this.envSystem.registerNightLight(null, bulbMat, 2.2);
       bollard.position.set(bx, getTerrainHeight(bx, bz), bz);
       this.scene.add(bollard);
     }

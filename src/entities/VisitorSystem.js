@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  BENCH_SPOTS,
   ENCLOSURE_SPECS,
   QUEUE_SLOTS,
   WATER_BODIES,
@@ -14,21 +15,6 @@ import { VisitorFactory } from './VisitorFactory.js';
 const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Daniel', 'Arjun', 'Leo', 'Sam'];
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
 const CHILD_NAMES = ['Timmy', 'Lily', 'Max', 'Mia', 'Leo Jr.', 'Ruby', 'Benny', 'Ella'];
-
-// Park bench coordinates matching ZooArchitecture.js (kept neatly off path centerlines)
-const BENCH_SPOTS = [
-  { x: -16.5, z: -53.8, ry: 0.35 },
-  { x: 14.2, z: -47.2, ry: -0.2 },
-  { x: 22.0, z: -46.8, ry: Math.PI },
-  { x: -27.8, z: -20, ry: Math.PI / 2 },
-  { x: -25.8, z: 20, ry: Math.PI / 2 },
-  { x: 24.5, z: 16, ry: -Math.PI / 2 },
-  { x: -10, z: 28.5, ry: 0 },
-  { x: 12, z: 28.5, ry: 0 },
-  { x: -22, z: 80.5, ry: 0.2 },
-  { x: 22, z: 80.5, ry: -0.2 },
-  { x: 31.2, z: -22, ry: -Math.PI / 2 }
-];
 
 const EXIT_WAYPOINTS = [
   { x: 3.4, z: -74 },
@@ -163,6 +149,7 @@ export class VisitorSystem {
       mode, // 'parking','queue','paying','explore','vc_queue','vc_paying','vc_walk_in','vc_exit','explore_food','explore_poi','explore_bench','viewing','pointing','photo','happy_child','phone','talking','sitting','leaving'
       queueSlotIdx,
       vcSlotIdx: -1,
+      vcViewSlotIdx: -1,
       vcViewSpot: null,
       hasPaidEntry: mode !== 'parking' && mode !== 'queue' && mode !== 'paying',
       paidEnclosures: new Set(),
@@ -331,9 +318,10 @@ export class VisitorSystem {
     const parkingRankMap = new Map();
     parkingList.forEach((v, idx) => parkingRankMap.set(v, idx));
 
-    // Track occupied slots at Main Entrance Queue, Enclosure Viewing Queues & Shop Queues
+    // Track occupied slots at Main Entrance Queue, Enclosure Viewing Queues, Viewing Area Spots & Shop Queues
     const occupiedSlots = new Set();
     const vcOccupied = {};
+    const vcViewOccupied = {};
     const shopOccupied = {};
     for (const v of this.visitors) {
       if (v.mode === 'queue' || v.mode === 'paying') {
@@ -342,6 +330,10 @@ export class VisitorSystem {
         const eid = v.targetEnclosure.id;
         if (!vcOccupied[eid]) vcOccupied[eid] = new Set();
         vcOccupied[eid].add(v.vcSlotIdx);
+      } else if ((v.mode === 'vc_walk_in' || v.mode === 'viewing' || v.mode === 'photo' || v.mode === 'pointing' || v.mode === 'happy_child') && v.targetEnclosure && v.vcViewSlotIdx >= 0) {
+        const eid = v.targetEnclosure.id;
+        if (!vcViewOccupied[eid]) vcViewOccupied[eid] = new Set();
+        vcViewOccupied[eid].add(v.vcViewSlotIdx);
       } else if ((v.mode === 'shop_queue' || v.mode === 'shop_paying') && v.targetShop) {
         const sid = v.targetShop.spec.id;
         if (!shopOccupied[sid]) shopOccupied[sid] = new Set();
@@ -552,13 +544,20 @@ export class VisitorSystem {
             if (vcOccupied[enc.id]) vcOccupied[enc.id].delete(v.vcSlotIdx);
             v.vcSlotIdx = -1;
 
-            // Step into designated viewing area spot along the enclosure fence
-            const spots = enc.viewPoints || [{ x: vc.viewingDeck.x, z: vc.viewingDeck.z }];
-            const chosen = spots[Math.floor(Math.random() * spots.length)];
-            v.vcViewSpot = {
-              x: chosen.x + (Math.random() - 0.5) * 0.45,
-              z: chosen.z + (Math.random() - 0.5) * 0.22
-            };
+            // Step into a dedicated unoccupied standing spot in the designated viewing area (kids prefer front row!)
+            const spots = vc.viewingSpots && vc.viewingSpots.length > 0
+              ? vc.viewingSpots
+              : (enc.viewPoints || [{ x: vc.viewingDeck.x, z: vc.viewingDeck.z }]);
+            const vOcc = vcViewOccupied[enc.id] || (vcViewOccupied[enc.id] = new Set());
+            const order = v.isChild
+              ? spots.map((_, i) => i)
+              : [...spots.map((_, i) => i)].reverse();
+            let chosenIdx = order.find((i) => !vOcc.has(i));
+            if (chosenIdx === undefined) chosenIdx = Math.floor(Math.random() * spots.length);
+            vOcc.add(chosenIdx);
+            v.vcViewSlotIdx = chosenIdx;
+            const chosen = spots[chosenIdx];
+            v.vcViewSpot = { x: chosen.x, z: chosen.z };
             v.mode = 'vc_walk_in';
           }
         }
@@ -567,7 +566,7 @@ export class VisitorSystem {
           this.assignNextZooDestination(v);
         } else {
           const dist = Math.hypot(v.vcViewSpot.x - v.x, v.vcViewSpot.z - v.z);
-          if (dist < 0.45) {
+          if (dist < 0.35) {
             v.mode = 'viewing';
             v.waitTimer = 4.2 + Math.random() * 3.8;
           } else {
@@ -583,7 +582,11 @@ export class VisitorSystem {
         } else {
           const dist = Math.hypot(vc.exitGate.x - v.x, vc.exitGate.z - v.z);
           if (dist < 0.85) {
+            if (vcViewOccupied[enc.id] && v.vcViewSlotIdx >= 0) {
+              vcViewOccupied[enc.id].delete(v.vcViewSlotIdx);
+            }
             v.currNode = vc.exitNodeIdx;
+            v.vcViewSlotIdx = -1;
             v.vcViewSpot = null;
             this.assignNextZooDestination(v);
           } else {

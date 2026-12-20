@@ -244,6 +244,26 @@ export class ViewingCounterSystem {
       const railX = isHorizontal ? dk.x : dk.x + Math.sign(awayX || 1) * (dk.w * 0.5);
       const railZ = isHorizontal ? dk.z + Math.sign(awayZ || 1) * (dk.d * 0.5) : dk.z;
 
+      // Build 6 evenly spaced staggered standing positions (3 front row for children/photos, 3 back row for adults!)
+      vc.viewingSpots = [];
+      const toEncX = Math.sign(spec.center.x - dk.x) || 1;
+      const toEncZ = Math.sign(spec.center.z - dk.z) || -1;
+      if (isHorizontal) {
+        for (const frac of [-0.36, 0, 0.36]) {
+          vc.viewingSpots.push({ x: dk.x + dk.w * frac, z: dk.z + toEncZ * (dk.d * 0.24), isFront: true });
+        }
+        for (const frac of [-0.22, 0.14, 0.42]) {
+          vc.viewingSpots.push({ x: dk.x + dk.w * frac, z: dk.z - toEncZ * (dk.d * 0.18), isFront: false });
+        }
+      } else {
+        for (const frac of [-0.36, 0, 0.36]) {
+          vc.viewingSpots.push({ x: dk.x + toEncX * (dk.w * 0.24), z: dk.z + dk.d * frac, isFront: true });
+        }
+        for (const frac of [-0.22, 0.14, 0.42]) {
+          vc.viewingSpots.push({ x: dk.x - toEncX * (dk.w * 0.18), z: dk.z + dk.d * frac, isFront: false });
+        }
+      }
+
       const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, railLen, 8), ropeMat);
       if (isHorizontal) rope.rotation.z = Math.PI / 2;
       else rope.rotation.x = Math.PI / 2;
