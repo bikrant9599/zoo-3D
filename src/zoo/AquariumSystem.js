@@ -71,21 +71,21 @@ export class AquariumSystem {
     });
 
     // Main Pavilion Plaza Slab
-    const plaza = new THREE.Mesh(new THREE.BoxGeometry(26, 0.32, 22), baseMat);
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(24, 0.32, 21), baseMat);
     plaza.position.set(cx, 0.16, cz);
     plaza.receiveShadow = true;
     grp.add(plaza);
 
     // Overhead Steel Canopy Frame
-    for (const px of [cx - 12.2, cx + 12.2]) {
-      for (const pz of [cz - 10.2, cz, cz + 10.2]) {
+    for (const px of [cx - 11.2, cx + 11.2]) {
+      for (const pz of [cz - 9.8, cz, cz + 9.8]) {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 5.2, 10), frameMat);
         col.position.set(px, 2.6, pz);
         col.castShadow = true;
         grp.add(col);
       }
     }
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(26.4, 0.35, 22.4), roofMat);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(24.4, 0.35, 21.4), roofMat);
     canopy.position.set(cx, 5.3, cz);
     canopy.castShadow = true;
     grp.add(canopy);
@@ -95,7 +95,7 @@ export class AquariumSystem {
       new THREE.BoxGeometry(0.25, 1.45, 7.6),
       new THREE.MeshBasicMaterial({ map: makeAquariumSign('OCEANARIUM AQUARIUM', 'KOI • CORAL REEF • SHARKS • JELLYFISH') })
     );
-    sign.position.set(cx - 13.1, 4.35, cz);
+    sign.position.set(cx - 12.1, 4.35, cz);
     grp.add(sign);
 
     // 3 Large Illuminated 3D Glass Tanks inside the Pavilion
@@ -220,8 +220,8 @@ export class AquariumSystem {
         id: 'aquarium_pavilion',
         cx,
         cz,
-        hw: 13.0,
-        hd: 11.0
+        hw: 12.2,
+        hd: 10.6
       });
     }
 

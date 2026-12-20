@@ -530,7 +530,7 @@ class ZooTycoonApp {
       }
     }
     const rabbitDist = Math.hypot(this.manager.x - 26, this.manager.z - (-63));
-    const aquariumDist = Math.hypot(this.manager.x - 93, this.manager.z - 48);
+    const aquariumDist = Math.hypot(this.manager.x - 97, this.manager.z - 48);
     this.audio.update(rawDt, { nearbyVisitors, happyChildNear, rabbitDist, aquariumDist });
 
     if (simDt > 0) {

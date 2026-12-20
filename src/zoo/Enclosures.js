@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS, getTerrainHeight } from './ZooLayout.js';
+import { ENCLOSURE_SPECS, distToCurvedRoads, getTerrainHeight } from './ZooLayout.js';
 
 export class EnclosureSystem {
   constructor(scene, textures) {
@@ -261,10 +261,24 @@ export class EnclosureSystem {
     const shelter = this.createShelter(shelterX, shelterZ, toCenterAngle);
     grp.add(shelter);
 
-    // Info Signboard placed strictly on the grass verge right outside the fence (NEVER on walking paths!)
-    const plaqueAngle = toCenterAngle + 0.34;
-    const plaqueX = cx + Math.cos(plaqueAngle) * (spec.rx + 1.05);
-    const plaqueZ = cz + Math.sin(plaqueAngle) * (spec.rz + 1.05);
+    // Info Signboard placed strictly on a clear grass verge outside the fence (NEVER on curved roads or behind booths!)
+    let plaqueAngle = toCenterAngle + 0.34;
+    let plaqueX = cx + Math.cos(plaqueAngle) * (spec.rx + 1.05);
+    let plaqueZ = cz + Math.sin(plaqueAngle) * (spec.rz + 1.05);
+    for (const off of [0.34, -0.34, 0.58, -0.58, 0.85, -0.85, 1.15, -1.15]) {
+      const ang = toCenterAngle + off;
+      const tx = cx + Math.cos(ang) * (spec.rx + 1.05);
+      const tz = cz + Math.sin(ang) * (spec.rz + 1.05);
+      const boothDist = spec.viewingCounter
+        ? Math.hypot(tx - spec.viewingCounter.boothPos.x, tz - spec.viewingCounter.boothPos.z)
+        : 99;
+      if (distToCurvedRoads(tx, tz) >= 0.65 && boothDist >= 2.2) {
+        plaqueAngle = ang;
+        plaqueX = tx;
+        plaqueZ = tz;
+        break;
+      }
+    }
     const faceOutYaw = Math.atan2(Math.cos(plaqueAngle), Math.sin(plaqueAngle));
     const info = this.createInfoPlaque(plaqueX, plaqueZ, spec.name, spec.species, faceOutYaw);
     grp.add(info);

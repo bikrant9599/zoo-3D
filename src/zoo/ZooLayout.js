@@ -41,18 +41,18 @@ export const ENCLOSURE_SPECS = [
     fenceStyle: 'wooden',
     viewingFee: 50,
     viewingCounter: {
-      boothPos: { x: 14.5, z: -55.8 },
-      managerCollectPos: { x: 14.5, z: -53.6 },
-      entryNodeHint: { x: 9.5, z: -52.5 },
-      exitNodeHint: { x: 27, z: -49.2 },
+      boothPos: { x: 14.5, z: -54.8 },
+      managerCollectPos: { x: 14.5, z: -52.6 },
+      entryNodeHint: { x: 9.5, z: -50.2 },
+      exitNodeHint: { x: 27, z: -47.6 },
       queueSlots: [
-        { x: 9.8, z: -54.0 },
-        { x: 11.4, z: -54.0 },
-        { x: 13.0, z: -54.0 },
-        { x: 14.5, z: -54.0 }
+        { x: 9.8, z: -53.2 },
+        { x: 11.4, z: -53.2 },
+        { x: 13.0, z: -53.2 },
+        { x: 14.5, z: -53.2 }
       ],
-      viewingDeck: { x: 19.9, z: -52.7, w: 7.4, d: 1.9 },
-      exitGate: { x: 24.4, z: -50.8 }
+      viewingDeck: { x: 19.9, z: -52.0, w: 7.4, d: 1.7 },
+      exitGate: { x: 24.4, z: -50.4 }
     },
     viewPoints: [
       { x: 17.6, z: -53.1 },
@@ -80,18 +80,18 @@ export const ENCLOSURE_SPECS = [
     fenceStyle: 'mixed', // back/sides concrete + front viewing mesh with teal gate
     viewingFee: 90,
     viewingCounter: {
-      boothPos: { x: 8.5, z: 34.5 },
-      managerCollectPos: { x: 8.5, z: 32.2 },
-      entryNodeHint: { x: 0, z: 32 },
-      exitNodeHint: { x: -26, z: 33 },
+      boothPos: { x: 8.5, z: 35.6 },
+      managerCollectPos: { x: 8.5, z: 33.4 },
+      entryNodeHint: { x: 0, z: 29.5 },
+      exitNodeHint: { x: -26, z: 30.5 },
       queueSlots: [
-        { x: 2.5, z: 34.2 },
-        { x: 4.5, z: 34.2 },
-        { x: 6.5, z: 34.2 },
-        { x: 8.5, z: 34.2 }
+        { x: 2.5, z: 35.2 },
+        { x: 4.5, z: 35.2 },
+        { x: 6.5, z: 35.2 },
+        { x: 8.5, z: 35.2 }
       ],
-      viewingDeck: { x: -6, z: 34.5, w: 8.0, d: 2.2 },
-      exitGate: { x: -12, z: 33.5 }
+      viewingDeck: { x: -6, z: 35.5, w: 8.0, d: 2.0 },
+      exitGate: { x: -12, z: 34.0 }
     },
     viewPoints: [
       { x: -9, z: 34.5 },
@@ -109,36 +109,36 @@ export const ENCLOSURE_SPECS = [
     name: 'Woodland Deer Meadow',
     species: 'European Fallow Deer',
     badge: 'WOODLAND HERBIVORES',
-    center: { x: -56, z: 20 },
-    rx: 21.0,
-    rz: 19.0,
+    center: { x: -60, z: 20 },
+    rx: 20.5,
+    rz: 18.5,
     groundTint: new THREE.Color('#638740'),
     dirtColor: new THREE.Color('#a68b58'),
-    waterHole: { x: -64, z: 26, rx: 5.2, rz: 4.0 },
+    waterHole: { x: -67, z: 26, rx: 5.0, rz: 3.8 },
     fenceStyle: 'mixed',
     viewingFee: 60,
     viewingCounter: {
-      boothPos: { x: -33.2, z: 26.5 },
-      managerCollectPos: { x: -31.0, z: 26.5 },
-      entryNodeHint: { x: -30, z: 32 },
+      boothPos: { x: -37.2, z: 26.5 },
+      managerCollectPos: { x: -34.8, z: 26.5 },
+      entryNodeHint: { x: -26, z: 30.5 },
       exitNodeHint: { x: -29.5, z: 14 },
       queueSlots: [
-        { x: -32.2, z: 30.8 },
-        { x: -32.2, z: 29.2 },
-        { x: -32.2, z: 27.6 },
-        { x: -32.2, z: 26.2 }
+        { x: -36.5, z: 30.8 },
+        { x: -36.5, z: 29.2 },
+        { x: -36.5, z: 27.6 },
+        { x: -36.5, z: 26.2 }
       ],
-      viewingDeck: { x: -32.5, z: 19.5, w: 2.2, d: 6.8 },
-      exitGate: { x: -31.0, z: 15.0 }
+      viewingDeck: { x: -37.0, z: 19.5, w: 2.0, d: 6.8 },
+      exitGate: { x: -35.2, z: 15.0 }
     },
     viewPoints: [
-      { x: -32.2, z: 17.5 },
-      { x: -32.2, z: 20.0 },
-      { x: -32.2, z: 22.5 }
+      { x: -37.0, z: 17.5 },
+      { x: -37.0, z: 20.0 },
+      { x: -37.0, z: 22.5 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -56, y: 1.5, z: 20 },
+    cameraTarget: { x: -60, y: 1.5, z: 20 },
     cameraPos: { x: -24, y: 22, z: 48 }
   },
   {
@@ -146,36 +146,36 @@ export const ENCLOSURE_SPECS = [
     name: 'Serengeti Zebra Plains',
     species: 'Plains Zebra',
     badge: 'SAVANNAH HERD',
-    center: { x: -58, z: -36 },
-    rx: 21.0,
-    rz: 18.5,
+    center: { x: -61, z: -36 },
+    rx: 20.5,
+    rz: 18.0,
     groundTint: new THREE.Color('#808d47'),
     dirtColor: new THREE.Color('#b0945d'),
-    waterHole: { x: -68, z: -42, rx: 5.5, rz: 4.2 },
+    waterHole: { x: -70, z: -42, rx: 5.2, rz: 4.0 },
     fenceStyle: 'mixed',
     viewingFee: 70,
     viewingCounter: {
-      boothPos: { x: -34.2, z: -26.5 },
-      managerCollectPos: { x: -32.0, z: -26.5 },
+      boothPos: { x: -38.2, z: -26.5 },
+      managerCollectPos: { x: -35.8, z: -26.5 },
       entryNodeHint: { x: -31, z: -32 },
       exitNodeHint: { x: -31, z: -12 },
       queueSlots: [
-        { x: -33.2, z: -31.0 },
-        { x: -33.2, z: -29.4 },
-        { x: -33.2, z: -27.8 },
-        { x: -33.2, z: -26.3 }
+        { x: -37.2, z: -31.0 },
+        { x: -37.2, z: -29.4 },
+        { x: -37.2, z: -27.8 },
+        { x: -37.2, z: -26.3 }
       ],
-      viewingDeck: { x: -33.2, z: -19.5, w: 2.2, d: 6.6 },
-      exitGate: { x: -32.0, z: -14.8 }
+      viewingDeck: { x: -38.0, z: -19.5, w: 2.0, d: 6.6 },
+      exitGate: { x: -36.2, z: -14.8 }
     },
     viewPoints: [
-      { x: -33.0, z: -17.5 },
-      { x: -33.0, z: -19.8 },
-      { x: -33.0, z: -22.0 }
+      { x: -38.0, z: -17.5 },
+      { x: -38.0, z: -19.8 },
+      { x: -38.0, z: -22.0 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -58, y: 1.5, z: -36 },
+    cameraTarget: { x: -61, y: 1.5, z: -36 },
     cameraPos: { x: -26, y: 22, z: -6 }
   },
   {
@@ -192,23 +192,23 @@ export const ENCLOSURE_SPECS = [
     fenceStyle: 'mixed',
     viewingFee: 100,
     viewingCounter: {
-      boothPos: { x: -2.0, z: -9.5 },
-      managerCollectPos: { x: -2.0, z: -7.2 },
+      boothPos: { x: -2.0, z: -9.8 },
+      managerCollectPos: { x: -2.0, z: -7.6 },
       entryNodeHint: { x: -15, z: -12 },
-      exitNodeHint: { x: 6, z: -6 },
+      exitNodeHint: { x: 6, z: -3.5 },
       queueSlots: [
-        { x: -8.0, z: -9.2 },
-        { x: -6.0, z: -9.2 },
-        { x: -4.0, z: -9.2 },
-        { x: -2.0, z: -9.2 }
+        { x: -8.0, z: -9.6 },
+        { x: -6.0, z: -9.6 },
+        { x: -4.0, z: -9.6 },
+        { x: -2.0, z: -9.6 }
       ],
-      viewingDeck: { x: 8.0, z: -9.2, w: 8.0, d: 2.0 },
-      exitGate: { x: 13.5, z: -7.5 }
+      viewingDeck: { x: 8.0, z: -9.6, w: 8.0, d: 1.8 },
+      exitGate: { x: 13.5, z: -8.0 }
     },
     viewPoints: [
-      { x: 5.0, z: -9.2 },
-      { x: 8.0, z: -9.2 },
-      { x: 11.0, z: -9.2 }
+      { x: 5.0, z: -9.6 },
+      { x: 8.0, z: -9.6 },
+      { x: 11.0, z: -9.6 }
     ],
     animalCount: 0,
     active: false,
@@ -220,36 +220,36 @@ export const ENCLOSURE_SPECS = [
     name: 'Acacia Giraffe Reserve',
     species: 'Reticulated Giraffe',
     badge: 'TALL BROWSERS',
-    center: { x: 56, z: 16 },
-    rx: 21.5,
-    rz: 20.0,
+    center: { x: 57, z: 16 },
+    rx: 18.5,
+    rz: 18.0,
     groundTint: new THREE.Color('#7c8b44'),
     dirtColor: new THREE.Color('#ab8f58'),
-    waterHole: { x: 68, z: 24, rx: 5.4, rz: 4.2 },
+    waterHole: { x: 67, z: 23, rx: 4.8, rz: 3.8 },
     fenceStyle: 'mixed',
     viewingFee: 90,
     viewingCounter: {
-      boothPos: { x: 31.8, z: 22.5 },
-      managerCollectPos: { x: 29.6, z: 22.5 },
-      entryNodeHint: { x: 27.5, z: 31 },
+      boothPos: { x: 35.8, z: 22.5 },
+      managerCollectPos: { x: 33.4, z: 22.5 },
+      entryNodeHint: { x: 27.5, z: 29.5 },
       exitNodeHint: { x: 28, z: 12 },
       queueSlots: [
-        { x: 30.8, z: 27.2 },
-        { x: 30.8, z: 25.6 },
-        { x: 30.8, z: 24.0 },
-        { x: 30.8, z: 22.5 }
+        { x: 34.8, z: 27.2 },
+        { x: 34.8, z: 25.6 },
+        { x: 34.8, z: 24.0 },
+        { x: 34.8, z: 22.5 }
       ],
-      viewingDeck: { x: 31.2, z: 15.5, w: 2.2, d: 7.0 },
-      exitGate: { x: 29.8, z: 11.5 }
+      viewingDeck: { x: 35.4, z: 15.5, w: 2.0, d: 7.0 },
+      exitGate: { x: 33.6, z: 11.5 }
     },
     viewPoints: [
-      { x: 31.2, z: 13.5 },
-      { x: 31.2, z: 16.0 },
-      { x: 31.2, z: 18.2 }
+      { x: 35.4, z: 13.5 },
+      { x: 35.4, z: 16.0 },
+      { x: 35.4, z: 18.2 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: 56, y: 3, z: 16 },
+    cameraTarget: { x: 57, y: 3, z: 16 },
     cameraPos: { x: 24, y: 24, z: 44 }
   },
   {
@@ -257,36 +257,36 @@ export const ENCLOSURE_SPECS = [
     name: 'Bengal Tiger Jungle',
     species: 'Bengal Tiger',
     badge: 'JUNGLE PREDATOR',
-    center: { x: 60, z: -42 },
-    rx: 20.5,
-    rz: 17.5,
+    center: { x: 64, z: -42 },
+    rx: 20.0,
+    rz: 17.0,
     groundTint: new THREE.Color('#537b3b'),
     dirtColor: new THREE.Color('#8e744b'),
-    waterHole: { x: 68, z: -46, rx: 6.5, rz: 4.8 },
+    waterHole: { x: 72, z: -46, rx: 6.0, rz: 4.5 },
     fenceStyle: 'mixed',
     viewingFee: 100,
     viewingCounter: {
-      boothPos: { x: 37.5, z: -38.5 },
-      managerCollectPos: { x: 35.2, z: -38.5 },
-      entryNodeHint: { x: 34.5, z: -49.2 },
+      boothPos: { x: 41.2, z: -38.5 },
+      managerCollectPos: { x: 38.8, z: -38.5 },
+      entryNodeHint: { x: 34.5, z: -48.2 },
       exitNodeHint: { x: 33.5, z: -14 },
       queueSlots: [
-        { x: 36.2, z: -44.2 },
-        { x: 36.2, z: -42.4 },
-        { x: 36.2, z: -40.6 },
-        { x: 36.2, z: -38.8 }
+        { x: 40.2, z: -44.2 },
+        { x: 40.2, z: -42.4 },
+        { x: 40.2, z: -40.6 },
+        { x: 40.2, z: -38.8 }
       ],
-      viewingDeck: { x: 36.5, z: -31.5, w: 2.2, d: 7.2 },
-      exitGate: { x: 35.2, z: -26.5 }
+      viewingDeck: { x: 41.0, z: -31.5, w: 2.0, d: 7.2 },
+      exitGate: { x: 39.2, z: -26.5 }
     },
     viewPoints: [
-      { x: 36.5, z: -29.0 },
-      { x: 36.5, z: -31.5 },
-      { x: 36.5, z: -34.0 }
+      { x: 41.0, z: -29.0 },
+      { x: 41.0, z: -31.5 },
+      { x: 41.0, z: -34.0 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: 60, y: 2, z: -42 },
+    cameraTarget: { x: 64, y: 2, z: -42 },
     cameraPos: { x: 28, y: 21, z: -12 }
   },
   // === 8 NEW BIOME HABITATS & AQUARIUM PAVILION ===
@@ -296,36 +296,36 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Primate',
     species: 'Monkey & Gorilla',
     badge: 'PRIMATE HOUSE',
-    center: { x: -34, z: -62 },
+    center: { x: -34, z: -63 },
     rx: 12.5,
     rz: 9.5,
     groundTint: new THREE.Color('#4d7c35'),
     dirtColor: new THREE.Color('#7f653e'),
-    waterHole: { x: -39, z: -65, rx: 3.4, rz: 2.6 },
+    waterHole: { x: -39, z: -66, rx: 3.4, rz: 2.6 },
     fenceStyle: 'mixed',
     viewingFee: 75,
     viewingCounter: {
-      boothPos: { x: -24.5, z: -51.5 },
-      managerCollectPos: { x: -24.5, z: -49.2 },
-      entryNodeHint: { x: -26, z: -46 },
+      boothPos: { x: -24.5, z: -51.8 },
+      managerCollectPos: { x: -24.5, z: -49.6 },
+      entryNodeHint: { x: -26, z: -44.5 },
       exitNodeHint: { x: -10, z: -52 },
       queueSlots: [
-        { x: -29.5, z: -49.8 },
-        { x: -27.8, z: -49.8 },
-        { x: -26.1, z: -49.8 },
-        { x: -24.5, z: -49.8 }
+        { x: -29.5, z: -50.2 },
+        { x: -27.8, z: -50.2 },
+        { x: -26.1, z: -50.2 },
+        { x: -24.5, z: -50.2 }
       ],
-      viewingDeck: { x: -34.5, z: -50.8, w: 7.4, d: 2.0 },
-      exitGate: { x: -39.5, z: -49.2 }
+      viewingDeck: { x: -34.5, z: -51.5, w: 7.4, d: 1.8 },
+      exitGate: { x: -39.5, z: -49.6 }
     },
     viewPoints: [
-      { x: -36.5, z: -50.8 },
-      { x: -34.0, z: -50.8 },
-      { x: -31.8, z: -50.8 }
+      { x: -36.5, z: -51.5 },
+      { x: -34.0, z: -51.5 },
+      { x: -31.8, z: -51.5 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -34, y: 2, z: -62 },
+    cameraTarget: { x: -34, y: 2, z: -63 },
     cameraPos: { x: -26, y: 16, z: -38 }
   },
   {
@@ -334,36 +334,36 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Outback',
     species: 'Cheetah, Camel, Kangaroo, Horse, Ostrich',
     badge: 'OPEN SAVANNA',
-    center: { x: 93, z: -10 },
-    rx: 15.0,
-    rz: 14.5,
+    center: { x: 98, z: -10 },
+    rx: 13.0,
+    rz: 14.0,
     groundTint: new THREE.Color('#8e8c48'),
     dirtColor: new THREE.Color('#b6975e'),
-    waterHole: { x: 99, z: -15, rx: 4.5, rz: 3.5 },
+    waterHole: { x: 103, z: -15, rx: 4.0, rz: 3.2 },
     fenceStyle: 'mixed',
     viewingFee: 85,
     viewingCounter: {
-      boothPos: { x: 75.5, z: -14.5 },
-      managerCollectPos: { x: 73.2, z: -14.5 },
-      entryNodeHint: { x: 82, z: -10 },
-      exitNodeHint: { x: 82, z: -10 },
+      boothPos: { x: 82.8, z: -15.2 },
+      managerCollectPos: { x: 80.5, z: -15.2 },
+      entryNodeHint: { x: 77.5, z: -12 },
+      exitNodeHint: { x: 77.5, z: -12 },
       queueSlots: [
-        { x: 76.2, z: -20.0 },
-        { x: 76.2, z: -18.2 },
-        { x: 76.2, z: -16.4 },
-        { x: 76.2, z: -14.6 }
+        { x: 83.0, z: -20.6 },
+        { x: 83.0, z: -18.8 },
+        { x: 83.0, z: -17.0 },
+        { x: 83.0, z: -15.2 }
       ],
-      viewingDeck: { x: 76.2, z: -7.5, w: 2.0, d: 7.2 },
-      exitGate: { x: 76.8, z: -2.2 }
+      viewingDeck: { x: 83.0, z: -7.5, w: 1.8, d: 7.0 },
+      exitGate: { x: 82.2, z: -2.2 }
     },
     viewPoints: [
-      { x: 76.2, z: -9.5 },
-      { x: 76.2, z: -7.2 },
-      { x: 76.2, z: -5.0 }
+      { x: 83.0, z: -9.5 },
+      { x: 83.0, z: -7.2 },
+      { x: 83.0, z: -5.0 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: 93, y: 2, z: -10 },
+    cameraTarget: { x: 98, y: 2, z: -10 },
     cameraPos: { x: 64, y: 20, z: -8 }
   },
   {
@@ -372,36 +372,36 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Hippo & Rhino',
     species: 'Hippopotamus & Rhinoceros',
     badge: 'MEGAHERBIVORES',
-    center: { x: -90, z: -10 },
-    rx: 16.0,
-    rz: 15.0,
+    center: { x: -94, z: -10 },
+    rx: 14.5,
+    rz: 14.5,
     groundTint: new THREE.Color('#6d8340'),
     dirtColor: new THREE.Color('#9e8859'),
-    waterHole: { x: -95, z: -12, rx: 6.2, rz: 5.0 },
+    waterHole: { x: -98, z: -12, rx: 5.5, rz: 4.5 },
     fenceStyle: 'mixed',
     viewingFee: 95,
     viewingCounter: {
-      boothPos: { x: -72.0, z: -14.5 },
-      managerCollectPos: { x: -69.5, z: -14.5 },
+      boothPos: { x: -76.8, z: -14.8 },
+      managerCollectPos: { x: -74.5, z: -14.8 },
       entryNodeHint: { x: -70, z: -10 },
       exitNodeHint: { x: -70, z: -10 },
       queueSlots: [
-        { x: -72.2, z: -20.2 },
-        { x: -72.2, z: -18.4 },
-        { x: -72.2, z: -16.6 },
-        { x: -72.2, z: -14.8 }
+        { x: -77.2, z: -20.2 },
+        { x: -77.2, z: -18.4 },
+        { x: -77.2, z: -16.6 },
+        { x: -77.2, z: -14.8 }
       ],
-      viewingDeck: { x: -72.2, z: -7.5, w: 2.0, d: 7.4 },
-      exitGate: { x: -72.2, z: -2.0 }
+      viewingDeck: { x: -77.4, z: -7.5, w: 1.8, d: 7.0 },
+      exitGate: { x: -76.4, z: -2.0 }
     },
     viewPoints: [
-      { x: -72.2, z: -9.5 },
-      { x: -72.2, z: -7.2 },
-      { x: -72.2, z: -5.0 }
+      { x: -77.4, z: -9.5 },
+      { x: -77.4, z: -7.2 },
+      { x: -77.4, z: -5.0 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -90, y: 2, z: -10 },
+    cameraTarget: { x: -94, y: 2, z: -10 },
     cameraPos: { x: -60, y: 20, z: -8 }
   },
   {
@@ -410,36 +410,36 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Bears & Wolves',
     species: 'Bear, Panda, Fox & Wolf',
     badge: 'WOODLAND WILDS',
-    center: { x: -90, z: 52 },
-    rx: 16.0,
-    rz: 15.0,
+    center: { x: -94, z: 52 },
+    rx: 14.5,
+    rz: 14.5,
     groundTint: new THREE.Color('#4f7e3a'),
     dirtColor: new THREE.Color('#846e48'),
-    waterHole: { x: -96, z: 46, rx: 4.5, rz: 3.6 },
+    waterHole: { x: -99, z: 46, rx: 4.2, rz: 3.4 },
     fenceStyle: 'mixed',
     viewingFee: 90,
     viewingCounter: {
-      boothPos: { x: -71.5, z: 48.0 },
-      managerCollectPos: { x: -69.2, z: 48.0 },
-      entryNodeHint: { x: -78, z: 56 },
+      boothPos: { x: -76.5, z: 48.0 },
+      managerCollectPos: { x: -74.2, z: 48.0 },
+      entryNodeHint: { x: -70, z: 56 },
       exitNodeHint: { x: -64, z: 60 },
       queueSlots: [
-        { x: -72.2, z: 42.4 },
-        { x: -72.2, z: 44.2 },
-        { x: -72.2, z: 46.0 },
-        { x: -72.2, z: 47.8 }
+        { x: -77.0, z: 42.4 },
+        { x: -77.0, z: 44.2 },
+        { x: -77.0, z: 46.0 },
+        { x: -77.0, z: 47.8 }
       ],
-      viewingDeck: { x: -72.2, z: 54.5, w: 2.0, d: 7.4 },
-      exitGate: { x: -72.2, z: 59.8 }
+      viewingDeck: { x: -77.0, z: 54.5, w: 1.8, d: 7.0 },
+      exitGate: { x: -76.0, z: 59.8 }
     },
     viewPoints: [
-      { x: -72.2, z: 52.5 },
-      { x: -72.2, z: 54.8 },
-      { x: -72.2, z: 57.0 }
+      { x: -77.0, z: 52.5 },
+      { x: -77.0, z: 54.8 },
+      { x: -77.0, z: 57.0 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -90, y: 2, z: 52 },
+    cameraTarget: { x: -94, y: 2, z: 52 },
     cameraPos: { x: -60, y: 20, z: 54 }
   },
   {
@@ -448,37 +448,37 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Penguin Cove',
     species: 'Emperor Penguin',
     badge: 'ARCTIC WATERFRONT',
-    center: { x: -66, z: 86 },
-    rx: 14.5,
-    rz: 12.0,
+    center: { x: -68, z: 93 },
+    rx: 14.0,
+    rz: 11.5,
     groundTint: new THREE.Color('#c8dce8'),
     dirtColor: new THREE.Color('#dcebf4'),
-    waterHole: { x: -69, z: 88, rx: 6.4, rz: 4.8 },
+    waterHole: { x: -71, z: 95, rx: 6.0, rz: 4.5 },
     fenceStyle: 'mixed',
     viewingFee: 80,
     viewingCounter: {
-      boothPos: { x: -57.5, z: 72.0 },
-      managerCollectPos: { x: -57.5, z: 69.8 },
-      entryNodeHint: { x: -64, z: 60 },
-      exitNodeHint: { x: -38, z: 62 },
+      boothPos: { x: -60.5, z: 79.0 },
+      managerCollectPos: { x: -60.5, z: 76.8 },
+      entryNodeHint: { x: -56, z: 73.5 },
+      exitNodeHint: { x: -32, z: 77.5 },
       queueSlots: [
-        { x: -63.0, z: 72.2 },
-        { x: -61.2, z: 72.2 },
-        { x: -59.4, z: 72.2 },
-        { x: -57.6, z: 72.2 }
+        { x: -66.0, z: 79.2 },
+        { x: -64.2, z: 79.2 },
+        { x: -62.4, z: 79.2 },
+        { x: -60.6, z: 79.2 }
       ],
-      viewingDeck: { x: -66.0, z: 72.2, w: 7.4, d: 2.0 },
-      exitGate: { x: -71.0, z: 70.5 }
+      viewingDeck: { x: -68.5, z: 79.2, w: 7.0, d: 1.8 },
+      exitGate: { x: -73.0, z: 77.8 }
     },
     viewPoints: [
-      { x: -68.5, z: 72.2 },
-      { x: -66.0, z: 72.2 },
-      { x: -63.5, z: 72.2 }
+      { x: -70.8, z: 79.2 },
+      { x: -68.5, z: 79.2 },
+      { x: -66.2, z: 79.2 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -66, y: 1.5, z: 86 },
-    cameraPos: { x: -58, y: 18, z: 60 }
+    cameraTarget: { x: -68, y: 1.5, z: 93 },
+    cameraPos: { x: -58, y: 18, z: 66 }
   },
   {
     id: 'aviary',
@@ -486,37 +486,37 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Aviary Birds',
     species: 'Peacock, Parrot, Flamingo, Eagle, Owl, Swan, Duck, Toucan',
     badge: 'BIRD PARADISE',
-    center: { x: -34, z: 93 },
-    rx: 14.5,
-    rz: 11.0,
+    center: { x: -34, z: 97 },
+    rx: 14.0,
+    rz: 10.5,
     groundTint: new THREE.Color('#4f8a42'),
     dirtColor: new THREE.Color('#8e7b52'),
-    waterHole: { x: -37, z: 95, rx: 5.5, rz: 4.0 },
+    waterHole: { x: -37, z: 99, rx: 5.2, rz: 3.8 },
     fenceStyle: 'mixed',
     viewingFee: 70,
     viewingCounter: {
-      boothPos: { x: -24.0, z: 80.2 },
-      managerCollectPos: { x: -24.0, z: 78.0 },
-      entryNodeHint: { x: -26, z: 84 },
-      exitNodeHint: { x: 0, z: 88 },
+      boothPos: { x: -24.5, z: 84.5 },
+      managerCollectPos: { x: -24.5, z: 82.2 },
+      entryNodeHint: { x: -32, z: 77.5 },
+      exitNodeHint: { x: 0, z: 82.0 },
       queueSlots: [
-        { x: -29.4, z: 80.5 },
-        { x: -27.6, z: 80.5 },
-        { x: -25.8, z: 80.5 },
-        { x: -24.0, z: 80.5 }
+        { x: -29.8, z: 84.6 },
+        { x: -28.0, z: 84.6 },
+        { x: -26.2, z: 84.6 },
+        { x: -24.5, z: 84.6 }
       ],
-      viewingDeck: { x: -34.0, z: 80.5, w: 8.0, d: 2.0 },
-      exitGate: { x: -39.5, z: 81.2 }
+      viewingDeck: { x: -34.0, z: 84.6, w: 7.4, d: 1.8 },
+      exitGate: { x: -39.2, z: 84.8 }
     },
     viewPoints: [
-      { x: -36.8, z: 80.5 },
-      { x: -34.0, z: 80.5 },
-      { x: -31.2, z: 80.5 }
+      { x: -36.5, z: 84.6 },
+      { x: -34.0, z: 84.6 },
+      { x: -31.5, z: 84.6 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -34, y: 2, z: 93 },
-    cameraPos: { x: -32, y: 18, z: 68 }
+    cameraTarget: { x: -34, y: 2, z: 97 },
+    cameraPos: { x: -32, y: 18, z: 72 }
   },
   {
     id: 'reptile_lagoon',
@@ -524,37 +524,37 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Reptile Lagoon',
     species: 'Crocodile, Alligator, Turtle, Tortoise, Iguana, Python, Cobra',
     badge: 'REPTILE WETLANDS',
-    center: { x: 34, z: 93 },
-    rx: 14.5,
-    rz: 11.0,
+    center: { x: 34, z: 97 },
+    rx: 14.0,
+    rz: 10.5,
     groundTint: new THREE.Color('#5a7a3e'),
     dirtColor: new THREE.Color('#7a6c44'),
-    waterHole: { x: 36, z: 95, rx: 6.2, rz: 4.4 },
+    waterHole: { x: 36, z: 99, rx: 5.8, rz: 4.2 },
     fenceStyle: 'mixed',
     viewingFee: 80,
     viewingCounter: {
-      boothPos: { x: 24.0, z: 80.2 },
-      managerCollectPos: { x: 24.0, z: 78.0 },
-      entryNodeHint: { x: 28, z: 84 },
-      exitNodeHint: { x: 0, z: 88 },
+      boothPos: { x: 24.5, z: 84.5 },
+      managerCollectPos: { x: 24.5, z: 82.2 },
+      entryNodeHint: { x: 32, z: 77.5 },
+      exitNodeHint: { x: 0, z: 82.0 },
       queueSlots: [
-        { x: 18.6, z: 80.5 },
-        { x: 20.4, z: 80.5 },
-        { x: 22.2, z: 80.5 },
-        { x: 24.0, z: 80.5 }
+        { x: 19.2, z: 84.6 },
+        { x: 21.0, z: 84.6 },
+        { x: 22.8, z: 84.6 },
+        { x: 24.5, z: 84.6 }
       ],
-      viewingDeck: { x: 34.0, z: 80.5, w: 8.0, d: 2.0 },
-      exitGate: { x: 39.5, z: 81.2 }
+      viewingDeck: { x: 34.0, z: 84.6, w: 7.4, d: 1.8 },
+      exitGate: { x: 39.2, z: 84.8 }
     },
     viewPoints: [
-      { x: 31.2, z: 80.5 },
-      { x: 34.0, z: 80.5 },
-      { x: 36.8, z: 80.5 }
+      { x: 31.5, z: 84.6 },
+      { x: 34.0, z: 84.6 },
+      { x: 36.5, z: 84.6 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: 34, y: 1.5, z: 93 },
-    cameraPos: { x: 32, y: 18, z: 68 }
+    cameraTarget: { x: 34, y: 1.5, z: 97 },
+    cameraPos: { x: 32, y: 18, z: 72 }
   },
   {
     id: 'aquarium',
@@ -562,8 +562,8 @@ export const ENCLOSURE_SPECS = [
     shortName: 'Aquarium',
     species: 'Koi, Goldfish, Clownfish, Angelfish, Tang, Jellyfish, Ray, Shark, Seahorse',
     badge: '3D GLASS AQUARIUM',
-    center: { x: 93, z: 48 },
-    rx: 14.0,
+    center: { x: 97, z: 48 },
+    rx: 13.0,
     rz: 11.5,
     groundTint: new THREE.Color('#2c5c6b'),
     dirtColor: new THREE.Color('#5a7c87'),
@@ -571,27 +571,27 @@ export const ENCLOSURE_SPECS = [
     fenceStyle: 'aquarium',
     viewingFee: 110,
     viewingCounter: {
-      boothPos: { x: 76.8, z: 42.5 },
-      managerCollectPos: { x: 74.5, z: 42.5 },
+      boothPos: { x: 82.2, z: 42.0 },
+      managerCollectPos: { x: 79.8, z: 42.0 },
       entryNodeHint: { x: 78, z: 36 },
       exitNodeHint: { x: 78, z: 54 },
       queueSlots: [
-        { x: 77.2, z: 37.2 },
-        { x: 77.2, z: 39.0 },
-        { x: 77.2, z: 40.8 },
-        { x: 77.2, z: 42.6 }
+        { x: 82.0, z: 37.0 },
+        { x: 82.0, z: 38.8 },
+        { x: 82.0, z: 40.6 },
+        { x: 82.0, z: 42.4 }
       ],
-      viewingDeck: { x: 77.2, z: 49.5, w: 2.2, d: 7.4 },
-      exitGate: { x: 77.8, z: 54.5 }
+      viewingDeck: { x: 82.2, z: 49.5, w: 1.8, d: 7.2 },
+      exitGate: { x: 81.8, z: 54.5 }
     },
     viewPoints: [
-      { x: 77.2, z: 47.2 },
-      { x: 77.2, z: 49.5 },
-      { x: 77.2, z: 51.8 }
+      { x: 82.2, z: 47.2 },
+      { x: 82.2, z: 49.5 },
+      { x: 82.2, z: 51.8 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: 93, y: 2.2, z: 48 },
+    cameraTarget: { x: 97, y: 2.2, z: 48 },
     cameraPos: { x: 64, y: 16, z: 48 }
   }
 ];
@@ -660,66 +660,67 @@ export const PATH_ROUTES = [
   { id: 'exit_walk', width: 2.6, points: [[3.4, -74], [3.4, -81.2], [9.4, -81.2], [9.4, -102], [4.5, -114]] },
   // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
   { id: 'gate_concourse', width: 6.4, points: [[0, -73], [0, -58], [-10, -52]] },
-  { id: 'rabbit_promenade', width: 4.6, points: [[0, -58], [9.5, -52.5], [14, -50.2], [20, -49.5], [27, -49.2], [34.5, -49.2]] },
-  // West Loop (Deer & Zebra)
+  { id: 'rabbit_promenade', width: 4.4, points: [[0, -58], [9.5, -50.2], [14, -48.2], [20, -47.6], [27, -47.6], [34.5, -48.2]] },
+  // West Loop (Deer & Zebra — leaves clean grass verge for booths & viewing decks)
   {
     id: 'west_loop',
-    width: 5.2,
+    width: 5.0,
     points: [
       [-10, -52],
-      [-26, -46],
-      [-31, -32],
-      [-31, -12],
-      [-29.5, 14],
-      [-30, 32],
-      [-26, 33]
+      [-26, -44.5],
+      [-31.5, -32],
+      [-31.5, -12],
+      [-30.2, 14],
+      [-29.5, 30.5],
+      [-26, 30.5]
     ]
   },
   // Central Spine (Lion front -> Central Lake -> Elephant front)
   {
     id: 'central_spine',
-    width: 5.4,
+    width: 5.2,
     points: [
       [-10, -52],
-      [-16, -34],
+      [-15, -34],
       [-15, -12],
-      [6, -6],
+      [0, -4.0],
+      [16, -3.5],
       [25, -4],
       [28, 12],
-      [27.5, 31],
-      [0, 32],
-      [-26, 33]
+      [27.5, 29.5],
+      [0, 29.5],
+      [-26, 30.5]
     ]
   },
   // East Loop (Tiger, Giraffe, Food Court & SE Pond)
   {
     id: 'east_loop',
-    width: 5.2,
+    width: 5.0,
     points: [
       [-10, -52],
-      [14, -50.2],
-      [34.5, -49.2],
-      [35, -34],
+      [14, -48.2],
+      [34.5, -48.2],
+      [34.0, -32],
       [33.5, -14],
       [28, 12],
-      [27.5, 31],
+      [27.5, 29.5],
       [38, 46],
       [42, 62],
       [56, 68],
       [66, 62]
     ]
   },
-  // South Promenade (in front of Elephant -> Food Court -> Pond)
+  // South Promenade (in front of Elephant -> Aviary/Reptile North Promenade -> Food Court)
   {
     id: 'south_promenade',
-    width: 5.0,
+    width: 4.8,
     points: [
-      [-30, 32],
+      [-29.5, 30.5],
       [-36.5, 46],
       [-38, 62],
-      [-26, 84],
-      [0, 88],
-      [28, 84],
+      [-32, 77.5],
+      [0, 81.5],
+      [32, 77.5],
       [42, 62]
     ]
   },
@@ -731,7 +732,7 @@ export const PATH_ROUTES = [
       [-15, -12],
       [2, 2],
       [12, 16],
-      [27.5, 31]
+      [27.5, 29.5]
     ]
   },
   // Primate Jungle spur (West North)
@@ -740,46 +741,42 @@ export const PATH_ROUTES = [
     width: 4.4,
     points: [
       [-10, -52],
-      [-26, -46],
-      [-34, -49]
+      [-26, -44.5],
+      [-34, -45.5]
     ]
   },
   // Expansion West spur -> Woodland Wilds & River Giants & Penguin Cove
   {
     id: 'west_exp_spur',
-    width: 4.6,
+    width: 4.4,
     points: [
-      [-31, -12],
+      [-31.5, -12],
       [-70, -10],
       [-70, 26],
       [-64, 60],
-      [-78, 56]
+      [-70, 56]
     ]
   },
   // South Aviary, Penguin, Toy Shop & Reptile Lagoon Promenade
   {
     id: 'south_habitats_walk',
-    width: 4.6,
+    width: 4.4,
     points: [
       [-64, 60],
-      [-58, 70],
-      [-26, 84],
-      [0, 88],
-      [28, 84],
-      [54, 70],
-      [42, 62]
+      [-56, 73.5],
+      [-32, 77.5]
     ]
   },
   // Expansion East spur -> Savanna East & Aquarium Oceanarium & Snack Shop
   {
     id: 'east_exp_spur',
-    width: 4.6,
+    width: 4.4,
     points: [
       [28, 12],
       [33.5, -14],
-      [80, -10],
-      [78, 36],
-      [78, 54],
+      [77.5, -12],
+      [77.5, 36],
+      [77.5, 54],
       [66, 62]
     ]
   }
@@ -825,6 +822,72 @@ export const QUEUE_SLOTS = (() => {
   return slots;
 })();
 
+// Circular stone plazas at every junction (shared by road renderer & grass/prop exclusion!)
+export const PLAZA_SPOTS = [
+  { x: 0, z: -72, r: 7.2 },
+  { x: 0, z: -58, r: 4.5 },
+  { x: -10, z: -52, r: 5.2 },
+  { x: 14, z: -48.2, r: 3.6 },
+  { x: 34.5, z: -48.2, r: 3.6 },
+  { x: -15, z: -12, r: 4.4 },
+  { x: 28, z: 12, r: 4.4 },
+  { x: 27.5, z: 29.5, r: 4.0 },
+  { x: 0, z: 29.5, r: 3.8 },
+  { x: -27.5, z: 30.5, r: 4.2 },
+  { x: -38, z: 62, r: 4.2 },
+  { x: 46, z: 62, r: 12.2 }, // Food court patio!
+  { x: -70, z: -10, r: 4.2 },
+  { x: -64, z: 60, r: 4.0 },
+  { x: 0, z: 81.5, r: 5.2 },
+  { x: 77.5, z: 36, r: 4.0 },
+  { x: 77.5, z: 54, r: 4.0 },
+  { x: 77.5, z: -12, r: 4.0 }
+];
+
+let _cachedRoadSegments = null;
+function getCurvedRoadSegments() {
+  if (_cachedRoadSegments) return _cachedRoadSegments;
+  _cachedRoadSegments = [];
+  for (const r of PATH_ROUTES) {
+    const vecs = r.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
+    const n = Math.max(16, Math.ceil(curve.getLength() * 1.2));
+    const pts = [];
+    for (let i = 0; i <= n; i++) pts.push(curve.getPointAt(i / n));
+    for (let i = 0; i < n; i++) {
+      _cachedRoadSegments.push({
+        ax: pts[i].x,
+        az: pts[i].z,
+        bx: pts[i + 1].x,
+        bz: pts[i + 1].z,
+        hw: r.width * 0.5
+      });
+    }
+  }
+  return _cachedRoadSegments;
+}
+
+// Exact signed clearance distance from (x, z) to EVERY curved road edge, curb & circular plaza
+export function distToCurvedRoads(x, z) {
+  let minD = Infinity;
+  const segs = getCurvedRoadSegments();
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const dx = s.bx - s.ax;
+    const dz = s.bz - s.az;
+    const l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
+    const d = Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)) - s.hw;
+    if (d < minD) minD = d;
+  }
+  for (let i = 0; i < PLAZA_SPOTS.length; i++) {
+    const p = PLAZA_SPOTS[i];
+    const d = Math.hypot(x - p.x, z - p.z) - p.r;
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
 // Build a clean navigation graph from PATH_ROUTES for visitors
 export function buildNavGraph() {
   const nodes = [];
@@ -863,8 +926,8 @@ export function buildNavGraph() {
     foodCourt: getOrAddNode(42, 62, 'foodCourt'),
     washrooms: getOrAddNode(66, 62, 'washrooms'),
     centralLake: getOrAddNode(2, 2, 'centralLake'),
-    westExp: getOrAddNode(-78, 56, 'westExp'),
-    eastExp: getOrAddNode(82, -10, 'eastExp')
+    westExp: getOrAddNode(-70, 56, 'westExp'),
+    eastExp: getOrAddNode(77.5, -12, 'eastExp')
   };
 
   // Connect active enclosure viewpoints (or viewingCounter entry/exit nodes) to nearest path nodes

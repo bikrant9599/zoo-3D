@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PATH_ROUTES, QUEUE_SLOTS, ZOO_WALL_BOUNDS, getTerrainHeight } from './ZooLayout.js';
+import { PATH_ROUTES, PLAZA_SPOTS, QUEUE_SLOTS, ZOO_WALL_BOUNDS, getTerrainHeight } from './ZooLayout.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -128,27 +128,7 @@ export class ZooArchitecture {
     });
 
     // Circular stone plazas at every junction above all road ribbons (zero Z-fighting & seamless joins!)
-    const plazaSpots = [
-      { x: 0, z: -72, r: 7.2 },
-      { x: 0, z: -58, r: 4.5 },
-      { x: -10, z: -52, r: 5.2 },
-      { x: 14, z: -50.2, r: 3.8 },
-      { x: 34.5, z: -49.2, r: 3.8 },
-      { x: -15, z: -12, r: 4.4 },
-      { x: 28, z: 12, r: 4.4 },
-      { x: 27.5, z: 31, r: 4.2 },
-      { x: 0, z: 32, r: 4.0 },
-      { x: -28, z: 32.5, r: 4.4 },
-      { x: -38, z: 62, r: 4.2 },
-      { x: 46, z: 62, r: 13.5 }, // Food court patio!
-      { x: -70, z: -10, r: 4.5 },
-      { x: -64, z: 60, r: 4.2 },
-      { x: 0, z: 88, r: 5.5 },
-      { x: 78, z: 36, r: 4.2 },
-      { x: 78, z: 54, r: 4.2 },
-      { x: 80, z: -10, r: 4.4 }
-    ];
-    plazaSpots.forEach((p, idx) => {
+    PLAZA_SPOTS.forEach((p, idx) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(p.r, 28), pathMat);
       m.rotation.x = -Math.PI / 2;
       m.position.set(p.x, 0.106 + idx * 0.0005, p.z);

@@ -3,29 +3,15 @@ import {
   ENCLOSURE_SPECS,
   PATH_ROUTES,
   WATER_BODIES,
+  distToCurvedRoads,
   ellipseDist,
   getTerrainHeight
 } from '../zoo/ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 
-// Point-to-segment distance helper to avoid placing trees/grass on paved walkways
+// Exact clearance helper using curved road splines & circular plazas (zero grass/plants on any curved road!)
 function distToPath(x, z) {
-  let minD = Infinity;
-  for (const r of PATH_ROUTES) {
-    for (let i = 0; i < r.points.length - 1; i++) {
-      const [ax, az] = r.points[i];
-      const [bx, bz] = r.points[i + 1];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const len2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
-      const px = ax + dx * t;
-      const pz = az + dz * t;
-      const d = Math.hypot(x - px, z - pz) - r.width * 0.5;
-      if (d < minD) minD = d;
-    }
-  }
-  return minD;
+  return distToCurvedRoads(x, z);
 }
 
 function isInsideZooClearZone(x, z) {
@@ -42,7 +28,7 @@ function isInsideZooClearZone(x, z) {
   // Food court & washroom plaza
   if (x > 34 && x < 74 && z > 49 && z < 75) return true;
   // Aquarium Oceanarium Pavilion pad
-  if (Math.abs(x - 93) < 15.0 && Math.abs(z - 48) < 12.5) return true;
+  if (Math.abs(x - 97) < 14.0 && Math.abs(z - 48) < 12.2) return true;
   // All 10 Shop footprints + customer service patios
   for (const s of SHOP_SPECS) {
     if (Math.hypot(x - s.center.x, z - s.center.z) < Math.max(s.w, s.d) * 0.72 + 1.2) return true;
@@ -278,7 +264,8 @@ export class VegetationSystem {
       const x = (Math.random() - 0.5) * 260;
       const z = -155 + Math.random() * 270;
 
-      if (distToPath(x, z) < 1.65) continue;
+      // Wide margin off ALL curved roads, curbs & plazas so zero grass ever pokes through pavement!
+      if (distToPath(x, z) < 1.95) continue;
       if (isInsideZooClearZone(x, z)) continue;
       // Keep Rabbit Viewing Deck & Queue clear of tall grass tufts
       if (x > 9 && x < 25 && z > -57 && z < -50) continue;

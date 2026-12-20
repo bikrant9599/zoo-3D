@@ -130,36 +130,55 @@ export class ViewingCounterSystem {
     booth.position.set(bx, 0.04, bz);
     grp.add(booth);
 
-    // 2. Queue Stanchion Line along North side of queueSlots (guiding visitors cleanly up to counter)
+    // 2. Queue Stanchion Line & Ground Pad (supports both E-W and N-S counter orientations!)
     const slots = vc.queueSlots;
     if (slots.length >= 2) {
       const startX = slots[0].x;
+      const startZ = slots[0].z;
       const endX = slots[slots.length - 1].x;
-      const railZ = slots[0].z - 0.68;
-      const len = Math.abs(endX - startX);
+      const endZ = slots[slots.length - 1].z;
+      const dx = endX - startX;
+      const dz = endZ - startZ;
+      const len = Math.hypot(dx, dz);
+      const midX = (startX + endX) * 0.5;
+      const midZ = (startZ + endZ) * 0.5;
+      const yaw = Math.atan2(dz, dx);
+
+      // Rail offset toward the enclosure side (normal pointing from center/path toward enclosure)
+      const toEncX = spec.center.x - midX;
+      const toEncZ = spec.center.z - midZ;
+      const nx = -dz / (len || 1);
+      const nz = dx / (len || 1);
+      const signN = nx * toEncX + nz * toEncZ >= 0 ? 1 : -1;
+      const railOffsetX = nx * signN * 0.68;
+      const railOffsetZ = nz * signN * 0.68;
+
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 8), ropeMat);
       bar.rotation.z = Math.PI / 2;
-      bar.position.set((startX + endX) * 0.5, 0.78, railZ);
+      bar.rotation.y = -yaw;
+      bar.position.set(midX + railOffsetX, 0.78, midZ + railOffsetZ);
       grp.add(bar);
 
-      for (const sx of [startX, (startX + endX) * 0.5, endX]) {
+      for (const t of [0, 0.5, 1]) {
+        const sx = startX + dx * t + railOffsetX;
+        const sz = startZ + dz * t + railOffsetZ;
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.85, 8), postMat);
-        post.position.set(sx, 0.42, railZ);
+        post.position.set(sx, 0.42, sz);
         post.castShadow = true;
         grp.add(post);
       }
 
-      // Queue ground strip pad
       const qPad = new THREE.Mesh(
-        new THREE.BoxGeometry(len + 1.2, 0.06, 1.4),
+        new THREE.BoxGeometry(len + 1.0, 0.06, 1.35),
         new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 })
       );
-      qPad.position.set((startX + endX) * 0.5, 0.045, slots[0].z);
+      qPad.position.set(midX, 0.045, midZ);
+      qPad.rotation.y = -yaw;
       qPad.receiveShadow = true;
       grp.add(qPad);
     }
 
-    // 3. Designated Viewing Area Deck + Low Rope Boundary Rail
+    // 3. Designated Viewing Area Deck + Low Rope Boundary Rail (aligned along path-facing side)
     if (vc.viewingDeck) {
       const dk = vc.viewingDeck;
       const deck = new THREE.Mesh(
@@ -170,17 +189,23 @@ export class ViewingCounterSystem {
       deck.receiveShadow = true;
       grp.add(deck);
 
-      // Low front rail along path side (+Z edge) with entry/exit openings on left & right!
-      const railLen = dk.w - 0.8;
-      const railZ = dk.z + dk.d * 0.5;
+      const isHorizontal = dk.w >= dk.d;
+      const railLen = (isHorizontal ? dk.w : dk.d) - 0.8;
+      // Place rope rail on the road-facing side (away from enclosure center)
+      const awayX = dk.x - spec.center.x;
+      const awayZ = dk.z - spec.center.z;
+      const railX = isHorizontal ? dk.x : dk.x + Math.sign(awayX || 1) * (dk.w * 0.5);
+      const railZ = isHorizontal ? dk.z + Math.sign(awayZ || 1) * (dk.d * 0.5) : dk.z;
+
       const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, railLen, 8), ropeMat);
-      rope.rotation.z = Math.PI / 2;
-      rope.position.set(dk.x, 0.72, railZ);
+      if (isHorizontal) rope.rotation.z = Math.PI / 2;
+      else rope.rotation.x = Math.PI / 2;
+      rope.position.set(railX, 0.72, railZ);
       grp.add(rope);
 
-      for (const px of [dk.x - railLen * 0.5, dk.x, dk.x + railLen * 0.5]) {
+      for (const offset of [-railLen * 0.5, 0, railLen * 0.5]) {
         const p = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.82, 8), postMat);
-        p.position.set(px, 0.41, railZ);
+        p.position.set(isHorizontal ? railX + offset : railX, 0.41, isHorizontal ? railZ : railZ + offset);
         p.castShadow = true;
         grp.add(p);
       }
