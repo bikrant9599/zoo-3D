@@ -20,8 +20,8 @@ export class ManagerCharacter {
     this.x = -2.5;
     this.z = -64;
     this.yaw = 0.28;
-    this.walkSpeed = 2.65;
-    this.runSpeed = 4.9;
+    this.walkSpeed = 3.8;
+    this.runSpeed = 6.8;
     this.currentSpeed = 0;
     this.isRunning = false;
     this.walkPhase = 0;
@@ -165,17 +165,17 @@ export class ManagerCharacter {
       dirZ /= len;
 
       const targetSpeed = this.isRunning ? this.runSpeed : this.walkSpeed;
-      this.currentSpeed = damp(this.currentSpeed, targetSpeed, 12.5, dt);
+      this.currentSpeed = damp(this.currentSpeed, targetSpeed, 14.5, dt);
 
       const desiredYaw = Math.atan2(dirX, dirZ);
       const diff = Math.atan2(Math.sin(desiredYaw - this.yaw), Math.cos(desiredYaw - this.yaw));
-      this.yaw += diff * Math.min(1, dt * 10.5);
+      this.yaw += diff * Math.min(1, dt * 12.5);
 
       const nextX = this.x + dirX * this.currentSpeed * dt;
       const nextZ = this.z + dirZ * this.currentSpeed * dt;
       this.resolveAndApplyPosition(nextX, nextZ);
     } else {
-      this.currentSpeed = damp(this.currentSpeed, 0, 14, dt);
+      this.currentSpeed = damp(this.currentSpeed, 0, 16, dt);
     }
 
     this.animate(dt);
@@ -204,7 +204,7 @@ export class ManagerCharacter {
     r.root.rotation.y = this.yaw;
 
     if (isMoving) {
-      this.walkPhase += dt * (this.currentSpeed / r.heightScale) * 4.65;
+      this.walkPhase += dt * (this.currentSpeed / r.heightScale) * 4.55;
       const halfStep = Math.floor(this.walkPhase / Math.PI);
       if (halfStep !== this.lastStepHalf) {
         this.lastStepHalf = halfStep;

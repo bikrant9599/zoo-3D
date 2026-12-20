@@ -142,21 +142,59 @@ export function createTextureLibrary() {
     textures.fenceMesh = tex;
   }
 
-  // 4. Grass / Terrain Micro-detail Texture
+  // 4. Realistic Meadow Grass & Soil Micro-detail Texture + Bump
   {
     const [c, ctx] = makeCanvas(512, 512);
-    ctx.fillStyle = '#8b9b56';
+    const [b, bctx] = makeCanvas(512, 512);
+    // Bright neutral-green base so vertex colors remain vibrant and natural
+    ctx.fillStyle = '#c8d6b8';
     ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 16000; i++) {
+    bctx.fillStyle = '#707070';
+    bctx.fillRect(0, 0, 512, 512);
+
+    // Soft organic moss / soil patches
+    for (let i = 0; i < 120; i++) {
       const x = Math.random() * 512;
       const y = Math.random() * 512;
-      const r = Math.random();
-      if (r < 0.33) ctx.fillStyle = 'rgba(110, 138, 62, 0.32)';
-      else if (r < 0.66) ctx.fillStyle = 'rgba(162, 148, 86, 0.25)';
-      else ctx.fillStyle = 'rgba(65, 92, 40, 0.28)';
-      ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
+      const r = 14 + Math.random() * 28;
+      const rg = ctx.createRadialGradient(x, y, 2, x, y, r);
+      const isRich = Math.random() > 0.35;
+      rg.addColorStop(0, isRich ? 'rgba(92, 138, 64, 0.24)' : 'rgba(155, 136, 94, 0.16)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
     }
-    textures.terrainDetail = makeTexture(c, 26, 26, true);
+
+    // Thousands of fine directional grass blades & clover flecks
+    for (let i = 0; i < 22000; i++) {
+      const x = Math.random() * 512;
+      const y = Math.random() * 512;
+      const ang = (Math.random() - 0.5) * 1.4;
+      const len = 3 + Math.random() * 6;
+      const r = Math.random();
+      ctx.strokeStyle = r < 0.42
+        ? 'rgba(84, 132, 56, 0.38)'
+        : r < 0.8
+          ? 'rgba(148, 178, 96, 0.34)'
+          : 'rgba(62, 98, 42, 0.36)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.sin(ang) * len, y + Math.cos(ang) * len);
+      ctx.stroke();
+
+      bctx.strokeStyle = r < 0.5 ? 'rgba(205, 205, 205, 0.35)' : 'rgba(55, 55, 55, 0.35)';
+      bctx.lineWidth = 1.1;
+      bctx.beginPath();
+      bctx.moveTo(x, y);
+      bctx.lineTo(x + Math.sin(ang) * len, y + Math.cos(ang) * len);
+      bctx.stroke();
+    }
+
+    textures.terrainDetail = makeTexture(c, 34, 34, true);
+    textures.terrainBump = makeTexture(b, 34, 34, false);
   }
 
   // 5. Asphalt Parking Lot Texture

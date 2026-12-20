@@ -155,7 +155,7 @@ export class ViewingCounterSystem {
         new THREE.BoxGeometry(len + 1.2, 0.06, 1.4),
         new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 })
       );
-      qPad.position.set((startX + endX) * 0.5, 0.03, slots[0].z);
+      qPad.position.set((startX + endX) * 0.5, 0.045, slots[0].z);
       qPad.receiveShadow = true;
       grp.add(qPad);
     }
@@ -167,7 +167,7 @@ export class ViewingCounterSystem {
         new THREE.BoxGeometry(dk.w, 0.08, dk.d),
         new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#8d6542', roughness: 0.85 })
       );
-      deck.position.set(dk.x, 0.04, dk.z);
+      deck.position.set(dk.x, 0.06, dk.z);
       deck.receiveShadow = true;
       grp.add(deck);
 

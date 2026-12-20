@@ -48,16 +48,22 @@ export class ZooArchitecture {
       bumpMap: this.textures.pathBump,
       bumpScale: 0.04,
       roughness: 0.86,
-      metalness: 0.04
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
     });
 
     const curbMat = new THREE.MeshStandardMaterial({
       color: '#6b7073',
-      roughness: 0.9
+      roughness: 0.92
     });
 
-    for (const route of PATH_ROUTES) {
-      const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, 0.05, z));
+    PATH_ROUTES.forEach((route, routeIdx) => {
+      // Unique micro-elevation per route eliminates 100% of road-overlap Z-fighting!
+      const roadY = 0.062 + routeIdx * 0.0035;
+      const curbY = roadY - 0.012;
+      const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, roadY, z));
       const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
       const length = curve.getLength();
       const segs = Math.max(12, Math.ceil(length * 1.4));
@@ -81,16 +87,16 @@ export class ZooArchitecture {
         const rx = pt.x + norm.x * halfW;
         const rz = pt.z + norm.z * halfW;
 
-        positions.push(lx, 0.05, lz, rx, 0.05, rz);
+        positions.push(lx, roadY, lz, rx, roadY, rz);
         const uCoord = (t * length) / 5.0;
         uvs.push(0, uCoord, 1, uCoord);
 
-        // Curbs (left & right raised bevel strips)
-        const clx = pt.x - norm.x * (halfW + 0.25);
-        const clz = pt.z - norm.z * (halfW + 0.25);
-        const crx = pt.x + norm.x * (halfW + 0.25);
-        const crz = pt.z + norm.z * (halfW + 0.25);
-        curbPos.push(clx, 0.09, clz, lx, 0.09, lz, rx, 0.09, rz, crx, 0.09, crz);
+        // Granite curb shoulders tucked cleanly under roadY so curbs never slice across intersections!
+        const clx = pt.x - norm.x * (halfW + 0.32);
+        const clz = pt.z - norm.z * (halfW + 0.32);
+        const crx = pt.x + norm.x * (halfW + 0.32);
+        const crz = pt.z + norm.z * (halfW + 0.32);
+        curbPos.push(clx, curbY, clz, lx, curbY, lz, rx, curbY, rz, crx, curbY, crz);
 
         if (i < segs) {
           const a = i * 2;
@@ -119,24 +125,30 @@ export class ZooArchitecture {
       const curbMesh = new THREE.Mesh(curbGeo, curbMat);
       curbMesh.receiveShadow = true;
       this.scene.add(curbMesh);
-    }
+    });
 
-    // Add circular stone plazas at key intersections so joins look seamless (strictly clear of fences)
+    // Circular stone plazas at every junction above all road ribbons (zero Z-fighting & seamless joins!)
     const plazaSpots = [
       { x: 0, z: -72, r: 7.2 },
+      { x: 0, z: -58, r: 4.5 },
       { x: -10, z: -52, r: 5.2 },
+      { x: 14, z: -50.2, r: 3.8 },
+      { x: 34.5, z: -49.2, r: 3.8 },
       { x: -15, z: -12, r: 4.4 },
       { x: 28, z: 12, r: 4.4 },
+      { x: 27.5, z: 31, r: 4.2 },
       { x: 0, z: 32, r: 4.0 },
+      { x: -28, z: 32.5, r: 4.4 },
+      { x: -38, z: 62, r: 4.2 },
       { x: 46, z: 62, r: 13.5 } // Food court patio!
     ];
-    for (const p of plazaSpots) {
+    plazaSpots.forEach((p, idx) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(p.r, 28), pathMat);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(p.x, 0.055, p.z);
+      m.position.set(p.x, 0.106 + idx * 0.0005, p.z);
       m.receiveShadow = true;
       this.scene.add(m);
-    }
+    });
   }
 
   buildParkingLot() {
@@ -271,8 +283,8 @@ export class ZooArchitecture {
       bumpScale: 0.03,
       roughness: 0.86
     });
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(22, 0.1, 30), padMat);
-    pad.position.set(0, 0.03, -87);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(22, 0.08, 29), padMat);
+    pad.position.set(0, 0.015, -87.5);
     pad.receiveShadow = true;
     grp.add(pad);
 

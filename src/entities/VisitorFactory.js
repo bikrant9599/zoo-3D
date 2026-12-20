@@ -47,14 +47,128 @@ function createFabricTexture(baseHex, pattern = 'weave') {
   return tex;
 }
 
+function createContactShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(8, 14, 10, 0.58)');
+  g.addColorStop(0.55, 'rgba(8, 14, 10, 0.26)');
+  g.addColorStop(1, 'rgba(8, 14, 10, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createLatheProfile(points, radialSegs = 12) {
+  const vecs = points.map(([r, y]) => new THREE.Vector2(r, y));
+  const geo = new THREE.LatheGeometry(vecs, radialSegs);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class VisitorFactory {
   constructor() {
     this.fabricCache = new Map();
-    // Pre-build reusable smooth human geometries
-    this.headGeo = new THREE.SphereGeometry(0.118, 14, 12);
-    this.headGeo.scale(0.88, 1.05, 0.96);
+    // Pre-build reusable anatomical human geometries (shared across all NPCs for 60 FPS)
+    this.headGeo = new THREE.SphereGeometry(0.118, 16, 14);
+    this.headGeo.scale(0.86, 1.06, 0.95);
 
-    this.neckGeo = new THREE.CylinderGeometry(0.052, 0.058, 0.1, 10);
+    this.neckGeo = createLatheProfile([
+      [0.058, 0.0],
+      [0.050, 0.05],
+      [0.048, 0.105]
+    ], 12);
+
+    // Sculpted anatomical torso (hips -> waist -> ribcage -> tapered shoulder slope)
+    this.torsoGeo = createLatheProfile([
+      [0.001, 0.0],
+      [0.145, 0.015],
+      [0.132, 0.11],
+      [0.158, 0.25],
+      [0.184, 0.37],
+      [0.172, 0.43],
+      [0.115, 0.47],
+      [0.056, 0.485],
+      [0.001, 0.488]
+    ], 16);
+
+    // Safari vest silhouette wrapping smoothly over torso
+    this.vestGeo = createLatheProfile([
+      [0.001, -0.01],
+      [0.162, 0.01],
+      [0.152, 0.12],
+      [0.178, 0.26],
+      [0.200, 0.38],
+      [0.182, 0.44],
+      [0.118, 0.468],
+      [0.088, 0.472]
+    ], 16);
+
+    // Sculpted limbs (origin at top pivot, extending downward along -Y)
+    this.upperArmGeo = createLatheProfile([
+      [0.001, 0.032],
+      [0.048, 0.018],
+      [0.051, -0.03],
+      [0.044, -0.14],
+      [0.037, -0.265],
+      [0.001, -0.275]
+    ], 12);
+
+    this.foreArmGeo = createLatheProfile([
+      [0.001, 0.018],
+      [0.037, 0.0],
+      [0.040, -0.055],
+      [0.032, -0.16],
+      [0.025, -0.248],
+      [0.001, -0.255]
+    ], 12);
+
+    this.thighGeo = createLatheProfile([
+      [0.001, 0.03],
+      [0.072, 0.0],
+      [0.074, -0.07],
+      [0.064, -0.23],
+      [0.051, -0.405],
+      [0.001, -0.415]
+    ], 12);
+
+    this.shinGeo = createLatheProfile([
+      [0.001, 0.02],
+      [0.050, 0.0],
+      [0.055, -0.10],
+      [0.047, -0.21],
+      [0.035, -0.385],
+      [0.001, -0.395]
+    ], 12);
+
+    // Rounded shoe & sole
+    this.shoeGeo = new THREE.CapsuleGeometry(0.041, 0.095, 6, 10);
+    this.shoeGeo.rotateX(Math.PI / 2);
+    this.shoeGeo.scale(1.02, 0.72, 1.0);
+
+    this.soleGeo = new THREE.CapsuleGeometry(0.043, 0.098, 4, 10);
+    this.soleGeo.rotateX(Math.PI / 2);
+    this.soleGeo.scale(1.04, 0.25, 1.02);
+
+    this.earGeo = new THREE.SphereGeometry(0.02, 8, 8);
+    this.earGeo.scale(0.55, 1.25, 0.75);
+
+    this.contactShadowGeo = new THREE.CircleGeometry(0.25, 16);
+    this.contactShadowGeo.rotateX(-Math.PI / 2);
+    this.contactShadowMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+
     this.eyeScleraGeo = new THREE.SphereGeometry(0.017, 8, 8);
     this.eyeIrisGeo = new THREE.SphereGeometry(0.011, 8, 8);
     this.noseGeo = new THREE.ConeGeometry(0.016, 0.042, 6);
@@ -112,16 +226,22 @@ export class VisitorFactory {
     const soleMat = new THREE.MeshStandardMaterial({ color: '#e6e4de', roughness: 0.9 });
 
     const root = new THREE.Group();
+
+    // Soft ground contact shadow disc anchoring feet onto paths & grass
+    const contactShadow = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
+    contactShadow.position.y = 0.014;
+    root.add(contactShadow);
+
     const pelvisPivot = new THREE.Group();
-    // Leg length = thigh(0.41) + shin(0.40) + ankle/shoe(0.08) = 0.89m at scale 1.0 -> exact floor contact!
+    // Leg length = thigh(0.41) + shin(0.39) + ankle/shoe(0.09) = 0.89m at scale 1.0 -> exact floor contact!
     const hipHeight = 0.89;
     pelvisPivot.position.y = hipHeight;
     root.add(pelvisPivot);
 
     // Pelvis / Hips
-    const hipWidth = gender === 'female' ? 0.165 : 0.155;
-    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(hipWidth * buildWidth, 12, 10), pantsMat);
-    pelvis.scale.set(1.06, 0.72, 0.78);
+    const hipWidth = gender === 'female' ? 0.162 : 0.15;
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(hipWidth * buildWidth, 14, 12), pantsMat);
+    pelvis.scale.set(1.04, 0.72, 0.76);
     pelvis.castShadow = true;
     pelvisPivot.add(pelvis);
 
@@ -129,7 +249,7 @@ export class VisitorFactory {
     const wearsSkirt = (gender === 'female' || gender === 'girl') && seedIdx % 3 === 0;
     if (wearsSkirt) {
       const skirt = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.155 * buildWidth, 0.24 * buildWidth, 0.34, 14),
+        new THREE.CylinderGeometry(0.148 * buildWidth, 0.23 * buildWidth, 0.34, 16),
         this.getFabricMat(topHex, 'weave', 0.84)
       );
       skirt.position.y = -0.14;
@@ -137,31 +257,23 @@ export class VisitorFactory {
       pelvisPivot.add(skirt);
     }
 
-    // Spine & Upper Torso
+    // Spine & Sculpted Upper Torso
     const spinePivot = new THREE.Group();
-    spinePivot.position.y = 0.05;
+    spinePivot.position.y = 0.04;
     pelvisPivot.add(spinePivot);
 
-    const shoulderW = (gender === 'female' ? 0.185 : 0.215) * buildWidth;
-    const waistW = (gender === 'female' ? 0.13 : 0.155) * buildWidth;
-    const torsoMesh = new THREE.Mesh(new THREE.CylinderGeometry(shoulderW, waistW, 0.44, 12), topMat);
-    torsoMesh.scale.set(1.0, 1.0, 0.66);
-    torsoMesh.position.y = 0.24;
+    const shoulderW = (gender === 'female' ? 0.18 : 0.205) * buildWidth;
+    const torsoScaleX = (gender === 'female' ? 0.94 : 1.08) * buildWidth;
+    const torsoMesh = new THREE.Mesh(this.torsoGeo, topMat);
+    torsoMesh.scale.set(torsoScaleX, 1.0, 0.72 * buildWidth);
     torsoMesh.castShadow = true;
     torsoMesh.receiveShadow = true;
     spinePivot.add(torsoMesh);
 
-    // Rounded shoulders cap
-    const shoulders = new THREE.Mesh(new THREE.SphereGeometry(shoulderW * 0.96, 12, 10), topMat);
-    shoulders.scale.set(1.05, 0.42, 0.64);
-    shoulders.position.y = 0.44;
-    shoulders.castShadow = true;
-    spinePivot.add(shoulders);
-
-    // Jacket collar / lapel or scarf detail
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.02, 6, 12), topMat);
+    // Subtle fitted shirt collar
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.016, 8, 14), topMat);
     collar.rotation.x = Math.PI / 2;
-    collar.position.y = 0.47;
+    collar.position.y = 0.468;
     spinePivot.add(collar);
 
     // Accessories: Backpack OR Crossbody Handbag
@@ -189,17 +301,24 @@ export class VisitorFactory {
     spinePivot.add(neckPivot);
 
     const neck = new THREE.Mesh(this.neckGeo, skinMat);
-    neck.position.y = 0.04;
+    neck.position.y = -0.005;
     neckPivot.add(neck);
 
     const headPivot = new THREE.Group();
-    headPivot.position.y = 0.11;
+    headPivot.position.y = 0.105;
     neckPivot.add(headPivot);
 
     const headMesh = new THREE.Mesh(this.headGeo, skinMat);
     headMesh.position.y = 0.08;
     headMesh.castShadow = true;
     headPivot.add(headMesh);
+
+    // Ears
+    for (const s of [-1, 1]) {
+      const ear = new THREE.Mesh(this.earGeo, skinMat);
+      ear.position.set(s * 0.101, 0.078, -0.005);
+      headPivot.add(ear);
+    }
 
     // Facial features (nose, eyes, eyebrows, ears)
     const nose = new THREE.Mesh(this.noseGeo, skinMat);
@@ -252,7 +371,7 @@ export class VisitorFactory {
     this.addHairAndHat(headPivot, hairMat, { isChild, gender, seedIdx, topHex });
 
     // Articulated Arms (Shoulder -> Upper Arm -> Elbow/Forearm -> Hand + Phone/Camera)
-    const armOffsetX = shoulderW + 0.016;
+    const armOffsetX = shoulderW * 0.94;
     const armL = this.buildArm(-1, armOffsetX, topMat, skinMat, isChild);
     const armR = this.buildArm(1, armOffsetX, topMat, skinMat, isChild);
     spinePivot.add(armL.shoulderPivot, armR.shoulderPivot);
@@ -380,20 +499,17 @@ export class VisitorFactory {
 
   buildArm(side, offsetX, sleeveMat, skinMat, isChild) {
     const shoulderPivot = new THREE.Group();
-    shoulderPivot.position.set(offsetX * side, 0.42, 0);
+    shoulderPivot.position.set(offsetX * side, 0.405, 0);
 
     const upperLen = 0.27;
     const foreLen = 0.25;
 
-    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), sleeveMat);
+    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), sleeveMat);
+    shoulderCap.scale.set(0.95, 1.0, 0.92);
     shoulderCap.castShadow = true;
     shoulderPivot.add(shoulderCap);
 
-    const upperMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.046, 0.039, upperLen, 8),
-      sleeveMat
-    );
-    upperMesh.position.y = -upperLen * 0.5;
+    const upperMesh = new THREE.Mesh(this.upperArmGeo, sleeveMat);
     upperMesh.castShadow = true;
     shoulderPivot.add(upperMesh);
 
@@ -401,17 +517,13 @@ export class VisitorFactory {
     elbowPivot.position.y = -upperLen;
     shoulderPivot.add(elbowPivot);
 
-    const foreMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.037, 0.029, foreLen, 8),
-      isChild ? sleeveMat : skinMat
-    );
-    foreMesh.position.y = -foreLen * 0.5;
+    const foreMesh = new THREE.Mesh(this.foreArmGeo, isChild ? sleeveMat : skinMat);
     foreMesh.castShadow = true;
     elbowPivot.add(foreMesh);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), skinMat);
-    hand.scale.set(0.8, 1.15, 0.65);
-    hand.position.y = -foreLen - 0.02;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), skinMat);
+    hand.scale.set(0.76, 1.22, 0.62);
+    hand.position.y = -foreLen - 0.016;
     elbowPivot.add(hand);
 
     return { shoulderPivot, elbowPivot, hand };
@@ -424,11 +536,7 @@ export class VisitorFactory {
     const thighLen = 0.41;
     const shinLen = 0.39;
 
-    const thighMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.068, 0.054, thighLen, 9),
-      pantsMat
-    );
-    thighMesh.position.y = -thighLen * 0.5;
+    const thighMesh = new THREE.Mesh(this.thighGeo, pantsMat);
     thighMesh.castShadow = true;
     hipPivot.add(thighMesh);
 
@@ -436,11 +544,7 @@ export class VisitorFactory {
     kneePivot.position.y = -thighLen;
     hipPivot.add(kneePivot);
 
-    const shinMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.052, 0.039, shinLen, 9),
-      bareLowerLeg ? skinMat : pantsMat
-    );
-    shinMesh.position.y = -shinLen * 0.5;
+    const shinMesh = new THREE.Mesh(this.shinGeo, bareLowerLeg ? skinMat : pantsMat);
     shinMesh.castShadow = true;
     kneePivot.add(shinMesh);
 
@@ -448,14 +552,14 @@ export class VisitorFactory {
     anklePivot.position.y = -shinLen;
     kneePivot.add(anklePivot);
 
-    // Realistic Sneaker / Shoe with Sole
-    const shoeUpper = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.058, 0.185), shoeMat);
-    shoeUpper.position.set(0, -0.038, 0.04);
+    // Sculpted Rounded Sneaker / Shoe with Sole
+    const shoeUpper = new THREE.Mesh(this.shoeGeo, shoeMat);
+    shoeUpper.position.set(0, -0.038, 0.038);
     shoeUpper.castShadow = true;
     anklePivot.add(shoeUpper);
 
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.018, 0.192), soleMat);
-    sole.position.set(0, -0.068, 0.04);
+    const sole = new THREE.Mesh(this.soleGeo, soleMat);
+    sole.position.set(0, -0.064, 0.038);
     anklePivot.add(sole);
 
     return { hipPivot, kneePivot, anklePivot };
@@ -471,19 +575,18 @@ export class VisitorFactory {
     const badgeMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.3, metalness: 0.65 });
     const strapMat = new THREE.MeshStandardMaterial({ color: '#1b6b7a', roughness: 0.6 });
 
-    const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.185, 0.43, 12), vestMat);
-    vest.scale.set(1.03, 1.0, 0.72);
-    vest.position.y = 0.24;
+    const vest = new THREE.Mesh(this.vestGeo, vestMat);
+    vest.scale.set(1.09, 1.0, 0.76);
     vest.castShadow = true;
     spinePivot.add(vest);
 
     // Manager ID Badge & Lanyard
-    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.015), badgeMat);
-    badge.position.set(0.08, 0.31, 0.145);
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.015), badgeMat);
+    badge.position.set(0.078, 0.295, 0.145);
     spinePivot.add(badge);
 
-    const lanyard = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.16, 0.012), strapMat);
-    lanyard.position.set(0.08, 0.4, 0.135);
+    const lanyard = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.15, 0.012), strapMat);
+    lanyard.position.set(0.078, 0.385, 0.132);
     spinePivot.add(lanyard);
 
     // Manager Ranger/Field Hat (subtle dark olive cap for clear silhouette from 3rd person!)

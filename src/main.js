@@ -1,9 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 import { WorldState } from './core/WorldState.js';
 import { AudioSystem } from './core/AudioSystem.js';
@@ -31,10 +26,10 @@ class ZooTycoonApp {
     this.activeZone = null;
     this.lastPromptKey = '';
     this.markerRings = [];
+    this._hudCache = {};
 
     this.initRendererAndScene();
     this.buildWorld();
-    this.initPostProcessing();
     this.bindUI();
     this.showToast('👋 Walk with WASD, collect cash at Entry & Rabbit Counters, and care for your Rabbits!');
     this.animate();
@@ -47,14 +42,15 @@ class ZooTycoonApp {
       powerPreference: 'high-performance'
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.4, 900);
+    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.65, 900);
   }
 
   buildWorld() {
@@ -103,27 +99,6 @@ class ZooTycoonApp {
     }
   }
 
-  initPostProcessing() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-
-    try {
-      this.aoPass = new GTAOPass(this.scene, this.camera, w, h);
-      this.aoPass.output = GTAOPass.OUTPUT.Default;
-      this.aoPass.blendIntensity = 0.5;
-      this.aoPass.updateGtaoMaterial({ radius: 0.45, samples: 12, distanceFallOff: 1.0, scale: 1.0 });
-      this.composer.addPass(this.aoPass);
-    } catch {
-      this.aoPass = null;
-    }
-
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.55, 0.9);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
-  }
-
   bindUI() {
     // Unlock environmental Web Audio on first user input
     const unlockAudio = () => {
@@ -138,8 +113,6 @@ class ZooTycoonApp {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
-      this.composer.setSize(w, h);
-      if (this.aoPass) this.aoPass.setSize(w, h);
     });
 
     // Camera view toggle (Third-Person <-> Aerial)
@@ -385,18 +358,36 @@ class ZooTycoonApp {
   }
 
   updateHUD() {
-    document.getElementById('ui-cash').textContent = `₹${this.worldState.cash.toLocaleString()}`;
+    const c = this._hudCache;
+    const cashStr = `₹${this.worldState.cash.toLocaleString()}`;
+    if (c.cash !== cashStr) {
+      c.cash = cashStr;
+      document.getElementById('ui-cash').textContent = cashStr;
+    }
 
     const entryCash = this.worldState.ticketCounterCash;
     const viewCash = this.worldState.getTotalViewingCash();
     const counterCash = entryCash + viewCash;
-    document.getElementById('ui-uncollected').innerHTML = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()})</small>`;
-    document.getElementById('pill-uncollected').classList.toggle('has-cash', counterCash > 0);
+    const uncollectedHtml = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()})</small>`;
+    if (c.uncollected !== uncollectedHtml) {
+      c.uncollected = uncollectedHtml;
+      document.getElementById('ui-uncollected').innerHTML = uncollectedHtml;
+      document.getElementById('pill-uncollected').classList.toggle('has-cash', counterCash > 0);
+    }
 
     const inside = this.visitorSystem.getInsideCount();
     const q = this.visitorSystem.getQueueCount();
-    document.getElementById('ui-visitors').innerHTML = `${inside} <small>(${q} queue)</small>`;
-    document.getElementById('ui-animals').textContent = `${this.animalSystem.animals.length}`;
+    const visHtml = `${inside} <small>(${q} queue)</small>`;
+    if (c.visitors !== visHtml) {
+      c.visitors = visHtml;
+      document.getElementById('ui-visitors').innerHTML = visHtml;
+    }
+
+    const animalsStr = `${this.animalSystem.animals.length}`;
+    if (c.animals !== animalsStr) {
+      c.animals = animalsStr;
+      document.getElementById('ui-animals').textContent = animalsStr;
+    }
 
     const t = this.worldState.timeOfDay;
     const h24 = Math.floor(t) % 24;
@@ -404,9 +395,17 @@ class ZooTycoonApp {
     const ampm = h24 >= 12 ? 'PM' : 'AM';
     const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
     const pad = mins < 10 ? `0${mins}` : mins;
-    document.getElementById('ui-time-label').textContent = `${h12}:${pad} ${ampm}`;
-    document.getElementById('ui-time-icon').textContent = '☀️';
-    document.getElementById('ui-day-label').textContent = `Day ${this.worldState.day}`;
+    const timeStr = `${h12}:${pad} ${ampm}`;
+    if (c.time !== timeStr) {
+      c.time = timeStr;
+      document.getElementById('ui-time-label').textContent = timeStr;
+    }
+    const dayStr = `Day ${this.worldState.day}`;
+    if (c.day !== dayStr) {
+      c.day = dayStr;
+      document.getElementById('ui-day-label').textContent = dayStr;
+      document.getElementById('ui-time-icon').textContent = '☀️';
+    }
   }
 
   animate() {
@@ -457,7 +456,7 @@ class ZooTycoonApp {
 
     this.updateInteractionPromptUI();
     this.updateHUD();
-    this.composer.render();
+    this.renderer.render(this.scene, this.camera);
   }
 }
 

@@ -42,12 +42,12 @@ export class EnvironmentSystem {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
 
-    const lushGrass = new THREE.Color('#4f7932');
-    const warmMeadow = new THREE.Color('#6c8b3c');
-    const goldenMountain = new THREE.Color('#b5903b');
+    const lushGrass = new THREE.Color('#4f8034');
+    const warmMeadow = new THREE.Color('#69943e');
+    const goldenMountain = new THREE.Color('#b8953e');
     const wetShore = new THREE.Color('#7a6a4b');
     const deepMud = new THREE.Color('#4b4232');
-    const parkGrass = new THREE.Color('#5a8637');
+    const parkGrass = new THREE.Color('#5a9239');
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -108,8 +108,8 @@ export class EnvironmentSystem {
 
     const mat = new THREE.MeshStandardMaterial({
       map: this.textures.terrainDetail,
-      bumpMap: this.textures.terrainDetail,
-      bumpScale: 0.045,
+      bumpMap: this.textures.terrainBump || this.textures.terrainDetail,
+      bumpScale: 0.06,
       vertexColors: true,
       roughness: 0.92,
       metalness: 0.02
@@ -351,13 +351,13 @@ export class EnvironmentSystem {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 360;
-    const d = 148;
+    this.sunLight.shadow.camera.far = 320;
+    const d = 122;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
 

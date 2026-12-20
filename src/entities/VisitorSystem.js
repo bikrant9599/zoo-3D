@@ -135,8 +135,8 @@ export class VisitorSystem {
     this.scene.add(rig.root);
 
     const nameList = rig.isChild ? CHILD_NAMES : rig.gender === 'female' ? FEMALE_NAMES : MALE_NAMES;
-    // Responsive yet natural human walking speeds (m/s)
-    const baseSpeed = rig.isChild ? 1.55 + Math.random() * 0.25 : 1.65 + Math.random() * 0.3;
+    // Brisk, lively, natural human walking speeds (m/s)
+    const baseSpeed = rig.isChild ? 2.35 + Math.random() * 0.3 : 2.55 + Math.random() * 0.4;
 
     const personalities = ['curious', 'photographer', 'relaxed', 'energetic'];
     const personality = personalities[seed % personalities.length];
@@ -336,7 +336,7 @@ export class VisitorSystem {
 
         if (dist > 0.28) {
           // Faster responsive queue step-up when slot ahead frees up!
-          targetMoveSpeed = v.baseSpeed * 1.15;
+          targetMoveSpeed = v.baseSpeed * 1.25;
           this.steerMove(v, targetSlot.x, targetSlot.z, targetMoveSpeed, dt, false);
         } else {
           if (v.queueSlotIdx < QUEUE_SLOTS.length - 1) {
@@ -357,7 +357,7 @@ export class VisitorSystem {
             }
           } else {
             v.mode = 'paying';
-            v.payTimer = 0.75;
+            v.payTimer = 0.45;
             v.phoneBlend = 0;
           }
         }
@@ -387,7 +387,7 @@ export class VisitorSystem {
           const slot = vc.queueSlots[v.vcSlotIdx];
           const dist = Math.hypot(slot.x - v.x, slot.z - v.z);
           if (dist > 0.28) {
-            targetMoveSpeed = v.baseSpeed * 1.08;
+            targetMoveSpeed = v.baseSpeed * 1.25;
             this.steerMove(v, slot.x, slot.z, targetMoveSpeed, dt, false);
           } else {
             const occ = vcOccupied[enc.id] || (vcOccupied[enc.id] = new Set());
@@ -404,7 +404,7 @@ export class VisitorSystem {
               }
             } else {
               v.mode = 'vc_paying';
-              v.payTimer = 0.65;
+              v.payTimer = 0.45;
             }
           }
         }
@@ -649,7 +649,7 @@ export class VisitorSystem {
       }
 
       // Smoothly accelerate/decelerate ground speed
-      v.currentSpeed = damp(v.currentSpeed, targetMoveSpeed, 10.5, dt);
+      v.currentSpeed = damp(v.currentSpeed, targetMoveSpeed, 12.5, dt);
     }
 
     // O(N) Spatial Hash Hard Separation: prevents any two humans (or Manager + Guest) from overlapping!
@@ -783,7 +783,7 @@ export class VisitorSystem {
 
     const desiredYaw = Math.atan2(vx, vz);
     const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
-    v.yaw += diff * Math.min(1, dt * 7.2);
+    v.yaw += diff * Math.min(1, dt * 8.5);
 
     const actualSpeed = Math.min(speed * 1.12, Math.hypot(vx, vz));
     const prevX = v.x;
@@ -826,7 +826,7 @@ export class VisitorSystem {
 
     // Synchronize stride phase directly to actual ground speed -> zero foot sliding!
     if (isMoving) {
-      v.walkPhase += dt * (v.currentSpeed / r.heightScale) * 4.65;
+      v.walkPhase += dt * (v.currentSpeed / r.heightScale) * 4.55;
     }
 
     // Natural head look-around timer when standing/walking/sitting
