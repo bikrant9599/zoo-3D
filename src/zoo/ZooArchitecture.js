@@ -404,16 +404,21 @@ export class ZooArchitecture {
       grp.add(arm);
     }
 
-    // 4. Long Zig-Zag Customer Waiting Queue Stanchions & Barriers!
+    // 4. Long Zig-Zag Customer Waiting Queue Stanchions & Open Central Entrance Gate
     const postMat = new THREE.MeshStandardMaterial({ color: '#1b5f73', metalness: 0.6, roughness: 0.35 });
     const railMat = new THREE.MeshStandardMaterial({ color: '#e3a634', roughness: 0.45 });
 
     const rails = [
-      { z: -98.5, x0: -7.2, x1: 7.2 },
-      { z: -94.5, x0: -7.2, x1: 5.0 },
-      { z: -90.5, x0: -5.0, x1: 7.2 },
-      { z: -86.5, x0: -7.2, x1: 5.0 },
-      { z: -82.5, x0: -3.2, x1: 7.2 }
+      // South Entrance Boundary at z = -98.5: TWO clean wings leaving a 4.2m central entrance opening (x: -2.1 .. +2.1)
+      { z: -98.5, x0: -7.2, x1: -2.1 },
+      { z: -98.5, x0: 2.1, x1: 7.2 },
+      // Serpentine interior queue dividers (completely clear of all turn openings)
+      { z: -94.5, x0: -4.4, x1: 7.2 },
+      { z: -90.5, x0: -7.2, x1: 4.4 },
+      { z: -86.5, x0: -4.4, x1: 7.2 },
+      // North Ticket Counter exit boundary at z = -82.5 (3.6m opening at x: -3.2 .. +0.4)
+      { z: -82.5, x0: -7.2, x1: -3.2 },
+      { z: -82.5, x0: 0.4, x1: 7.2 }
     ];
     for (const r of rails) {
       const len = Math.abs(r.x1 - r.x0);
@@ -424,25 +429,52 @@ export class ZooArchitecture {
       bar.castShadow = true;
       grp.add(bar);
 
-      for (let px = r.x0; px <= r.x1 + 0.01; px += len / 4) {
+      const segs = Math.max(2, Math.round(len / 2.6));
+      for (let i = 0; i <= segs; i++) {
+        const px = r.x0 + (r.x1 - r.x0) * (i / segs);
         const st = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.0, 8), postMat);
         st.position.set(px, 0.5, r.z);
         st.castShadow = true;
         grp.add(st);
       }
     }
-    // Side queue boundaries
+
+    // Side queue boundaries (left/right outer rails + right-side entry chute guide rail x=2.1)
     for (const sx of [-7.2, 7.2]) {
       const sideBar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 16, 8), railMat);
       sideBar.rotation.x = Math.PI / 2;
       sideBar.position.set(sx, 0.92, -90.5);
       grp.add(sideBar);
     }
+    const entryGuideBar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 4.0, 8), railMat);
+    entryGuideBar.rotation.x = Math.PI / 2;
+    entryGuideBar.position.set(2.1, 0.92, -96.5);
+    grp.add(entryGuideBar);
 
-    // Queue Shade Canopy Pergola beams
+    // Welcoming Queue Entrance Gateway Archway directly aligned with parking_walk (x: -2.1 .. +2.1, z = -98.5)
+    const archMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#5c3d28', roughness: 0.8 });
+    for (const gx of [-2.1, 2.1]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.95, 0.26), archMat);
+      pillar.position.set(gx, 1.48, -98.5);
+      pillar.castShadow = true;
+      grp.add(pillar);
+    }
+    const gateHeader = new THREE.Mesh(new THREE.BoxGeometry(4.65, 0.28, 0.32), archMat);
+    gateHeader.position.set(0, 2.95, -98.5);
+    gateHeader.castShadow = true;
+    grp.add(gateHeader);
+
+    const entryBanner = new THREE.Mesh(
+      new THREE.BoxGeometry(3.4, 0.68, 0.14),
+      new THREE.MeshBasicMaterial({ map: makeSignTexture('ZOO ENTRANCE', 'TICKET QUEUE', '#18404d', '#f5b942') })
+    );
+    entryBanner.position.set(0, 3.25, -98.5);
+    grp.add(entryBanner);
+
+    // Outer Pergola Corner Columns (placed outside walkway edge so they never obstruct entrance view or path)
     const pergolaMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b4930', roughness: 0.85 });
-    for (const px of [-7.4, 7.4]) {
-      for (const pz of [-98, -86]) {
+    for (const px of [-7.8, 7.8]) {
+      for (const pz of [-98.8, -82.2]) {
         const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.4, 0.32), pergolaMat);
         col.position.set(px, 1.7, pz);
         col.castShadow = true;

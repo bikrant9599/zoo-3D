@@ -250,8 +250,8 @@ export function getTerrainHeight(x, z) {
 
 // Walking path segments (curves / polylines) used both to render cobblestone paths and build visitor graph
 export const PATH_ROUTES = [
-  // Parking walkway -> Queue entry
-  { id: 'parking_walk', width: 5.2, points: [[0, -114], [0, -101]] },
+  // Parking walkway -> Open Queue Entrance
+  { id: 'parking_walk', width: 5.2, points: [[0, -114], [0, -98.5]] },
   // Dedicated Exit walkway from Gate Exit back to Parking (clears Lodge wings, Ticket Booth & Queue!)
   { id: 'exit_walk', width: 2.6, points: [[3.4, -74], [3.4, -81.2], [9.4, -81.2], [9.4, -102], [4.5, -114]] },
   // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
@@ -352,19 +352,28 @@ export const PATH_ROUTES = [
   }
 ];
 
-// Serpentine Queue Waypoints outside the Ticket Counter (Z: -99 to -79)
+// Serpentine Queue Waypoints outside the Ticket Counter (Z: -97.6 to -79.1)
+// Aligned directly with the central 4.2m entrance opening at x = 0, z = -98.5
 export const QUEUE_SLOTS = (() => {
   const slots = [];
-  // Lane 1 (entry from parking at x=-7, z=-98 -> x=7)
-  // 4 zig-zag lanes leading to ticket booths at z=-79
+  // Step straight through center opening (x = 0, z = -98.5)
+  slots.push({ x: 0, z: -97.6 });
+  slots.push({ x: 0, z: -96.5 });
+  // Lane 1: turn left along z = -96.5 (-2.0 -> -5.8)
+  for (const x of [-2.0, -3.9, -5.8]) {
+    slots.push({ x, z: -96.5 });
+  }
+  // Turn corner at left opening (x = -5.8, z = -94.5)
+  slots.push({ x: -5.8, z: -94.5 });
+
+  // Remaining zig-zag lanes (1.9m spacing, >1.35m from all side/divider rails)
   const lanes = [
-    { z: -96.5, x0: -6.5, x1: 6.5 },
-    { z: -92.5, x0: 6.5, x1: -6.5 },
-    { z: -88.5, x0: -6.5, x1: 6.5 },
-    { z: -84.5, x0: 6.5, x1: -1.5 }
+    { z: -92.5, x0: -5.8, x1: 5.8, turnZ: -90.5 },
+    { z: -88.5, x0: 5.8, x1: -5.8, turnZ: -86.5 },
+    { z: -84.5, x0: -5.8, x1: -1.5, turnZ: null }
   ];
   for (const lane of lanes) {
-    const steps = Math.max(4, Math.round(Math.abs(lane.x1 - lane.x0) / 2.15));
+    const steps = Math.max(3, Math.round(Math.abs(lane.x1 - lane.x0) / 1.95));
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       slots.push({
@@ -372,9 +381,13 @@ export const QUEUE_SLOTS = (() => {
         z: lane.z
       });
     }
+    if (lane.turnZ !== null) {
+      slots.push({ x: lane.x1, z: lane.turnZ });
+    }
   }
-  // Final approach to ticket counter (spaced cleanly clear of stanchion rail z=-82.5)
-  slots.push({ x: -1.5, z: -81.3 });
+  // Walk straight through front opening (x = -3.2..+0.4 at z = -82.5) to Ticket Counter
+  slots.push({ x: -1.5, z: -82.5 });
+  slots.push({ x: -1.5, z: -80.8 });
   slots.push({ x: -1.5, z: -79.1 });
   return slots;
 })();

@@ -28,8 +28,14 @@ function distToPath(x, z) {
 }
 
 function isInsideZooClearZone(x, z) {
-  // Parking lot + entrance queue zone
-  if (Math.abs(x) < 36 && z > -145 && z < -68) return true;
+  // Parking lot asphalt zone
+  if (Math.abs(x) < 36 && z > -145 && z < -104) return true;
+  // Entrance paved forecourt, queue, lodge wings & exit walkway
+  if (Math.abs(x) < 13.8 && z >= -104 && z < -69) return true;
+  // Rabbit viewing counter, queue & timber deck
+  if (x > 8.0 && x < 26.5 && z > -57.8 && z < -48.2) return true;
+  // Central lake boardwalk deck
+  if (Math.hypot(x - (-4), z - 5) < 5.6) return true;
   // Food court & washroom plaza
   if (x > 30 && x < 76 && z > 48 && z < 75) return true;
   // Expansion sites
@@ -37,18 +43,148 @@ function isInsideZooClearZone(x, z) {
   if (Math.hypot(x - 104, z - (-8)) < 24) return true;
   // Water bodies
   for (const w of WATER_BODIES) {
-    if (ellipseDist(x, z, w.x, w.z, w.rx * 1.15, w.rz * 1.15) < 1) return true;
+    if (ellipseDist(x, z, w.x, w.z, w.rx * 1.12, w.rz * 1.12) < 1) return true;
   }
   return false;
 }
 
-function isInsideAnyEnclosure(x, z) {
+function isInsideAnyEnclosure(x, z, margin = 0.05) {
   for (const enc of ENCLOSURE_SPECS) {
-    if (ellipseDist(x, z, enc.center.x, enc.center.z, enc.rx * 1.05, enc.rz * 1.05) < 1) {
+    if (ellipseDist(x, z, enc.center.x, enc.center.z, enc.rx + margin, enc.rz + margin) < 1) {
       return enc;
     }
   }
   return null;
+}
+
+const LANDSCAPE_AVOID_POINTS = (() => {
+  const pts = [
+    // Park benches
+    [-16.5, -53.8], [14.2, -47.2], [22.0, -46.8], [-27.8, -20],
+    [-25.8, 20], [24.5, 16], [-10, 28.5], [12, 28.5],
+    [-22, 80.5], [22, 80.5], [31.2, -22],
+    // Rabbit plaque spot
+    [20.2, -52.2],
+    // Broadleaf oaks & plaza acacia
+    [-16, -66], [11, -66], [40, -66], [11.2, -61.5], [-24, -58],
+    [4, 22], [-36, -6], [42, 41], [58, 72], [-28, -102], [28, -102], [18, 14]
+  ];
+  for (const enc of ENCLOSURE_SPECS) {
+    if (enc.fenceStyle === 'wooden') continue;
+    const toCenterAngle = Math.atan2(-enc.center.z, -enc.center.x);
+    const pa = toCenterAngle + 0.28;
+    pts.push([
+      enc.center.x + Math.cos(pa) * (enc.rx + 1.05),
+      enc.center.z + Math.sin(pa) * (enc.rz + 1.05)
+    ]);
+  }
+  return pts;
+})();
+
+function isClearForLandscaping(x, z, radius = 0.7) {
+  if (Math.abs(x) > 116 || z < -105 || z > 98) return false;
+  if (distToPath(x, z) < radius + 0.92) return false;
+  if (isInsideZooClearZone(x, z)) return false;
+  if (isInsideAnyEnclosure(x, z, radius + 0.8)) return false;
+  for (const [ax, az] of LANDSCAPE_AVOID_POINTS) {
+    if (Math.hypot(x - ax, z - az) < radius + 1.45) return false;
+  }
+  const y = getTerrainHeight(x, z);
+  if (y < 0.0 || y > 5.0) return false;
+  return true;
+}
+
+function createLeafSprayTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Branch twigs
+  ctx.strokeStyle = '#3b2e1e';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(128, 250);
+  ctx.quadraticCurveTo(126, 160, 128, 62);
+  ctx.moveTo(128, 190);
+  ctx.quadraticCurveTo(85, 145, 52, 92);
+  ctx.moveTo(128, 175);
+  ctx.quadraticCurveTo(170, 135, 204, 82);
+  ctx.stroke();
+
+  // Draw 34 realistic overlapping leaves with midribs & lighting gradients
+  const drawLeaf = (lx, ly, ang, len, wid, hue, lit) => {
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(ang);
+    const grad = ctx.createLinearGradient(0, 0, 0, -len);
+    grad.addColorStop(0, `hsl(${hue}, 44%, ${lit - 8}%)`);
+    grad.addColorStop(0.6, `hsl(${hue}, 48%, ${lit}%)`);
+    grad.addColorStop(1, `hsl(${hue + 6}, 52%, ${lit + 10}%)`);
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-wid, -len * 0.28, -wid * 0.9, -len * 0.78, 0, -len);
+    ctx.bezierCurveTo(wid * 0.9, -len * 0.78, wid, -len * 0.28, 0, 0);
+    ctx.fill();
+
+    // Central leaf vein
+    ctx.strokeStyle = `hsla(${hue + 8}, 55%, ${lit + 18}%, 0.55)`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(0, -len * 0.88);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  for (let i = 0; i < 38; i++) {
+    const row = Math.floor(i / 7);
+    const t = row / 5;
+    const cx = 128 + (Math.sin(i * 2.17) * (1.0 - t * 0.45)) * 78;
+    const cy = 225 - t * 155 + Math.cos(i * 1.73) * 14;
+    const ang = (cx - 128) * 0.012 + Math.sin(i * 3.1) * 0.55;
+    const len = 34 + (i % 4) * 7;
+    const wid = 15 + (i % 3) * 3;
+    drawLeaf(cx, cy, ang, len, wid, 102 + (i % 5) * 4, 34 + (i % 4) * 5);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createHerbLeafTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+
+  const grad = ctx.createLinearGradient(64, 128, 64, 4);
+  grad.addColorStop(0, '#3a662b');
+  grad.addColorStop(0.5, '#588c3b');
+  grad.addColorStop(1, '#79ab4d');
+  ctx.fillStyle = grad;
+
+  ctx.beginPath();
+  ctx.moveTo(64, 126);
+  ctx.bezierCurveTo(22, 92, 24, 38, 64, 4);
+  ctx.bezierCurveTo(104, 38, 106, 92, 64, 126);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(220, 245, 195, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(64, 124);
+  ctx.lineTo(64, 12);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export class VegetationSystem {
@@ -256,8 +392,8 @@ export class VegetationSystem {
     // 3. Savannah Acacia Trees (flat-top umbrella canopy for Giraffe, Zebra, Lion, Elephant!)
     this.buildAcaciaTrees();
 
-    // 4. Ornamental Garden Shrubs, Flower Bushes & Lakeside Reeds
-    this.buildGardenShrubs();
+    // 4. Realistic Landscaping: Leafy Shrubs, Roses, Marigolds, Tulips, Herbs & Lakeside Reeds
+    this.buildLandscaping();
     this.buildLakesideReeds();
   }
 
@@ -359,6 +495,7 @@ export class VegetationSystem {
       for (let k = 0; k < 3; k++) {
         const px = pt.x + (Math.random() - 0.5) * 0.55;
         const pz = pt.z + (Math.random() - 0.5) * 0.55;
+        if (distToPath(px, pz) < 0.85) continue;
         dummy.position.set(px, -0.25, pz);
         dummy.rotation.set((Math.random() - 0.5) * 0.12, Math.random() * Math.PI, (Math.random() - 0.5) * 0.12);
         dummy.scale.setScalar(0.75 + Math.random() * 0.55);
@@ -425,57 +562,514 @@ export class VegetationSystem {
     }
   }
 
-  buildGardenShrubs() {
-    const shrubGeo = new THREE.DodecahedronGeometry(0.85, 1);
-    const shrubMat = new THREE.MeshStandardMaterial({ color: '#457632', roughness: 0.88, flatShading: true });
-    this.injectWindShader(shrubMat, 1.2, 0.08);
+  buildLandscaping() {
+    const leafTex = createLeafSprayTexture();
+    const herbTex = createHerbLeafTexture();
 
-    const flowerGeo = new THREE.DodecahedronGeometry(0.28, 0);
-    const flowerMat = new THREE.MeshStandardMaterial({ color: '#e65564', roughness: 0.7 });
+    // --- A. Organic Multi-Tiered Leafy Shrubs (NO faceted polygon blobs!) ---
+    const makeBushGeo = (width, height, cards) => {
+      const geos = [];
+      for (let i = 0; i < cards; i++) {
+        const ang = (i / cards) * Math.PI * 2 + (i % 2) * 0.35;
+        const g = new THREE.PlaneGeometry(width, height, 2, 2);
+        g.translate(0, height * 0.45, 0);
+        const pos = g.attributes.position;
+        for (let v = 0; v < pos.count; v++) {
+          const px = pos.getX(v);
+          const py = pos.getY(v);
+          // Cup card slightly outward like real layered foliage sprays
+          const rNorm = Math.abs(px) / (width * 0.5);
+          const hNorm = py / height;
+          pos.setZ(v, (rNorm * 0.16 + hNorm * 0.14) * width);
+        }
+        g.rotateX(0.22 + (i % 2) * 0.18);
+        g.rotateY(ang);
+        g.translate(Math.sin(ang) * width * 0.16, (i % 3) * height * 0.06, Math.cos(ang) * width * 0.16);
+        g.computeVertexNormals();
+        geos.push(g);
+      }
+      // Subtle top horizontal crown spray
+      const top = new THREE.PlaneGeometry(width * 0.92, width * 0.92, 1, 1);
+      top.rotateX(-Math.PI / 2 + 0.12);
+      top.translate(0, height * 0.68, 0);
+      top.computeVertexNormals();
+      geos.push(top);
+      return mergeGeometriesSimple(geos);
+    };
 
-    const spots = [
-      [-10, -68], [10, -68], [-22, -55], [18, -46],
-      [-26, 2], [-26, 24], [24, 2], [24, 24],
-      [-37, 38], [34, 38], [34, 72], [58, 76], [82, 68],
-      [1, 20], [-29, 2], [65, -30], [45, -58]
+    const mediumShrubGeo = makeBushGeo(1.05, 0.92, 8);
+    const lowShrubGeo = makeBushGeo(0.76, 0.58, 6);
+
+    const shrubMat = new THREE.MeshStandardMaterial({
+      map: leafTex,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.84,
+      metalness: 0.02
+    });
+    this.injectWindShader(shrubMat, 0.95, 0.06);
+
+    // --- B. Realistic 3D Flower Geometries (Paired Stem+Leaf + Multi-Petal Bloom Head) ---
+    // 1. Rose Stem+Leaf & Layered Multi-Petal Rose Blossom
+    const makeRoseGeos = () => {
+      const foliage = [];
+      const stem = new THREE.CylinderGeometry(0.012, 0.016, 0.44, 5);
+      stem.translate(0, 0.22, 0);
+      foliage.push(stem);
+      for (let l = 0; l < 3; l++) {
+        const lf = new THREE.PlaneGeometry(0.11, 0.16, 1, 1);
+        lf.translate(0, 0.08, 0);
+        lf.rotateX(0.85);
+        lf.rotateY((l / 3) * Math.PI * 2 + 0.4);
+        lf.translate(0, 0.12 + l * 0.06, 0);
+        foliage.push(lf);
+      }
+
+      const petals = [];
+      // Inner tight bud
+      const bud = new THREE.ConeGeometry(0.036, 0.075, 7);
+      bud.rotateX(Math.PI);
+      bud.translate(0, 0.46, 0);
+      petals.push(bud);
+      // Inner whorl (5 cupped petals)
+      for (let p = 0; p < 5; p++) {
+        const pt = new THREE.SphereGeometry(0.044, 6, 5, 0, Math.PI * 0.72, 0.2, Math.PI * 0.65);
+        pt.scale(1.0, 1.25, 0.65);
+        pt.rotateX(-0.32);
+        pt.rotateY((p / 5) * Math.PI * 2);
+        pt.translate(Math.sin((p / 5) * Math.PI * 2) * 0.025, 0.46, Math.cos((p / 5) * Math.PI * 2) * 0.025);
+        petals.push(pt);
+      }
+      // Outer whorl (6 open petals)
+      for (let p = 0; p < 6; p++) {
+        const ang = (p / 6) * Math.PI * 2 + 0.3;
+        const pt = new THREE.SphereGeometry(0.056, 6, 5, 0, Math.PI * 0.8, 0.2, Math.PI * 0.68);
+        pt.scale(1.05, 1.15, 0.6);
+        pt.rotateX(-0.62);
+        pt.rotateY(ang);
+        pt.translate(Math.sin(ang) * 0.042, 0.455, Math.cos(ang) * 0.042);
+        petals.push(pt);
+      }
+      return {
+        foliage: mergeGeometriesSimple(foliage),
+        bloom: mergeGeometriesSimple(petals)
+      };
+    };
+
+    // 2. Marigold Bushy Foliage & Ruffled Pom-Pom Head
+    const makeMarigoldGeos = () => {
+      const foliage = [];
+      for (let b = 0; b < 5; b++) {
+        const ang = (b / 5) * Math.PI * 2;
+        const lf = new THREE.PlaneGeometry(0.09, 0.24, 1, 2);
+        lf.translate(0, 0.12, 0);
+        lf.rotateX(0.48);
+        lf.rotateY(ang);
+        foliage.push(lf);
+      }
+      const stem = new THREE.CylinderGeometry(0.012, 0.018, 0.32, 5);
+      stem.translate(0, 0.16, 0);
+      foliage.push(stem);
+
+      const petals = [];
+      // 3 concentric ruffled rings
+      const rings = [
+        { count: 9, r: 0.048, y: 0.325, tilt: 0.85, s: 0.036 },
+        { count: 7, r: 0.030, y: 0.345, tilt: 0.45, s: 0.032 },
+        { count: 5, r: 0.014, y: 0.360, tilt: 0.18, s: 0.026 }
+      ];
+      for (const ring of rings) {
+        for (let i = 0; i < ring.count; i++) {
+          const ang = (i / ring.count) * Math.PI * 2 + ring.r * 9;
+          const pt = new THREE.SphereGeometry(ring.s, 5, 4);
+          pt.scale(1.15, 0.72, 0.85);
+          pt.rotateX(ring.tilt);
+          pt.rotateY(ang);
+          pt.translate(Math.sin(ang) * ring.r, ring.y, Math.cos(ang) * ring.r);
+          petals.push(pt);
+        }
+      }
+      return {
+        foliage: mergeGeometriesSimple(foliage),
+        bloom: mergeGeometriesSimple(petals)
+      };
+    };
+
+    // 3. Tulip Upright Leaves & 6-Petal Goblet Cup
+    const makeTulipGeos = () => {
+      const foliage = [];
+      const stem = new THREE.CylinderGeometry(0.01, 0.013, 0.46, 5);
+      stem.translate(0, 0.23, 0);
+      foliage.push(stem);
+      for (let l = 0; l < 2; l++) {
+        const lf = new THREE.PlaneGeometry(0.085, 0.32, 1, 2);
+        lf.translate(0, 0.16, 0);
+        lf.rotateX(0.24);
+        lf.rotateY(l * Math.PI + 0.5);
+        foliage.push(lf);
+      }
+
+      const petals = [];
+      for (let p = 0; p < 6; p++) {
+        const ang = (p / 6) * Math.PI * 2;
+        const r = p % 2 === 0 ? 0.026 : 0.032;
+        const pt = new THREE.SphereGeometry(0.048, 6, 5, 0, Math.PI * 0.78, 0.15, Math.PI * 0.75);
+        pt.scale(0.85, 1.45, 0.55);
+        pt.rotateX(-0.22);
+        pt.rotateY(ang);
+        pt.translate(Math.sin(ang) * r, 0.47, Math.cos(ang) * r);
+        petals.push(pt);
+      }
+      return {
+        foliage: mergeGeometriesSimple(foliage),
+        bloom: mergeGeometriesSimple(petals)
+      };
+    };
+
+    // --- C. Arching Garden Ferns & Aromatic Lavender Herbs ---
+    const makeFernGeo = () => {
+      const blades = [];
+      const count = 9;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + (i % 2) * 0.18;
+        const tier = i % 2;
+        const len = tier === 0 ? 0.58 : 0.44;
+        const g = new THREE.PlaneGeometry(0.20, len, 1, 4);
+        g.translate(0, len * 0.5, 0);
+        const p = g.attributes.position;
+        for (let v = 0; v < p.count; v++) {
+          const t = p.getY(v) / len;
+          p.setX(v, p.getX(v) * (1.0 - t * 0.45));
+          // Natural graceful parabolic arch outward
+          p.setZ(v, t * t * (tier === 0 ? 0.28 : 0.18));
+        }
+        g.rotateX(tier === 0 ? 0.48 : 0.26);
+        g.rotateY(ang);
+        g.computeVertexNormals();
+        blades.push(g);
+      }
+      return mergeGeometriesSimple(blades);
+    };
+
+    const makeLavenderGeos = () => {
+      const foliage = [];
+      const spikes = [];
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const tilt = 0.15 + (i % 3) * 0.12;
+        const h = 0.44 + (i % 2) * 0.08;
+        const stalk = new THREE.CylinderGeometry(0.008, 0.011, h, 4);
+        stalk.translate(0, h * 0.5, 0);
+        stalk.rotateX(tilt);
+        stalk.rotateY(ang);
+        foliage.push(stalk);
+
+        // Flower spike tip
+        const tip = new THREE.CapsuleGeometry(0.022, 0.11, 4, 6);
+        tip.translate(0, h + 0.03, 0);
+        tip.rotateX(tilt);
+        tip.rotateY(ang);
+        spikes.push(tip);
+      }
+      return {
+        foliage: mergeGeometriesSimple(foliage),
+        bloom: mergeGeometriesSimple(spikes)
+      };
+    };
+
+    const rose = makeRoseGeos();
+    const marigold = makeMarigoldGeos();
+    const tulip = makeTulipGeos();
+    const fernGeo = makeFernGeo();
+    const lavender = makeLavenderGeos();
+
+    const foliageMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.85,
+      side: THREE.DoubleSide
+    });
+    this.injectWindShader(foliageMat, 0.52, 0.085);
+
+    const bloomMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.56,
+      metalness: 0.02,
+      side: THREE.DoubleSide
+    });
+    this.injectWindShader(bloomMat, 0.52, 0.085);
+
+    const fernMat = new THREE.MeshStandardMaterial({
+      map: herbTex,
+      alphaTest: 0.38,
+      color: '#ffffff',
+      roughness: 0.82,
+      side: THREE.DoubleSide
+    });
+    this.injectWindShader(fernMat, 0.58, 0.09);
+
+    const mulchGeo = new THREE.CylinderGeometry(1, 1.08, 0.055, 16);
+    const mulchMat = new THREE.MeshStandardMaterial({ color: '#423222', roughness: 0.96 });
+
+    // Curated Landscaped Zones (positioned cleanly outside paths, enclosures, queues, decks & plaques!)
+    const flowerBedAnchors = [
+      // Entrance Wing Lawns (outside Lodge Wings, clear of x: -14..+14)
+      { x: -16.5, z: -76.5, r: 1.5, type: 'rose' },
+      { x: 16.5, z: -76.5, r: 1.5, type: 'rose' },
+      { x: -18.5, z: -64.0, r: 1.6, type: 'tulip' },
+      // Rabbit Meadow Outer Garden Borders (clear of deck & queue)
+      { x: 11.2, z: -58.5, r: 1.3, type: 'lavender' },
+      { x: 32.5, z: -53.0, r: 1.4, type: 'marigold' },
+      { x: 39.5, z: -56.5, r: 1.5, type: 'rose' },
+      // North Plaza & Lion Walkway Verges
+      { x: -20.5, z: -42.5, r: 1.5, type: 'tulip' },
+      { x: -9.0, z: -38.5, r: 1.3, type: 'marigold' },
+      { x: -9.0, z: -18.5, r: 1.4, type: 'rose' },
+      // West Loop (Deer & Zebra borders)
+      { x: -35.5, z: -22.0, r: 1.5, type: 'lavender' },
+      { x: -34.8, z: 6.0, r: 1.5, type: 'tulip' },
+      { x: -35.0, z: 25.0, r: 1.5, type: 'marigold' },
+      // Central Lake Shore & Promenade Gardens
+      { x: 1.5, z: -1.5, r: 1.4, type: 'rose' },
+      { x: 9.5, z: 4.5, r: 1.5, type: 'lavender' },
+      { x: 20.5, z: 21.0, r: 1.5, type: 'tulip' },
+      { x: -6.5, z: 27.5, r: 1.4, type: 'marigold' },
+      // East Loop (Tiger, Giraffe, Food Court & Pond)
+      { x: 39.5, z: -22.0, r: 1.5, type: 'rose' },
+      { x: 33.5, z: 4.0, r: 1.5, type: 'marigold' },
+      { x: 33.5, z: 24.5, r: 1.5, type: 'lavender' },
+      { x: 46.5, z: 44.5, r: 1.5, type: 'tulip' },
+      { x: 60.5, z: 75.5, r: 1.6, type: 'rose' },
+      // South Promenade (Elephant front & South Lawns)
+      { x: -29.0, z: 77.5, r: 1.6, type: 'tulip' },
+      { x: -8.0, z: 83.0, r: 1.6, type: 'rose' },
+      { x: 10.0, z: 83.0, r: 1.6, type: 'marigold' },
+      { x: 31.0, z: 77.5, r: 1.5, type: 'lavender' }
     ];
 
-    const inst = new THREE.InstancedMesh(shrubGeo, shrubMat, spots.length * 3);
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-    const fInst = new THREE.InstancedMesh(flowerGeo, flowerMat, spots.length * 4);
-    const dummy = new THREE.Object3D();
-    const fCol = new THREE.Color();
-    const palette = ['#e84a5f', '#f6b93b', '#e07be0', '#ff8c42'];
+    const mulchTransforms = [];
+    const medShrubs = [];
+    const lowShrubs = [];
+    const roseList = [];
+    const marigoldList = [];
+    const tulipList = [];
+    const fernList = [];
+    const lavenderList = [];
 
-    let si = 0;
-    let fi = 0;
-    for (const [sx, sz] of spots) {
+    // Helper: push position only if verified completely clear of all roads, plaques, benches & fences
+    const tryAdd = (arr, x, z, radius, extra = {}) => {
+      if (!isClearForLandscaping(x, z, radius)) return false;
+      arr.push({ x, z, y: getTerrainHeight(x, z), ...extra });
+      return true;
+    };
+
+    // 1. Populate Curated Flower Beds + Border Shrubs
+    for (let bIdx = 0; bIdx < flowerBedAnchors.length; bIdx++) {
+      const bed = flowerBedAnchors[bIdx];
+      // Nudge slightly if anchor sits near a curve until clear
+      let bx = bed.x;
+      let bz = bed.z;
+      if (!isClearForLandscaping(bx, bz, 0.9)) {
+        let found = false;
+        for (let rStep = 0.8; rStep <= 3.6 && !found; rStep += 0.7) {
+          for (let a = 0; a < 8 && !found; a++) {
+            const ang = (a / 8) * Math.PI * 2;
+            const tx = bed.x + Math.cos(ang) * rStep;
+            const tz = bed.z + Math.sin(ang) * rStep;
+            if (isClearForLandscaping(tx, tz, 0.9)) {
+              bx = tx;
+              bz = tz;
+              found = true;
+            }
+          }
+        }
+        if (!found) continue;
+      }
+
+      mulchTransforms.push({ x: bx, y: getTerrainHeight(bx, bz) + 0.015, z: bz, r: bed.r });
+
+      // Flowers densely arranged inside each soil bed
+      const flowerCount = 15;
+      for (let f = 0; f < flowerCount; f++) {
+        const ang = f * 2.39996 + bIdx;
+        const rad = Math.sqrt((f + 0.5) / flowerCount) * (bed.r * 0.82);
+        const fx = bx + Math.cos(ang) * rad;
+        const fz = bz + Math.sin(ang) * rad;
+        const sc = 0.88 + ((f * 7 + bIdx) % 5) * 0.09;
+        const target =
+          bed.type === 'rose'
+            ? roseList
+            : bed.type === 'marigold'
+              ? marigoldList
+              : bed.type === 'tulip'
+                ? tulipList
+                : lavenderList;
+        tryAdd(target, fx, fz, 0.2, { sc, rot: ang, ci: (bIdx * 3 + f) });
+      }
+
+      // Frame garden bed back/corners with 2–3 low bushes & ferns
       for (let k = 0; k < 3; k++) {
-        const px = sx + (Math.random() - 0.5) * 3.2;
-        const pz = sz + (Math.random() - 0.5) * 3.2;
-        const py = getTerrainHeight(px, pz);
-        dummy.position.set(px, py + 0.45, pz);
-        dummy.scale.set(0.8 + Math.random() * 0.6, 0.65 + Math.random() * 0.4, 0.8 + Math.random() * 0.6);
-        dummy.rotation.y = Math.random() * Math.PI;
-        dummy.updateMatrix();
-        inst.setMatrixAt(si++, dummy.matrix);
-
-        if (fi < spots.length * 4) {
-          dummy.position.set(px + (Math.random() - 0.5) * 0.6, py + 0.85, pz + (Math.random() - 0.5) * 0.6);
-          dummy.scale.setScalar(0.7 + Math.random() * 0.5);
-          dummy.updateMatrix();
-          fInst.setMatrixAt(fi, dummy.matrix);
-          fCol.set(palette[fi % palette.length]);
-          fInst.setColorAt(fi, fCol);
-          fi++;
+        const ang = bIdx * 1.1 + (k / 3) * Math.PI * 2;
+        const sx = bx + Math.cos(ang) * (bed.r + 0.55);
+        const sz = bz + Math.sin(ang) * (bed.r + 0.55);
+        if (k === 0) {
+          tryAdd(lowShrubs, sx, sz, 0.52, { sc: 0.85 + (k % 2) * 0.2, rot: ang, ci: bIdx + k });
+        } else {
+          tryAdd(fernList, sx, sz, 0.42, { sc: 0.85 + (k % 3) * 0.16, rot: ang, ci: bIdx + k });
         }
       }
     }
-    inst.instanceMatrix.needsUpdate = true;
-    fInst.instanceMatrix.needsUpdate = true;
-    if (fInst.instanceColor) fInst.instanceColor.needsUpdate = true;
-    this.scene.add(inst, fInst);
+
+    // 2. Natural Park Shrubs, Ferns & Herbs along Fence Perimeters, Tree Bases & Open Lawns
+    const lawnBands = [
+      // Around Rabbit Meadow exterior & North lawns
+      { cx: 26, cz: -63, rx: 14.3, rz: 11.8, count: 22 },
+      // Around Central Lake lush shoreline (clear of boardwalk)
+      { cx: -14, cz: 12, rx: 16.5, rz: 12.2, count: 24 },
+      // Around SE Pond lush shoreline
+      { cx: 74, cz: 82, rx: 18.0, rz: 14.0, count: 22 },
+      // Around Lion, Deer, Zebra, Giraffe, Tiger, Elephant outer verges
+      { cx: 10, cz: -28, rx: 22.8, rz: 17.8, count: 22 },
+      { cx: -56, cz: 20, rx: 23.2, rz: 21.2, count: 22 },
+      { cx: -58, cz: -36, rx: 23.2, rz: 20.6, count: 22 },
+      { cx: 56, cz: 16, rx: 22.5, rz: 21.2, count: 22 },
+      { cx: 60, cz: -42, rx: 22.5, rz: 20.2, count: 20 },
+      { cx: 0, cz: 58, rx: 31.8, rz: 22.8, count: 26 }
+    ];
+
+    for (let b = 0; b < lawnBands.length; b++) {
+      const band = lawnBands[b];
+      for (let i = 0; i < band.count; i++) {
+        const a = (i / band.count) * Math.PI * 2 + b * 0.4;
+        const jx = Math.sin(i * 5.7 + b) * 0.9;
+        const jz = Math.cos(i * 4.3 + b) * 0.9;
+        const px = band.cx + Math.cos(a) * band.rx + jx;
+        const pz = band.cz + Math.sin(a) * band.rz + jz;
+
+        const kind = (i + b) % 5;
+        if (kind === 0) {
+          tryAdd(medShrubs, px, pz, 0.72, { sc: 0.78 + (i % 4) * 0.14, rot: a, ci: i + b });
+        } else if (kind === 1) {
+          tryAdd(lowShrubs, px, pz, 0.55, { sc: 0.8 + (i % 3) * 0.16, rot: a, ci: i + b });
+        } else if (kind === 2) {
+          tryAdd(fernList, px, pz, 0.44, { sc: 0.85 + (i % 4) * 0.14, rot: a, ci: i + b });
+        } else if (kind === 3) {
+          tryAdd(lavenderList, px, pz, 0.35, { sc: 0.9 + (i % 3) * 0.15, rot: a, ci: i + b });
+        } else {
+          // Small natural wildflower cluster
+          const flTarget = (i % 3 === 0) ? roseList : (i % 3 === 1) ? marigoldList : tulipList;
+          for (let sub = 0; sub < 3; sub++) {
+            tryAdd(flTarget, px + Math.cos(sub * 2.1) * 0.32, pz + Math.sin(sub * 2.1) * 0.32, 0.22, {
+              sc: 0.88 + sub * 0.12,
+              rot: a + sub,
+              ci: i + b + sub
+            });
+          }
+        }
+      }
+    }
+
+    // 3. Emit InstancedMeshes cleanly
+    const dummy = new THREE.Object3D();
+    const c = new THREE.Color();
+
+    if (mulchTransforms.length > 0) {
+      const mInst = new THREE.InstancedMesh(mulchGeo, mulchMat, mulchTransforms.length);
+      mInst.receiveShadow = true;
+      mulchTransforms.forEach((m, idx) => {
+        dummy.position.set(m.x, m.y, m.z);
+        dummy.rotation.set(0, idx * 0.6, 0);
+        dummy.scale.set(m.r, 1, m.r * 0.86);
+        dummy.updateMatrix();
+        mInst.setMatrixAt(idx, dummy.matrix);
+      });
+      mInst.instanceMatrix.needsUpdate = true;
+      this.scene.add(mInst);
+    }
+
+    const shrubDepthMat = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      map: leafTex,
+      alphaTest: 0.42
+    });
+    const fernDepthMat = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      map: herbTex,
+      alphaTest: 0.38
+    });
+
+    const emitShrubs = (geo, items, hues) => {
+      if (items.length === 0) return;
+      const inst = new THREE.InstancedMesh(geo, shrubMat, items.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.customDepthMaterial = shrubDepthMat;
+      items.forEach((it, idx) => {
+        dummy.position.set(it.x, it.y, it.z);
+        dummy.rotation.set(0, it.rot, 0);
+        dummy.scale.set(it.sc, it.sc * (0.9 + (idx % 3) * 0.08), it.sc);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        c.set(hues[it.ci % hues.length]);
+        inst.setColorAt(idx, c);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      this.scene.add(inst);
+    };
+
+    emitShrubs(mediumShrubGeo, medShrubs, ['#3d6e2d', '#4b8236', '#59903c', '#336226']);
+    emitShrubs(lowShrubGeo, lowShrubs, ['#487e33', '#5a943d', '#3e712d', '#67a146']);
+
+    const emitPairedFlowers = (geos, items, bloomPalette, foliagePalette) => {
+      if (items.length === 0) return;
+      const fInst = new THREE.InstancedMesh(geos.foliage, foliageMat, items.length);
+      const bInst = new THREE.InstancedMesh(geos.bloom, bloomMat, items.length);
+      fInst.castShadow = true;
+      bInst.castShadow = true;
+      items.forEach((it, idx) => {
+        dummy.position.set(it.x, it.y, it.z);
+        dummy.rotation.set(0, it.rot, 0);
+        dummy.scale.setScalar(it.sc);
+        dummy.updateMatrix();
+        fInst.setMatrixAt(idx, dummy.matrix);
+        bInst.setMatrixAt(idx, dummy.matrix);
+
+        c.set(foliagePalette[it.ci % foliagePalette.length]);
+        fInst.setColorAt(idx, c);
+        c.set(bloomPalette[it.ci % bloomPalette.length]);
+        bInst.setColorAt(idx, c);
+      });
+      fInst.instanceMatrix.needsUpdate = true;
+      bInst.instanceMatrix.needsUpdate = true;
+      if (fInst.instanceColor) fInst.instanceColor.needsUpdate = true;
+      if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
+      this.scene.add(fInst, bInst);
+    };
+
+    emitPairedFlowers(rose, roseList, ['#c92a42', '#e66785', '#f07154', '#f4ede2', '#d94862'], ['#2d6322', '#38742a']);
+    emitPairedFlowers(marigold, marigoldList, ['#f59f00', '#f76707', '#fcc419', '#e8590c'], ['#376e28', '#457e32']);
+    emitPairedFlowers(tulip, tulipList, ['#e03131', '#ffd43b', '#ae3ec9', '#ff922b', '#f06595'], ['#3c7a2e', '#4c8b39']);
+    emitPairedFlowers(lavender, lavenderList, ['#7c5ce6', '#9775fa', '#6d4fc4', '#845ef7'], ['#547548', '#618253']);
+
+    if (fernList.length > 0) {
+      const fInst = new THREE.InstancedMesh(fernGeo, fernMat, fernList.length);
+      fInst.castShadow = true;
+      fInst.receiveShadow = true;
+      fInst.customDepthMaterial = fernDepthMat;
+      const fernPalette = ['#427d32', '#55913e', '#69a34c', '#376c2a'];
+      fernList.forEach((it, idx) => {
+        dummy.position.set(it.x, it.y, it.z);
+        dummy.rotation.set(0, it.rot, 0);
+        dummy.scale.setScalar(it.sc);
+        dummy.updateMatrix();
+        fInst.setMatrixAt(idx, dummy.matrix);
+        c.set(fernPalette[it.ci % fernPalette.length]);
+        fInst.setColorAt(idx, c);
+      });
+      fInst.instanceMatrix.needsUpdate = true;
+      if (fInst.instanceColor) fInst.instanceColor.needsUpdate = true;
+      this.scene.add(fInst);
+    }
   }
 
   buildRocksAndBoulders() {
@@ -540,7 +1134,7 @@ export class VegetationSystem {
   }
 }
 
-// Helper to merge simple non-indexed or indexed geometries without external import bloat
+// Helper to merge simple non-indexed or indexed geometries cleanly (preserving position, normal, uv)
 function mergeGeometriesSimple(geos) {
   let totalVerts = 0;
   const nonIndexed = geos.map((g) => (g.index ? g.toNonIndexed() : g));
@@ -549,16 +1143,21 @@ function mergeGeometriesSimple(geos) {
   }
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
   let offset = 0;
   for (const g of nonIndexed) {
     const p = g.attributes.position.array;
     const n = g.attributes.normal.array;
     positions.set(p, offset * 3);
     normals.set(n, offset * 3);
+    if (g.attributes.uv) {
+      uvs.set(g.attributes.uv.array, offset * 2);
+    }
     offset += g.attributes.position.count;
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   return merged;
 }

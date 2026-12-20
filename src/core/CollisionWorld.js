@@ -23,15 +23,28 @@ export const STATIC_AABBS = [
   { id: 'car_7', cx: -25, cz: -132, hw: 1.15, hd: 2.2 }
 ];
 
-// Queue stanchion rails (Manager & free-roaming NPCs cannot walk through barriers)
+// Queue stanchion rails (Manager & visitors cannot walk through barriers; central opening x: -2.1..+2.1 is open!)
 export const QUEUE_RAIL_AABBS = [
-  { cx: 0, cz: -98.5, hw: 7.25, hd: 0.16 },
-  { cx: -1.1, cz: -94.5, hw: 6.15, hd: 0.16 },
-  { cx: 1.1, cz: -90.5, hw: 6.15, hd: 0.16 },
-  { cx: -1.1, cz: -86.5, hw: 6.15, hd: 0.16 },
-  { cx: 2.0, cz: -82.5, hw: 5.25, hd: 0.16 },
+  // Front entrance boundary wings (central x: -2.1 .. +2.1 completely open!)
+  { cx: -4.65, cz: -98.5, hw: 2.55, hd: 0.16 },
+  { cx: 4.65, cz: -98.5, hw: 2.55, hd: 0.16 },
+  // Right-side entry chute guide rail
+  { cx: 2.1, cz: -96.5, hw: 0.16, hd: 2.0 },
+  // Serpentine interior rails
+  { cx: 1.4, cz: -94.5, hw: 5.8, hd: 0.16 },
+  { cx: -1.4, cz: -90.5, hw: 5.8, hd: 0.16 },
+  { cx: 1.4, cz: -86.5, hw: 5.8, hd: 0.16 },
+  // Ticket exit boundary (opening x: -3.2 .. +0.4 completely open!)
+  { cx: -5.2, cz: -82.5, hw: 2.0, hd: 0.16 },
+  { cx: 3.8, cz: -82.5, hw: 3.4, hd: 0.16 },
+  // Outer left/right fence walls
   { cx: -7.2, cz: -90.5, hw: 0.16, hd: 8.05 },
-  { cx: 7.2, cz: -90.5, hw: 0.16, hd: 8.05 }
+  { cx: 7.2, cz: -90.5, hw: 0.16, hd: 8.05 },
+  // Outer pergola corner posts
+  { cx: -7.8, cz: -98.8, hw: 0.2, hd: 0.2 },
+  { cx: 7.8, cz: -98.8, hw: 0.2, hd: 0.2 },
+  { cx: -7.8, cz: -82.2, hw: 0.2, hd: 0.2 },
+  { cx: 7.8, cz: -82.2, hw: 0.2, hd: 0.2 }
 ];
 
 export const STATIC_CIRCLES = [

@@ -120,10 +120,13 @@ export class VisitorSystem {
       }
     }
 
-    // Place 4 new arrivals walking cleanly up from the parking entrance walkway
-    for (let p = 0; p < 4; p++) {
-      const px = (p - 1.5) * 1.4;
-      const pz = -104 - p * 2.4;
+    // Place 3 new arrivals walking cleanly up the center parking entrance walkway
+    const parkStarts = [
+      [0, -101.2],
+      [-0.6, -104.2],
+      [0.6, -107.4]
+    ];
+    for (const [px, pz] of parkStarts) {
       this.spawnVisitor('parking', px, pz, 0);
     }
   }
@@ -292,14 +295,27 @@ export class VisitorSystem {
   }
 
   update(dt, manager = null) {
-    // Continuous crowd inflow from parking lot
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors) {
-      const startX = (Math.random() - 0.5) * 12;
-      const startZ = -114 - Math.random() * 6;
-      this.spawnVisitor('parking', startX, startZ, 0);
-      this.spawnTimer = 1.9 + Math.random() * 1.6;
+    // Count current parking-approach guests so entrance stays orderly and never jams
+    let parkingCount = 0;
+    for (const v of this.visitors) {
+      if (v.mode === 'parking') parkingCount++;
     }
+
+    // Continuous crowd inflow from parking lot along central walkway
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors && parkingCount < 4) {
+      const startX = (Math.random() - 0.5) * 2.8;
+      const startZ = -113 - Math.random() * 4;
+      this.spawnVisitor('parking', startX, startZ, 0);
+      this.spawnTimer = 2.1 + Math.random() * 1.5;
+    }
+
+    // Rank parking guests front-to-back so they approach the open doorway in an orderly line
+    const parkingList = this.visitors
+      .filter((v) => v.mode === 'parking')
+      .sort((a, b) => b.z - a.z);
+    const parkingRankMap = new Map();
+    parkingList.forEach((v, idx) => parkingRankMap.set(v, idx));
 
     // Track occupied slots at Main Entrance Queue AND per-Enclosure Viewing Queues
     const occupiedSlots = new Set();
@@ -320,15 +336,35 @@ export class VisitorSystem {
       v.skipDynamicCollision = v.mode === 'sitting';
 
       if (v.mode === 'parking') {
-        const entry = QUEUE_SLOTS[0];
-        const dist = Math.hypot(entry.x - v.x, entry.z - v.z);
-        if (dist < 1.15 && !occupiedSlots.has(0)) {
-          v.mode = 'queue';
-          v.queueSlotIdx = 0;
-          occupiedSlots.add(0);
-        } else if (dist >= 1.15) {
-          targetMoveSpeed = v.baseSpeed;
-          this.steerMove(v, entry.x, entry.z, targetMoveSpeed, dt, true);
+        const rank = parkingRankMap.get(v) ?? 0;
+        const entry = QUEUE_SLOTS[0]; // (0, -97.6) just inside open 4.2m entrance gate!
+        if (rank === 0 && !occupiedSlots.has(0)) {
+          // Walk straight through the open center entrance gate (x: -2.1..+2.1, z: -98.5)
+          const distToGate = Math.hypot(entry.x - v.x, entry.z - v.z);
+          if (distToGate < 1.15) {
+            v.mode = 'queue';
+            v.queueSlotIdx = 0;
+            occupiedSlots.add(0);
+          } else {
+            // Aim through gate center (0, -98.8) first if still outside z = -99.2 so nobody clips wings
+            const aimX = v.z < -99.2 ? 0 : entry.x;
+            const aimZ = v.z < -99.2 ? -98.6 : entry.z;
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, aimX, aimZ, targetMoveSpeed, dt, true);
+          }
+        } else {
+          // Wait neatly spaced along the parking walkway behind the open gate
+          const waitX = rank === 0 ? 0 : (rank % 2 === 0 ? -0.55 : 0.55);
+          const waitZ = -100.0 - rank * 1.45;
+          const dist = Math.hypot(waitX - v.x, waitZ - v.z);
+          if (dist > 0.35) {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, waitX, waitZ, targetMoveSpeed, dt, true);
+          } else {
+            const desiredYaw = Math.atan2(0 - v.x, -98.5 - v.z);
+            const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
+            v.yaw += diff * Math.min(1, dt * 6);
+          }
         }
       } else if (v.mode === 'queue') {
         const targetSlot = QUEUE_SLOTS[v.queueSlotIdx];
@@ -661,7 +697,7 @@ export class VisitorSystem {
       const v = this.visitors[i];
       if (v.mode !== 'sitting') {
         const res = this.collisionWorld.resolveStatic(v.x, v.z, v.colliderRadius, {
-          ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying' || v.mode === 'vc_queue' || v.mode === 'vc_paying',
+          ignoreQueueRails: v.mode === 'vc_queue' || v.mode === 'vc_paying',
           ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
         });
         v.x = res.x;
@@ -792,7 +828,7 @@ export class VisitorSystem {
     const nextZ = v.z + Math.cos(v.yaw) * actualSpeed * dt;
 
     const resolved = this.collisionWorld.resolveStatic(nextX, nextZ, v.colliderRadius, {
-      ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying' || v.mode === 'vc_queue' || v.mode === 'vc_paying',
+      ignoreQueueRails: v.mode === 'vc_queue' || v.mode === 'vc_paying',
       ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
     });
     v.x = resolved.x;
