@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
-import { getTerrainHeight } from './ZooLayout.js';
+import { getTerrainHeight, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -196,14 +196,41 @@ export class ShopSystem {
     grp.rotation.y = spec.rotY;
     this.scene.add(grp);
 
-    // Compute world queue slots & manager collect spot directly in front of service window (+Z local)
+    // Compute world queue slots & manager collect spot directly on paved front apron (+Z local)
     const queueSlots = [
-      this.localToWorld(spec, -1.6, d * 0.5 + 2.6),
-      this.localToWorld(spec, -0.8, d * 0.5 + 2.1),
-      this.localToWorld(spec, 0.0, d * 0.5 + 1.5)
+      this.localToWorld(spec, -1.6, d * 0.5 + 2.1),
+      this.localToWorld(spec, -0.8, d * 0.5 + 1.7),
+      this.localToWorld(spec, 0.0, d * 0.5 + 1.35)
     ];
-    const collectSpot = this.localToWorld(spec, 1.2, d * 0.5 + 1.8);
+    const collectSpot = this.localToWorld(spec, 1.35, d * 0.5 + 1.65);
     const serviceSpot = this.localToWorld(spec, 0.0, d * 0.5 + 1.15);
+
+    // Paved Cobblestone Front Queue Pad + Connector Walkway joining the Shop straight to the Road!
+    const apronMat = new THREE.MeshStandardMaterial({
+      map: this.textures.pathColor,
+      bumpMap: this.textures.pathBump,
+      bumpScale: 0.03,
+      roughness: 0.88
+    });
+    const apronWorld = this.localToWorld(spec, 0, d * 0.5 + 1.55);
+    const shopApron = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.075, 2.8), apronMat);
+    shopApron.position.set(apronWorld.x, 0.058, apronWorld.z);
+    shopApron.rotation.y = spec.rotY;
+    shopApron.receiveShadow = true;
+    this.scene.add(shopApron);
+    registerPavedApron(apronWorld.x, apronWorld.z, (w + 0.8) * 0.5, 1.45, spec.rotY);
+
+    const roadPt = nearestRoadPoint(apronWorld.x, apronWorld.z);
+    const connLen = Math.hypot(roadPt.x - apronWorld.x, roadPt.z - apronWorld.z);
+    if (connLen > 0.5) {
+      const connYaw = Math.atan2(roadPt.x - apronWorld.x, roadPt.z - apronWorld.z);
+      const conn = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.072, connLen + 1.2), apronMat);
+      conn.position.set((apronWorld.x + roadPt.x) * 0.5, 0.054, (apronWorld.z + roadPt.z) * 0.5);
+      conn.rotation.y = connYaw;
+      conn.receiveShadow = true;
+      this.scene.add(conn);
+      registerPavedApron((apronWorld.x + roadPt.x) * 0.5, (apronWorld.z + roadPt.z) * 0.5, 1.65, (connLen + 1.2) * 0.5, connYaw);
+    }
 
     if (this.collisionWorld && this.collisionWorld.extraAABBs) {
       // Conservative bounding box covering rotated shop footprint

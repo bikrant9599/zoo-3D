@@ -59,12 +59,12 @@ class ZooTycoonApp {
   buildWorld() {
     this.textures = createTextureLibrary();
     this.envSystem = new EnvironmentSystem(this.scene, this.textures);
-    this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
     this.viewingCounters = new ViewingCounterSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.aquariumSystem = new AquariumSystem(this.scene, this.textures, this.collisionWorld);
     this.shopSystem = new ShopSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
+    this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
     this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);

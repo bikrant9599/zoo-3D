@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PATH_ROUTES, PLAZA_SPOTS, QUEUE_SLOTS, ZOO_WALL_BOUNDS, getTerrainHeight } from './ZooLayout.js';
+import { PATH_ROUTES, PLAZA_SPOTS, QUEUE_SLOTS, ZOO_WALL_BOUNDS, getTerrainHeight, registerPavedApron } from './ZooLayout.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -709,9 +709,23 @@ export class ZooArchitecture {
     wcSign.position.set(0, 2.5, 2.25);
     wc.add(wcSign);
 
-    wc.position.set(68, 0.05, 59);
-    wc.rotation.y = -0.35;
+    wc.position.set(63.5, 0.05, 51.5);
+    wc.rotation.y = 0.22;
     grp.add(wc);
+
+    // Paved cobblestone entrance walkway connecting Washrooms & Baby Care cleanly to junction plaza (66, 62)
+    const wcApronMat = new THREE.MeshStandardMaterial({
+      map: this.textures.pathColor,
+      bumpMap: this.textures.pathBump,
+      bumpScale: 0.03,
+      roughness: 0.88
+    });
+    const wcApron = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 8.6), wcApronMat);
+    wcApron.position.set(64.8, 0.06, 57.6);
+    wcApron.rotation.y = 0.22;
+    wcApron.receiveShadow = true;
+    grp.add(wcApron);
+    registerPavedApron(64.8, 57.6, 2.2, 4.3, 0.22);
 
     this.scene.add(grp);
   }

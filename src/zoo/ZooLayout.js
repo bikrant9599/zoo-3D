@@ -888,6 +888,66 @@ export function distToCurvedRoads(x, z) {
   return minD;
 }
 
+// Nearest point on internal curved walkways (for orienting booths/shops toward the road & building paved aprons)
+export function nearestRoadPoint(x, z) {
+  let best = { x: 0, z: 0, hw: 2.2, dist: Infinity, edgeDist: Infinity };
+  const segs = getCurvedRoadSegments();
+  // Skip parking_walk & exit_walk (first ~40 segs) by checking z > -75 or matching point
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.az < -74.5 && s.bz < -74.5) continue;
+    const dx = s.bx - s.ax;
+    const dz = s.bz - s.az;
+    const l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
+    const px = s.ax + dx * t;
+    const pz = s.az + dz * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < best.dist) {
+      best = { x: px, z: pz, hw: s.hw, dist: d, edgeDist: d - s.hw };
+    }
+  }
+  return best;
+}
+
+// Registered paved shop aprons, queue bays, and viewing decks (so NPCs stay 100% on stone pavement!)
+export const PAVED_APRONS = [];
+
+export function registerPavedApron(cx, cz, hw, hd, rotY = 0) {
+  PAVED_APRONS.push({ cx, cz, hw, hd, rotY });
+}
+
+// Exact signed clearance distance to ANY walkable paved surface (roads, plazas, forecourt, parking, shop/counter aprons)
+export function distToPavedWalkways(x, z) {
+  let minD = distToCurvedRoads(x, z);
+
+  // Entrance forecourt & queue pad
+  const dFore = Math.max(Math.abs(x) - 11.2, Math.max(-102.5 - z, z - (-72.5)));
+  if (dFore < minD) minD = dFore;
+
+  // Parking lot asphalt
+  const dPark = Math.max(Math.abs(x) - 33.0, Math.max(-139.0 - z, z - (-105.0)));
+  if (dPark < minD) minD = dPark;
+
+  for (let i = 0; i < PAVED_APRONS.length; i++) {
+    const a = PAVED_APRONS[i];
+    const dx = x - a.cx;
+    const dz = z - a.cz;
+    let lx = dx;
+    let lz = dz;
+    if (a.rotY !== 0) {
+      const c = Math.cos(a.rotY);
+      const s = Math.sin(a.rotY);
+      lx = dx * c - dz * s;
+      lz = dx * s + dz * c;
+    }
+    const d = Math.max(Math.abs(lx) - a.hw, Math.abs(lz) - a.hd);
+    if (d < minD) minD = d;
+  }
+
+  return minD;
+}
+
 // Build a clean navigation graph from PATH_ROUTES for visitors
 export function buildNavGraph() {
   const nodes = [];

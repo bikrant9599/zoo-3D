@@ -4,14 +4,15 @@ import {
   PATH_ROUTES,
   WATER_BODIES,
   distToCurvedRoads,
+  distToPavedWalkways,
   ellipseDist,
   getTerrainHeight
 } from '../zoo/ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 
-// Exact clearance helper using curved road splines & circular plazas (zero grass/plants on any curved road!)
+// Exact clearance helper across all curved roads, plazas & paved shop/counter aprons
 function distToPath(x, z) {
-  return distToCurvedRoads(x, z);
+  return Math.min(distToCurvedRoads(x, z), distToPavedWalkways(x, z));
 }
 
 function isInsideZooClearZone(x, z) {
@@ -23,6 +24,8 @@ function isInsideZooClearZone(x, z) {
   if (z > -76.8 && z < -74.2 && Math.abs(x) >= 13.0) return true;
   // Keep 4-sided perimeter wall edges clear
   if (Math.abs(x) > 109.8 || z > 109.8) return true;
+  // Washrooms & Baby Care building + paved entrance apron
+  if (Math.hypot(x - 63.5, z - 51.5) < 5.0 || Math.hypot(x - 64.8, z - 57.6) < 4.5) return true;
   // Central lake boardwalk deck
   if (Math.hypot(x - (-4), z - 5) < 5.6) return true;
   // Food court & washroom plaza

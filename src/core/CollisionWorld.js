@@ -10,8 +10,8 @@ export const STATIC_AABBS = [
   { id: 'wall_n_east', cx: 62.5, cz: -75.5, hw: 49.5, hd: 0.45 },
   // Ticket Booth
   { id: 'ticket_booth', cx: 1.5, cz: -79.2, hw: 1.25, hd: 1.15 },
-  // Washrooms (Savanna Grill & all 10 Shops are registered dynamically via ShopSystem!)
-  { id: 'washrooms', cx: 68, cz: 59, hw: 3.6, hd: 2.4 },
+  // Washrooms & Baby Care (cleanly off the east road, facing south toward plaza 66,62)
+  { id: 'washrooms', cx: 63.5, cz: 51.5, hw: 3.6, hd: 2.4 },
   // Parking Tour Buses
   { id: 'bus_w', cx: -18, cz: -132, hw: 4.9, hd: 1.55 },
   { id: 'bus_e', cx: 18, cz: -132, hw: 4.9, hd: 1.55 },

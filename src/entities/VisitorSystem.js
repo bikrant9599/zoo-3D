@@ -4,8 +4,10 @@ import {
   QUEUE_SLOTS,
   WATER_BODIES,
   buildNavGraph,
+  distToPavedWalkways,
   ellipseDist,
-  getTerrainHeight
+  getTerrainHeight,
+  nearestRoadPoint
 } from '../zoo/ZooLayout.js';
 import { VisitorFactory } from './VisitorFactory.js';
 
@@ -41,9 +43,7 @@ const BUILDING_OBSTACLES = [
   { x: -8.2, z: -75.5, rx: 5.2, rz: 4.5 }, // Lodge West Wing
   { x: 8.2, z: -75.5, rx: 5.2, rz: 4.5 },  // Lodge East Wing
   { x: 1.8, z: -79.2, rx: 1.8, rz: 1.6 },  // Ticket Booth
-  { x: 42, z: 53, rx: 4.2, rz: 3.0 },      // Savanna Grill
-  { x: 53, z: 55, rx: 2.6, rz: 2.6 },      // Drink Kiosk
-  { x: 68, z: 59, rx: 4.0, rz: 2.8 }       // Washrooms
+  { x: 63.5, z: 51.5, rx: 4.0, rz: 2.8 }   // Washrooms & Baby Care
 ];
 
 function bfsPath(nodes, startIdx, goalIdx, blockedNodeIdx = -1) {
@@ -790,6 +790,17 @@ export class VisitorSystem {
         });
         v.x = res.x;
         v.z = res.z;
+
+        // Keep all walking visitors strictly on cobblestone roads, plazas & paved aprons (avoid grass!)
+        if (v.mode !== 'explore_bench' && distToPavedWalkways(v.x, v.z) > 0.08) {
+          const rp = nearestRoadPoint(v.x, v.z);
+          const dx = rp.x - v.x;
+          const dz = rp.z - v.z;
+          const d = Math.hypot(dx, dz) || 1;
+          const pull = Math.min(0.45, distToPavedWalkways(v.x, v.z));
+          v.x += (dx / d) * pull;
+          v.z += (dz / d) * pull;
+        }
       }
       this.animateHuman(v, dt);
     }
@@ -851,7 +862,7 @@ export class VisitorSystem {
     const dz = node.z - v.z;
     const dist = Math.hypot(dx, dz);
 
-    if (dist < 1.15) {
+    if (dist < 0.85) {
       v.currNode = nextNodeIdx;
       v.route.shift();
       v.stuckTimer = 0;
@@ -912,8 +923,21 @@ export class VisitorSystem {
     const actualSpeed = Math.min(speed * 1.12, Math.hypot(vx, vz));
     const prevX = v.x;
     const prevZ = v.z;
-    const nextX = v.x + Math.sin(v.yaw) * actualSpeed * dt;
-    const nextZ = v.z + Math.cos(v.yaw) * actualSpeed * dt;
+    let nextX = v.x + Math.sin(v.yaw) * actualSpeed * dt;
+    let nextZ = v.z + Math.cos(v.yaw) * actualSpeed * dt;
+
+    // Prevent stepping off paved roads/aprons onto grass lawns while walking
+    if (v.mode !== 'explore_bench' && v.mode !== 'sitting') {
+      const grassOut = distToPavedWalkways(nextX, nextZ);
+      if (grassOut > 0.04) {
+        const rp = nearestRoadPoint(nextX, nextZ);
+        const rx = rp.x - nextX;
+        const rz = rp.z - nextZ;
+        const rd = Math.hypot(rx, rz) || 1;
+        nextX += (rx / rd) * Math.min(grassOut + 0.05, actualSpeed * dt * 1.35);
+        nextZ += (rz / rd) * Math.min(grassOut + 0.05, actualSpeed * dt * 1.35);
+      }
+    }
 
     const resolved = this.collisionWorld.resolveStatic(nextX, nextZ, v.colliderRadius, {
       ignoreQueueRails: v.mode === 'vc_queue' || v.mode === 'vc_paying',

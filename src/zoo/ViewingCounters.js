@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS } from './ZooLayout.js';
+import { ENCLOSURE_SPECS, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -127,8 +127,25 @@ export class ViewingCounterSystem {
     sprite.visible = false;
     booth.add(sprite);
 
+    // Orient the Viewing Counter Booth so its window, cash tray & signboard face straight toward the road!
+    const roadPt = nearestRoadPoint(bx, bz);
+    const boothYaw = Math.atan2(roadPt.x - bx, roadPt.z - bz);
     booth.position.set(bx, 0.04, bz);
+    booth.rotation.y = boothYaw;
     grp.add(booth);
+
+    // 1B. Continuous Paved Stone Connector linking Booth & Queue Bay cleanly to the Road
+    const connMidX = (bx + roadPt.x) * 0.5;
+    const connMidZ = (bz + roadPt.z) * 0.5;
+    const connLen = Math.max(1.2, Math.hypot(roadPt.x - bx, roadPt.z - bz));
+    const connYaw = Math.atan2(roadPt.x - bx, roadPt.z - bz);
+    const padMat = new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 });
+    const boothConn = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.07, connLen + 1.2), padMat);
+    boothConn.position.set(connMidX, 0.055, connMidZ);
+    boothConn.rotation.y = connYaw;
+    boothConn.receiveShadow = true;
+    grp.add(boothConn);
+    registerPavedApron(connMidX, connMidZ, 1.65, (connLen + 1.2) * 0.5, connYaw);
 
     // 2. Queue Stanchion Line & Ground Pad (supports both E-W and N-S counter orientations!)
     const slots = vc.queueSlots;
@@ -169,16 +186,33 @@ export class ViewingCounterSystem {
       }
 
       const qPad = new THREE.Mesh(
-        new THREE.BoxGeometry(len + 1.0, 0.06, 1.35),
-        new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 })
+        new THREE.BoxGeometry(len + 1.4, 0.065, 1.8),
+        padMat
       );
-      qPad.position.set(midX, 0.045, midZ);
+      qPad.position.set(midX, 0.05, midZ);
       qPad.rotation.y = -yaw;
       qPad.receiveShadow = true;
       grp.add(qPad);
+      registerPavedApron(midX, midZ, (len + 1.4) * 0.5, 0.95, -yaw);
+
+      // Connect Queue Bay to nearest road so customers never step on grass to join queue!
+      const qRoad = nearestRoadPoint(midX, midZ);
+      const qConnLen = Math.hypot(qRoad.x - midX, qRoad.z - midZ);
+      if (qConnLen > 0.6) {
+        const qConnYaw = Math.atan2(qRoad.x - midX, qRoad.z - midZ);
+        const qConn = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(2.6, len * 0.65), 0.065, qConnLen + 0.8),
+          padMat
+        );
+        qConn.position.set((midX + qRoad.x) * 0.5, 0.052, (midZ + qRoad.z) * 0.5);
+        qConn.rotation.y = qConnYaw;
+        qConn.receiveShadow = true;
+        grp.add(qConn);
+        registerPavedApron((midX + qRoad.x) * 0.5, (midZ + qRoad.z) * 0.5, Math.max(1.3, len * 0.35), (qConnLen + 0.8) * 0.5, qConnYaw);
+      }
     }
 
-    // 3. Designated Viewing Area Deck + Low Rope Boundary Rail (aligned along path-facing side)
+    // 3. Designated Viewing Area Deck + Low Rope Boundary Rail + Road Connector
     if (vc.viewingDeck) {
       const dk = vc.viewingDeck;
       const deck = new THREE.Mesh(
@@ -188,6 +222,19 @@ export class ViewingCounterSystem {
       deck.position.set(dk.x, 0.06, dk.z);
       deck.receiveShadow = true;
       grp.add(deck);
+      registerPavedApron(dk.x, dk.z, dk.w * 0.5 + 0.3, dk.d * 0.5 + 0.3, 0);
+
+      const dRoad = nearestRoadPoint(dk.x, dk.z);
+      const dConnLen = Math.hypot(dRoad.x - dk.x, dRoad.z - dk.z);
+      if (dConnLen > 0.6) {
+        const dConnYaw = Math.atan2(dRoad.x - dk.x, dRoad.z - dk.z);
+        const dConn = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.065, dConnLen + 0.8), padMat);
+        dConn.position.set((dk.x + dRoad.x) * 0.5, 0.052, (dk.z + dRoad.z) * 0.5);
+        dConn.rotation.y = dConnYaw;
+        dConn.receiveShadow = true;
+        grp.add(dConn);
+        registerPavedApron((dk.x + dRoad.x) * 0.5, (dk.z + dRoad.z) * 0.5, 1.45, (dConnLen + 0.8) * 0.5, dConnYaw);
+      }
 
       const isHorizontal = dk.w >= dk.d;
       const railLen = (isHorizontal ? dk.w : dk.d) - 0.8;
