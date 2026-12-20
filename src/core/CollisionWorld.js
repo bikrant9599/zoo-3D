@@ -44,8 +44,8 @@ export const STATIC_CIRCLES = [
   { id: 'table_5', x: 49, z: 70, r: 1.15 },
   // Park Benches (matched to ZooArchitecture.js)
   { id: 'bench_0', x: -15.2, z: -49.2, r: 1.1, benchIdx: 0 },
-  { id: 'bench_1', x: 14.5, z: -49.0, r: 1.1, benchIdx: 1 },
-  { id: 'bench_2', x: 22.0, z: -47.2, r: 1.1, benchIdx: 2 },
+  { id: 'bench_1', x: 14.2, z: -47.2, r: 1.1, benchIdx: 1 },
+  { id: 'bench_2', x: 22.0, z: -46.8, r: 1.1, benchIdx: 2 },
   { id: 'bench_3', x: -27.8, z: -20, r: 1.1, benchIdx: 3 },
   { id: 'bench_4', x: -25.8, z: 20, r: 1.1, benchIdx: 4 },
   { id: 'bench_5', x: 24.5, z: 16, r: 1.1, benchIdx: 5 },
@@ -104,6 +104,7 @@ export class CollisionWorld {
   constructor() {
     this.cellSize = 2.4;
     this.grid = new Map();
+    this.extraAABBs = []; // Populated dynamically by ViewingCounterSystem
     this._tmpPos = { x: 0, z: 0 };
   }
 
@@ -114,6 +115,9 @@ export class CollisionWorld {
     pos.z = THREE.MathUtils.clamp(z, ZOO_BOUNDS.minZ + 4, ZOO_BOUNDS.maxZ - 3);
 
     for (const box of STATIC_AABBS) {
+      resolveAABB(pos, radius, box);
+    }
+    for (const box of this.extraAABBs) {
       resolveAABB(pos, radius, box);
     }
 

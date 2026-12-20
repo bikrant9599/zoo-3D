@@ -20,6 +20,7 @@ export const ENCLOSURE_SPECS = [
   {
     id: 'rabbit',
     name: 'Fluffy Rabbit Meadow',
+    shortName: 'Rabbit',
     species: 'European Rabbit',
     badge: 'SMALL MAMMAL HABITAT',
     center: { x: 26, z: -63 },
@@ -29,10 +30,26 @@ export const ENCLOSURE_SPECS = [
     dirtColor: new THREE.Color('#8e7a4e'),
     waterHole: null, // Uses custom 3D water bowl inside enclosure
     fenceStyle: 'wooden',
+    viewingFee: 50,
+    viewingCounter: {
+      boothPos: { x: 14.5, z: -55.8 },
+      managerCollectPos: { x: 14.5, z: -53.6 },
+      entryNodeHint: { x: 9.5, z: -52.5 },
+      exitNodeHint: { x: 27, z: -49.2 },
+      queueSlots: [
+        { x: 9.8, z: -54.0 },
+        { x: 11.4, z: -54.0 },
+        { x: 13.0, z: -54.0 },
+        { x: 14.5, z: -54.0 }
+      ],
+      viewingDeck: { x: 19.9, z: -52.7, w: 7.4, d: 1.9 },
+      exitGate: { x: 24.4, z: -50.8 }
+    },
     viewPoints: [
-      { x: 20, z: -51.5 },
-      { x: 27, z: -50.5 },
-      { x: 33, z: -49 }
+      { x: 17.6, z: -53.1 },
+      { x: 19.6, z: -52.8 },
+      { x: 21.6, z: -52.5 },
+      { x: 23.0, z: -52.3 }
     ],
     animalCount: 4,
     cost: 350,
@@ -239,7 +256,7 @@ export const PATH_ROUTES = [
   { id: 'exit_walk', width: 2.6, points: [[3.4, -74], [3.4, -81.2], [9.4, -81.2], [9.4, -102], [4.5, -114]] },
   // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
   { id: 'gate_concourse', width: 6.4, points: [[0, -73], [0, -58], [-10, -52]] },
-  { id: 'rabbit_promenade', width: 5.2, points: [[0, -58], [14, -52], [20, -51.5], [27, -50.5], [34, -48]] },
+  { id: 'rabbit_promenade', width: 4.6, points: [[0, -58], [9.5, -52.5], [14, -50.2], [20, -49.5], [27, -49.2], [34, -48]] },
   // West Loop (Deer & Zebra)
   {
     id: 'west_loop',
@@ -276,7 +293,7 @@ export const PATH_ROUTES = [
     width: 5.2,
     points: [
       [-10, -52],
-      [14, -52],
+      [14, -50.2],
       [34, -48],
       [35, -34],
       [33, -14],
@@ -404,8 +421,22 @@ export function buildNavGraph() {
     eastExp: getOrAddNode(82, -10, 'eastExp')
   };
 
-  // Connect enclosure viewpoints to nearest path nodes
+  // Connect active enclosure viewpoints (or viewingCounter entry/exit nodes) to nearest path nodes
   for (const enc of ENCLOSURE_SPECS) {
+    if (enc.viewingCounter) {
+      enc.viewingCounter.entryNodeIdx = getOrAddNode(
+        enc.viewingCounter.entryNodeHint.x,
+        enc.viewingCounter.entryNodeHint.z,
+        `vc_entry_${enc.id}`
+      );
+      enc.viewingCounter.exitNodeIdx = getOrAddNode(
+        enc.viewingCounter.exitNodeHint.x,
+        enc.viewingCounter.exitNodeHint.z,
+        `vc_exit_${enc.id}`
+      );
+      enc.navNodes = [enc.viewingCounter.entryNodeIdx];
+      continue;
+    }
     enc.navNodes = enc.viewPoints.map((vp) => {
       const idx = getOrAddNode(vp.x, vp.z, `view_${enc.id}`);
       if (nodes[idx].edges.length === 0) {

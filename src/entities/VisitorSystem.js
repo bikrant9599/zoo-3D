@@ -16,8 +16,8 @@ const CHILD_NAMES = ['Timmy', 'Lily', 'Max', 'Mia', 'Leo Jr.', 'Ruby', 'Benny', 
 // Park bench coordinates matching ZooArchitecture.js (kept neatly off path centerlines)
 const BENCH_SPOTS = [
   { x: -15.2, z: -49.2, ry: 0.35 },
-  { x: 14.5, z: -49.0, ry: -0.2 },
-  { x: 22.0, z: -47.2, ry: Math.PI },
+  { x: 14.2, z: -47.2, ry: -0.2 },
+  { x: 22.0, z: -46.8, ry: Math.PI },
   { x: -27.8, z: -20, ry: Math.PI / 2 },
   { x: -25.8, z: 20, ry: Math.PI / 2 },
   { x: 24.5, z: 16, ry: -Math.PI / 2 },
@@ -156,8 +156,12 @@ export class VisitorSystem {
       baseSpeed,
       currentSpeed: 0,
       isRunning: false,
-      mode, // 'parking','queue','paying','explore','explore_food','explore_poi','explore_bench','viewing','pointing','photo','happy_child','phone','talking','sitting','leaving'
+      mode, // 'parking','queue','paying','explore','vc_queue','vc_paying','vc_walk_in','vc_exit','explore_food','explore_poi','explore_bench','viewing','pointing','photo','happy_child','phone','talking','sitting','leaving'
       queueSlotIdx,
+      vcSlotIdx: -1,
+      vcViewSpot: null,
+      hasPaidEntry: mode !== 'parking' && mode !== 'queue' && mode !== 'paying',
+      paidEnclosures: new Set(),
       payTimer: 0,
       currNode: this.nav.pois.gateExit,
       route: [],
@@ -210,18 +214,20 @@ export class VisitorSystem {
       return;
     }
 
-    const activeEnclosures = ENCLOSURE_SPECS.filter((e) => e.active !== false);
+    const unvisitedEnclosures = ENCLOSURE_SPECS.filter(
+      (e) => e.active !== false && !v.paidEnclosures.has(e.id)
+    );
     const r = Math.random();
 
-    if (r < 0.62 && activeEnclosures.length > 0) {
-      const enc = activeEnclosures[Math.floor(Math.random() * activeEnclosures.length)];
+    // ~68% want to watch an unvisited animal enclosure; ~32% skip straight to benches/lake/food!
+    if (r < 0.68 && unvisitedEnclosures.length > 0) {
+      const enc = unvisitedEnclosures[Math.floor(Math.random() * unvisitedEnclosures.length)];
       const destNode = enc.navNodes[Math.floor(Math.random() * enc.navNodes.length)];
       v.targetEnclosure = enc;
       v.route = bfsPath(this.nav.nodes, v.currNode, destNode);
       v.mode = 'explore';
-      // Kids occasionally jog excitedly toward the Rabbit Meadow!
-      v.isRunning = v.isChild && Math.random() < 0.38;
-    } else if (r < 0.76) {
+      v.isRunning = v.isChild && Math.random() < 0.35;
+    } else if (r < 0.80) {
       // Go sit & rest on an available bench
       const freeBenches = BENCH_SPOTS.map((b, idx) => ({ b, idx })).filter((item) => !this.occupiedBenches.has(item.idx));
       if (freeBenches.length > 0) {
@@ -295,11 +301,16 @@ export class VisitorSystem {
       this.spawnTimer = 1.9 + Math.random() * 1.6;
     }
 
-    // Track occupied queue slots so nobody overlaps in line
+    // Track occupied slots at Main Entrance Queue AND per-Enclosure Viewing Queues
     const occupiedSlots = new Set();
+    const vcOccupied = {};
     for (const v of this.visitors) {
       if (v.mode === 'queue' || v.mode === 'paying') {
         occupiedSlots.add(v.queueSlotIdx);
+      } else if ((v.mode === 'vc_queue' || v.mode === 'vc_paying') && v.targetEnclosure) {
+        const eid = v.targetEnclosure.id;
+        if (!vcOccupied[eid]) vcOccupied[eid] = new Set();
+        vcOccupied[eid].add(v.vcSlotIdx);
       }
     }
 
@@ -356,13 +367,105 @@ export class VisitorSystem {
         v.yaw += diff * Math.min(1, dt * 8);
         v.payTimer -= dt;
         if (v.payTimer <= 0) {
-          // Money is ONLY paid at the Ticket Counter and stays there until manually collected!
-          this.worldState.recordTicketPayment(this.worldState.ticketPrice);
+          // Entry fee ONLY paid once at Main Entrance Counter (never includes animal viewing fees!)
+          if (!v.hasPaidEntry) {
+            this.worldState.recordEntryPayment(this.worldState.ticketPrice);
+            v.hasPaidEntry = true;
+          }
           occupiedSlots.delete(v.queueSlotIdx);
 
           v.currNode = this.nav.pois.gateExit;
           this.assignNextZooDestination(v);
           v.route.unshift(this.nav.pois.gateExit);
+        }
+      } else if (v.mode === 'vc_queue') {
+        const enc = v.targetEnclosure;
+        const vc = enc?.viewingCounter;
+        if (!vc) {
+          this.assignNextZooDestination(v);
+        } else {
+          const slot = vc.queueSlots[v.vcSlotIdx];
+          const dist = Math.hypot(slot.x - v.x, slot.z - v.z);
+          if (dist > 0.28) {
+            targetMoveSpeed = v.baseSpeed * 1.08;
+            this.steerMove(v, slot.x, slot.z, targetMoveSpeed, dt, false);
+          } else {
+            const occ = vcOccupied[enc.id] || (vcOccupied[enc.id] = new Set());
+            if (v.vcSlotIdx < vc.queueSlots.length - 1) {
+              if (!occ.has(v.vcSlotIdx + 1)) {
+                occ.delete(v.vcSlotIdx);
+                v.vcSlotIdx += 1;
+                occ.add(v.vcSlotIdx);
+              } else {
+                const nextS = vc.queueSlots[v.vcSlotIdx + 1];
+                const desiredYaw = Math.atan2(nextS.x - v.x, nextS.z - v.z);
+                const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
+                v.yaw += diff * Math.min(1, dt * 7);
+              }
+            } else {
+              v.mode = 'vc_paying';
+              v.payTimer = 0.65;
+            }
+          }
+        }
+      } else if (v.mode === 'vc_paying') {
+        const enc = v.targetEnclosure;
+        const vc = enc?.viewingCounter;
+        if (!vc) {
+          this.assignNextZooDestination(v);
+        } else {
+          // Face the viewing counter booth
+          const faceBooth = Math.atan2(vc.boothPos.x - v.x, vc.boothPos.z - v.z);
+          const diff = Math.atan2(Math.sin(faceBooth - v.yaw), Math.cos(faceBooth - v.yaw));
+          v.yaw += diff * Math.min(1, dt * 8);
+          v.payTimer -= dt;
+          if (v.payTimer <= 0) {
+            // Animal Viewing Fee ONLY paid here, once per animal enclosure, stored at this counter!
+            if (!v.paidEnclosures.has(enc.id)) {
+              this.worldState.recordViewingPayment(enc.id);
+              v.paidEnclosures.add(enc.id);
+            }
+            if (vcOccupied[enc.id]) vcOccupied[enc.id].delete(v.vcSlotIdx);
+            v.vcSlotIdx = -1;
+
+            // Step into designated viewing area spot along the enclosure fence
+            const spots = enc.viewPoints || [{ x: vc.viewingDeck.x, z: vc.viewingDeck.z }];
+            const chosen = spots[Math.floor(Math.random() * spots.length)];
+            v.vcViewSpot = {
+              x: chosen.x + (Math.random() - 0.5) * 0.45,
+              z: chosen.z + (Math.random() - 0.5) * 0.22
+            };
+            v.mode = 'vc_walk_in';
+          }
+        }
+      } else if (v.mode === 'vc_walk_in') {
+        if (!v.vcViewSpot) {
+          this.assignNextZooDestination(v);
+        } else {
+          const dist = Math.hypot(v.vcViewSpot.x - v.x, v.vcViewSpot.z - v.z);
+          if (dist < 0.45) {
+            v.mode = 'viewing';
+            v.waitTimer = 4.2 + Math.random() * 3.8;
+          } else {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, v.vcViewSpot.x, v.vcViewSpot.z, targetMoveSpeed, dt, true);
+          }
+        }
+      } else if (v.mode === 'vc_exit') {
+        const enc = v.targetEnclosure;
+        const vc = enc?.viewingCounter;
+        if (!vc) {
+          this.assignNextZooDestination(v);
+        } else {
+          const dist = Math.hypot(vc.exitGate.x - v.x, vc.exitGate.z - v.z);
+          if (dist < 0.85) {
+            v.currNode = vc.exitNodeIdx;
+            v.vcViewSpot = null;
+            this.assignNextZooDestination(v);
+          } else {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, vc.exitGate.x, vc.exitGate.z, targetMoveSpeed, dt, true);
+          }
         }
       } else if (v.mode === 'leaving') {
         if (v.route.length === 0) {
@@ -406,8 +509,26 @@ export class VisitorSystem {
             }
           } else if (v.mode === 'explore' && v.targetEnclosure) {
             v.isRunning = false;
-            v.mode = 'viewing';
-            v.waitTimer = 4.5 + Math.random() * 5.0;
+            const enc = v.targetEnclosure;
+            const vc = enc.viewingCounter;
+            if (vc && !v.paidEnclosures.has(enc.id)) {
+              const occ = vcOccupied[enc.id] || (vcOccupied[enc.id] = new Set());
+              if (!occ.has(0)) {
+                v.mode = 'vc_queue';
+                v.vcSlotIdx = 0;
+                occ.add(0);
+              } else if (occ.size < vc.queueSlots.length) {
+                // Step up to queue entrance briefly before skipping if crowded
+                v.mode = 'vc_queue';
+                v.vcSlotIdx = 0;
+              } else {
+                // Queue full -> skip watching this animal and continue exploring zoo
+                this.assignNextZooDestination(v);
+              }
+            } else {
+              v.mode = 'viewing';
+              v.waitTimer = 3.5 + Math.random() * 3.0;
+            }
           } else if (v.mode === 'explore_food') {
             // Visitors relax at the Food Court picnic area; no money generated outside Ticket Counter!
             v.mode = 'viewing';
@@ -471,7 +592,7 @@ export class VisitorSystem {
         }
 
         if (v.waitTimer <= 0) {
-          this.assignNextZooDestination(v);
+          this.finishPostViewing(v);
         }
       } else if (v.mode === 'pointing') {
         v.waitTimer -= dt;
@@ -482,7 +603,7 @@ export class VisitorSystem {
             v.photosTaken += 1;
             v.rig.flashMat.opacity = 1.0;
           } else {
-            this.assignNextZooDestination(v);
+            this.finishPostViewing(v);
           }
         }
       } else if (v.mode === 'photo') {
@@ -490,12 +611,12 @@ export class VisitorSystem {
         v.rig.flashMat.opacity = Math.max(0, v.rig.flashMat.opacity - dt * 4.5);
         if (v.waitTimer <= 0) {
           v.rig.flashMat.opacity = 0;
-          this.assignNextZooDestination(v);
+          this.finishPostViewing(v);
         }
       } else if (v.mode === 'happy_child') {
         v.waitTimer -= dt;
         if (v.waitTimer <= 0) {
-          this.assignNextZooDestination(v);
+          this.finishPostViewing(v);
         }
       } else if (v.mode === 'phone') {
         v.waitTimer -= dt;
@@ -511,7 +632,7 @@ export class VisitorSystem {
         v.waitTimer -= dt;
         if (v.waitTimer <= 0) {
           v.talkPartner = null;
-          this.assignNextZooDestination(v);
+          this.finishPostViewing(v);
         }
       } else if (v.mode === 'sitting') {
         v.waitTimer -= dt;
@@ -540,13 +661,21 @@ export class VisitorSystem {
       const v = this.visitors[i];
       if (v.mode !== 'sitting') {
         const res = this.collisionWorld.resolveStatic(v.x, v.z, v.colliderRadius, {
-          ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying',
+          ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying' || v.mode === 'vc_queue' || v.mode === 'vc_paying',
           ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
         });
         v.x = res.x;
         v.z = res.z;
       }
       this.animateHuman(v, dt);
+    }
+  }
+
+  finishPostViewing(v) {
+    if (v.targetEnclosure?.viewingCounter && v.vcViewSpot) {
+      v.mode = 'vc_exit';
+    } else {
+      this.assignNextZooDestination(v);
     }
   }
 
@@ -663,7 +792,7 @@ export class VisitorSystem {
     const nextZ = v.z + Math.cos(v.yaw) * actualSpeed * dt;
 
     const resolved = this.collisionWorld.resolveStatic(nextX, nextZ, v.colliderRadius, {
-      ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying',
+      ignoreQueueRails: v.mode === 'queue' || v.mode === 'paying' || v.mode === 'vc_queue' || v.mode === 'vc_paying',
       ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
     });
     v.x = resolved.x;

@@ -373,7 +373,7 @@ export class ZooArchitecture {
 
     const ticketSign = new THREE.Mesh(
       new THREE.PlaneGeometry(2.3, 0.7),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture('TICKETS', 'ENTRY COUNTER', '#14323d', '#34d399') })
+      new THREE.MeshBasicMaterial({ map: makeSignTexture('ZOO ENTRY', 'TICKET ₹100 • ENTRY ONLY', '#14323d', '#34d399') })
     );
     ticketSign.rotation.y = Math.PI;
     ticketSign.position.set(1.5, 3.25, -79.25);
@@ -481,7 +481,7 @@ export class ZooArchitecture {
   }
 
   updateCashVisuals() {
-    this.syncCashStation(this.cashVisuals.ticket, this.worldState.ticketCounterCash, 'TICKET COUNTER');
+    this.syncCashStation(this.cashVisuals.ticket, this.worldState.ticketCounterCash, 'ENTRY COUNTER');
   }
 
   syncCashStation(vis, amount, label) {
@@ -695,7 +695,7 @@ export class ZooArchitecture {
 
     // Benches & Trash Bins placed cleanly beside path curbs (never blocking walkways!)
     const benchSpots = [
-      [-15.2, -49.2, 0.35], [14.5, -49.0, -0.2], [22.0, -47.2, Math.PI], [-27.8, -20, Math.PI / 2],
+      [-15.2, -49.2, 0.35], [14.2, -47.2, -0.2], [22.0, -46.8, Math.PI], [-27.8, -20, Math.PI / 2],
       [-25.8, 20, Math.PI / 2], [24.5, 16, -Math.PI / 2], [-10, 28.5, 0],
       [12, 28.5, 0], [-22, 80.5, 0.2], [22, 80.5, -0.2], [31.2, -22, -Math.PI / 2]
     ];

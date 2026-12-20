@@ -14,6 +14,7 @@ import { EnvironmentSystem } from './environment/TerrainAndSky.js';
 import { VegetationSystem } from './environment/Vegetation.js';
 import { ZooArchitecture } from './zoo/ZooArchitecture.js';
 import { EnclosureSystem } from './zoo/Enclosures.js';
+import { ViewingCounterSystem } from './zoo/ViewingCounters.js';
 import { AnimalSystem } from './entities/AnimalAI.js';
 import { VisitorSystem } from './entities/VisitorSystem.js';
 import { ManagerCharacter } from './entities/ManagerCharacter.js';
@@ -78,8 +79,9 @@ class ZooTycoonApp {
     this.setLoadingProgress(78, 'Constructing zoo entrance, ticket counter & shops...');
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
 
-    this.setLoadingProgress(88, 'Creating Rabbit Meadow & animated rabbits...');
+    this.setLoadingProgress(88, 'Creating Rabbit Meadow, viewing counter & rabbits...');
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
+    this.viewingCounters = new ViewingCounterSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
 
     this.setLoadingProgress(94, 'Spawning visitors & your Zoo Manager character...');
@@ -92,9 +94,18 @@ class ZooTycoonApp {
 
   buildWorldInteractionRings() {
     const spots = [
-      { x: 1.5, z: -76.4, color: '#f5b942' }, // Ticket Counter collection spot
+      { x: 1.5, z: -76.4, color: '#f5b942' }, // Main Entrance Entry Counter
       { x: 26.5, z: -53.0, color: '#34d399' } // Rabbit Enclosure keeper gate
     ];
+    for (const enc of ENCLOSURE_SPECS) {
+      if (enc.active !== false && enc.viewingCounter) {
+        spots.push({
+          x: enc.viewingCounter.managerCollectPos.x,
+          z: enc.viewingCounter.managerCollectPos.z,
+          color: '#f5b942'
+        });
+      }
+    }
     for (const s of spots) {
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.85, 1.05, 28),
@@ -189,19 +200,40 @@ class ZooTycoonApp {
     const rabbitCount = this.animalSystem.getRabbits().length;
     const care = this.worldState.rabbitCare;
 
-    // 1. Ticket Counter (accessible from zoo side or front)
+    // 1. Main Entrance Entry Counter (Entry Fees ONLY)
     if (Math.hypot(mx - 1.5, mz - (-76.8)) < 4.5 || Math.hypot(mx - 1.5, mz - (-79.2)) < 4.2) {
       const waiting = this.worldState.ticketCounterCash;
       return {
         key: `ticket_${waiting}`,
         meta: waiting > 0
-          ? `Ticket Counter: <b>₹${waiting.toLocaleString()}</b> waiting`
-          : `Ticket Counter: <b>₹0</b> waiting (guests pay as they enter)`,
+          ? `Main Entry Counter (₹100/guest): <b>₹${waiting.toLocaleString()}</b> waiting`
+          : `Main Entry Counter (₹100/guest): <b>₹0</b> waiting`,
         buttons: waiting > 0
-          ? [{ label: `Collect Money (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectTicketCash() }]
+          ? [{ label: `Collect Entry Fees (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectTicketCash() }]
           : [],
         primaryAction: waiting > 0 ? () => this.collectTicketCash() : null
       };
+    }
+
+    // 1B. Individual Animal Viewing Counters (generic for Rabbit & any future animals!)
+    for (const enc of ENCLOSURE_SPECS) {
+      if (enc.active === false || !enc.viewingCounter) continue;
+      const vc = enc.viewingCounter;
+      const cState = this.worldState.enclosureCounters[enc.id];
+      if (!cState) continue;
+      const nearCollect = Math.hypot(mx - vc.managerCollectPos.x, mz - vc.managerCollectPos.z) < 3.4;
+      const nearBooth = Math.hypot(mx - vc.boothPos.x, mz - vc.boothPos.z) < 3.6;
+      if (nearCollect || nearBooth) {
+        const waiting = cState.cash;
+        return {
+          key: `vc_${enc.id}_${waiting}`,
+          meta: `${cState.counterName} (Fee: ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`,
+          buttons: waiting > 0
+            ? [{ label: `Collect ${cState.animalName} Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
+            : [],
+          primaryAction: waiting > 0 ? () => this.collectEnclosureCash(enc.id) : null
+        };
+      }
     }
 
     // 2. Rabbit Water Bowl (inside Fluffy Rabbit Meadow)
@@ -278,9 +310,19 @@ class ZooTycoonApp {
   collectTicketCash() {
     const amt = this.worldState.collectTicketCounter();
     if (amt <= 0) return;
-    this.manager.triggerAction('collect', 1.8, -77.7);
+    this.manager.triggerAction('collect', 1.5, -77.7);
     this.audio.playCashCollect();
-    this.showToast(`💵 Collected ₹${amt.toLocaleString()} from Ticket Counter!`);
+    this.showToast(`💵 Collected ₹${amt.toLocaleString()} in Zoo Entry Fees!`);
+  }
+
+  collectEnclosureCash(enclosureId) {
+    const cState = this.worldState.enclosureCounters[enclosureId];
+    const amt = this.worldState.collectEnclosureCounter(enclosureId);
+    if (amt <= 0 || !cState) return;
+    const vis = this.viewingCounters.counters.get(enclosureId);
+    this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
+    this.audio.playCashCollect();
+    this.showToast(`🐰 Collected ₹${amt.toLocaleString()} from ${cState.counterName}!`);
   }
 
   doFeedRabbits() {
@@ -370,8 +412,10 @@ class ZooTycoonApp {
   updateHUD() {
     document.getElementById('ui-cash').textContent = `₹${this.worldState.cash.toLocaleString()}`;
 
-    const counterCash = this.worldState.getCounterCash();
-    document.getElementById('ui-uncollected').textContent = `₹${counterCash.toLocaleString()}`;
+    const entryCash = this.worldState.ticketCounterCash;
+    const viewCash = this.worldState.getTotalViewingCash();
+    const counterCash = entryCash + viewCash;
+    document.getElementById('ui-uncollected').innerHTML = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()})</small>`;
     document.getElementById('pill-uncollected').classList.toggle('has-cash', counterCash > 0);
 
     const inside = this.visitorSystem.getInsideCount();
@@ -411,8 +455,9 @@ class ZooTycoonApp {
     this.manager.update(rawDt, this.camCtrl.yaw);
     this.camCtrl.update(rawDt);
 
-    // Sync world-space visuals (cash stacks, water/food/cleanliness levels, ground rings)
+    // Sync world-space visuals (cash stacks, viewing counters, water/food/cleanliness levels, ground rings)
     this.archSystem.updateCashVisuals();
+    this.viewingCounters.updateVisuals();
     this.enclosureSystem.updateRabbitCareVisuals(this.worldState.rabbitCare);
 
     const pulse = 0.4 + 0.25 * Math.sin(performance.now() * 0.004);

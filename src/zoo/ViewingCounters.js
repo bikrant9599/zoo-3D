@@ -1,0 +1,252 @@
+import * as THREE from 'three';
+import { ENCLOSURE_SPECS } from './ZooLayout.js';
+
+function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942') {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 496, 144);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 38px Outfit, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(title, 256, 70);
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 30px Inter, sans-serif';
+  ctx.fillText(subtitle, 256, 120);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export class ViewingCounterSystem {
+  constructor(scene, textures, worldState, collisionWorld) {
+    this.scene = scene;
+    this.textures = textures;
+    this.worldState = worldState;
+    this.collisionWorld = collisionWorld;
+    this.counters = new Map(); // enclosureId -> visual & spatial record
+
+    for (const spec of ENCLOSURE_SPECS) {
+      if (spec.active !== false && spec.viewingCounter) {
+        this.createViewingCounterForEnclosure(spec);
+      }
+    }
+  }
+
+  createViewingCounterForEnclosure(spec) {
+    const vc = spec.viewingCounter;
+    const state = this.worldState.registerEnclosureCounter(spec);
+    if (!vc || !state) return;
+
+    const grp = new THREE.Group();
+    const woodMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#7d5336', roughness: 0.84 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#ece6d8', roughness: 0.6 });
+    const roofMat = new THREE.MeshStandardMaterial({ map: this.textures.shingles, roughness: 0.78 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: '#a5d8ea', transparent: true, opacity: 0.55, roughness: 0.1 });
+    const postMat = new THREE.MeshStandardMaterial({ color: '#1b5f73', metalness: 0.6, roughness: 0.35 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: '#e3a634', roughness: 0.5 });
+
+    // 1. 3D Timber & Glass Viewing Kiosk
+    const bx = vc.boothPos.x;
+    const bz = vc.boothPos.z;
+    const booth = new THREE.Group();
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.15, 1.3), woodMat);
+    base.position.y = 0.58;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    booth.add(base);
+
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.1, 1.2), glassMat);
+    upper.position.y = 1.68;
+    booth.add(upper);
+
+    // Corner timber pillars
+    for (const px of [-0.82, 0.82]) {
+      for (const pz of [-0.56, 0.56]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 0.12), woodMat);
+        col.position.set(px, 1.72, pz);
+        col.castShadow = true;
+        booth.add(col);
+      }
+    }
+
+    // Counter ledge facing south (+Z)
+    const ledge = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.45), trimMat);
+    ledge.position.set(0, 1.16, 0.72);
+    ledge.castShadow = true;
+    booth.add(ledge);
+
+    // Pitched shingle roof
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.95, 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 2.75;
+    roof.castShadow = true;
+    booth.add(roof);
+
+    // Visible Payment Signboard: Animal Name + Viewing Fee
+    const signTex = makeCounterSignTexture(
+      `${state.animalName.toUpperCase()} VIEWING`,
+      `FEE: ₹${state.viewingFee} • PAY HERE`,
+      '#163029',
+      '#34d399'
+    );
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.66, 0.1),
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 })
+    );
+    sign.position.set(0, 2.38, 0.74);
+    booth.add(sign);
+
+    // Physical Cash Tray & Stacks on counter ledge
+    const billMat = new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 });
+    const stacks = [];
+    for (let i = 0; i < 4; i++) {
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.28), billMat);
+      s.position.set(-0.26 + i * 0.17, 1.26, 0.72);
+      s.castShadow = true;
+      s.visible = false;
+      booth.add(s);
+      stacks.push(s);
+    }
+
+    // Floating live uncollected cash sprite
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sprite.scale.set(2.3, 0.86, 1);
+    sprite.position.set(0, 3.65, 0.2);
+    sprite.visible = false;
+    booth.add(sprite);
+
+    booth.position.set(bx, 0.04, bz);
+    grp.add(booth);
+
+    // 2. Queue Stanchion Line along North side of queueSlots (guiding visitors cleanly up to counter)
+    const slots = vc.queueSlots;
+    if (slots.length >= 2) {
+      const startX = slots[0].x;
+      const endX = slots[slots.length - 1].x;
+      const railZ = slots[0].z - 0.68;
+      const len = Math.abs(endX - startX);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 8), ropeMat);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set((startX + endX) * 0.5, 0.78, railZ);
+      grp.add(bar);
+
+      for (const sx of [startX, (startX + endX) * 0.5, endX]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.85, 8), postMat);
+        post.position.set(sx, 0.42, railZ);
+        post.castShadow = true;
+        grp.add(post);
+      }
+
+      // Queue ground strip pad
+      const qPad = new THREE.Mesh(
+        new THREE.BoxGeometry(len + 1.2, 0.06, 1.4),
+        new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 })
+      );
+      qPad.position.set((startX + endX) * 0.5, 0.03, slots[0].z);
+      qPad.receiveShadow = true;
+      grp.add(qPad);
+    }
+
+    // 3. Designated Viewing Area Deck + Low Rope Boundary Rail
+    if (vc.viewingDeck) {
+      const dk = vc.viewingDeck;
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(dk.w, 0.08, dk.d),
+        new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#8d6542', roughness: 0.85 })
+      );
+      deck.position.set(dk.x, 0.04, dk.z);
+      deck.receiveShadow = true;
+      grp.add(deck);
+
+      // Low front rail along path side (+Z edge) with entry/exit openings on left & right!
+      const railLen = dk.w - 0.8;
+      const railZ = dk.z + dk.d * 0.5;
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, railLen, 8), ropeMat);
+      rope.rotation.z = Math.PI / 2;
+      rope.position.set(dk.x, 0.72, railZ);
+      grp.add(rope);
+
+      for (const px of [dk.x - railLen * 0.5, dk.x, dk.x + railLen * 0.5]) {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.82, 8), postMat);
+        p.position.set(px, 0.41, railZ);
+        p.castShadow = true;
+        grp.add(p);
+      }
+    }
+
+    // 4. Register static booth collider in CollisionWorld so nobody clips through kiosk
+    if (this.collisionWorld && this.collisionWorld.extraAABBs) {
+      this.collisionWorld.extraAABBs.push({
+        id: `vc_booth_${spec.id}`,
+        cx: bx,
+        cz: bz,
+        hw: 1.0,
+        hd: 0.85
+      });
+    }
+
+    this.scene.add(grp);
+    this.counters.set(spec.id, {
+      spec,
+      vc,
+      stacks,
+      canvas,
+      ctx,
+      tex,
+      sprite,
+      lastVal: -1
+    });
+  }
+
+  updateVisuals() {
+    for (const [id, vis] of this.counters.entries()) {
+      const state = this.worldState.enclosureCounters[id];
+      const amount = state ? state.cash : 0;
+      const stackCount = Math.min(4, Math.ceil(amount / 100));
+      vis.stacks.forEach((s, i) => {
+        s.visible = i < stackCount;
+      });
+      vis.sprite.visible = amount > 0;
+      if (vis.lastVal === amount) continue;
+      vis.lastVal = amount;
+
+      const { ctx, canvas, tex } = vis;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (amount <= 0) {
+        tex.needsUpdate = true;
+        continue;
+      }
+
+      ctx.fillStyle = 'rgba(12, 18, 24, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(8, 8, 240, 80, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.fillStyle = '#9eb0c0';
+      ctx.font = 'bold 17px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${state.animalName.toUpperCase()} COUNTER`, 128, 34);
+
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 30px Outfit, sans-serif';
+      ctx.fillText(`₹${amount.toLocaleString()}`, 128, 70);
+      tex.needsUpdate = true;
+    }
+  }
+}

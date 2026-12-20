@@ -1,14 +1,17 @@
 export class WorldState {
   constructor() {
     this.cash = 25000;
-    this.ticketPrice = 100;
+    this.ticketPrice = 100; // Main Zoo Entry Fee ONLY
 
-    // Money is ONLY paid at the official Ticket Counter and stays there until collected manually!
+    // 1. Main Entrance Counter Cash (Entry Fees only, never animal viewing fees!)
     this.ticketCounterCash = 0;
+
+    // 2. Per-Enclosure Animal Viewing Counters (keyed by enclosureId for automatic future expansion)
+    this.enclosureCounters = {};
 
     this.day = 1;
     this.timeOfDay = 10.25; // 0..24 hours
-    this.simSpeed = 1;      // 0 = paused, 1 = normal, 3 = fast
+    this.simSpeed = 1;
     this.rating = 4.8;
     this.totalTicketsSold = 0;
 
@@ -56,14 +59,37 @@ export class WorldState {
     }
   }
 
-  getCounterCash() {
-    return this.ticketCounterCash;
+  // Register a separate viewing counter for any active animal enclosure
+  registerEnclosureCounter(spec) {
+    if (!spec || spec.active === false) return null;
+    if (!this.enclosureCounters[spec.id]) {
+      this.enclosureCounters[spec.id] = {
+        id: spec.id,
+        animalName: spec.shortName || spec.species,
+        counterName: `${spec.shortName || spec.species} Viewing Counter`,
+        viewingFee: spec.viewingFee || 50,
+        cash: 0,
+        ticketsSold: 0
+      };
+    }
+    return this.enclosureCounters[spec.id];
   }
 
-  recordTicketPayment(amount = this.ticketPrice) {
+  // Main Entrance Entry Fee ONLY (never includes animal viewing fees)
+  recordEntryPayment(amount = this.ticketPrice) {
     this.ticketCounterCash += amount;
     this.totalTicketsSold += 1;
-    this.emit('pendingCash', { source: 'ticket', amount });
+    this.emit('pendingCash', { source: 'entry', amount });
+  }
+
+  // Individual Enclosure Viewing Fee ONLY (never goes to main entrance or balance automatically)
+  recordViewingPayment(enclosureId) {
+    const c = this.enclosureCounters[enclosureId];
+    if (!c) return 0;
+    c.cash += c.viewingFee;
+    c.ticketsSold += 1;
+    this.emit('pendingCash', { source: enclosureId, amount: c.viewingFee });
+    return c.viewingFee;
   }
 
   collectTicketCounter() {
@@ -71,8 +97,30 @@ export class WorldState {
     if (amt <= 0) return 0;
     this.ticketCounterCash = 0;
     this.cash += amt;
-    this.emit('collect', { source: 'ticket', amount: amt });
+    this.emit('collect', { source: 'entry', amount: amt });
     return amt;
+  }
+
+  collectEnclosureCounter(enclosureId) {
+    const c = this.enclosureCounters[enclosureId];
+    if (!c || c.cash <= 0) return 0;
+    const amt = c.cash;
+    c.cash = 0;
+    this.cash += amt;
+    this.emit('collect', { source: enclosureId, amount: amt });
+    return amt;
+  }
+
+  getTotalViewingCash() {
+    let sum = 0;
+    for (const c of Object.values(this.enclosureCounters)) {
+      sum += c.cash;
+    }
+    return sum;
+  }
+
+  getCounterCash() {
+    return this.ticketCounterCash + this.getTotalViewingCash();
   }
 
   spendCash(amount) {
