@@ -72,8 +72,8 @@ export const ENCLOSURE_SPECS = [
     species: 'African Savanna Elephant',
     badge: 'FUTURE HABITAT',
     center: { x: 0, z: 58 },
-    rx: 29.5,
-    rz: 20.5,
+    rx: 27.5,
+    rz: 19.0,
     groundTint: new THREE.Color('#6f823e'),
     dirtColor: new THREE.Color('#9c8656'),
     waterHole: { x: -14, z: 62, rx: 7.5, rz: 5.5 },
@@ -109,36 +109,36 @@ export const ENCLOSURE_SPECS = [
     name: 'Woodland Deer Meadow',
     species: 'European Fallow Deer',
     badge: 'WOODLAND HERBIVORES',
-    center: { x: -60, z: 20 },
-    rx: 20.5,
-    rz: 18.5,
+    center: { x: -53.5, z: 18.5 },
+    rx: 13.5,
+    rz: 13.5,
     groundTint: new THREE.Color('#638740'),
     dirtColor: new THREE.Color('#a68b58'),
-    waterHole: { x: -67, z: 26, rx: 5.0, rz: 3.8 },
+    waterHole: { x: -58, z: 23, rx: 3.8, rz: 3.0 },
     fenceStyle: 'mixed',
     viewingFee: 60,
     viewingCounter: {
-      boothPos: { x: -37.2, z: 26.5 },
-      managerCollectPos: { x: -34.8, z: 26.5 },
+      boothPos: { x: -37.2, z: 24.5 },
+      managerCollectPos: { x: -34.8, z: 24.5 },
       entryNodeHint: { x: -26, z: 30.5 },
       exitNodeHint: { x: -29.5, z: 14 },
       queueSlots: [
-        { x: -36.5, z: 30.8 },
-        { x: -36.5, z: 29.2 },
-        { x: -36.5, z: 27.6 },
-        { x: -36.5, z: 26.2 }
+        { x: -36.5, z: 28.8 },
+        { x: -36.5, z: 27.2 },
+        { x: -36.5, z: 25.6 },
+        { x: -36.5, z: 24.2 }
       ],
-      viewingDeck: { x: -37.0, z: 19.5, w: 2.0, d: 6.8 },
-      exitGate: { x: -35.2, z: 15.0 }
+      viewingDeck: { x: -37.0, z: 17.8, w: 2.0, d: 6.4 },
+      exitGate: { x: -35.2, z: 13.5 }
     },
     viewPoints: [
-      { x: -37.0, z: 17.5 },
-      { x: -37.0, z: 20.0 },
-      { x: -37.0, z: 22.5 }
+      { x: -37.0, z: 15.8 },
+      { x: -37.0, z: 18.0 },
+      { x: -37.0, z: 20.2 }
     ],
     animalCount: 0,
     active: false,
-    cameraTarget: { x: -60, y: 1.5, z: 20 },
+    cameraTarget: { x: -53.5, y: 1.5, z: 18.5 },
     cameraPos: { x: -24, y: 22, z: 48 }
   },
   {
@@ -183,9 +183,9 @@ export const ENCLOSURE_SPECS = [
     name: 'Pride Rock Lion Territory',
     species: 'African Lion',
     badge: 'APEX PREDATOR',
-    center: { x: 10, z: -28 },
-    rx: 20.5,
-    rz: 16.5,
+    center: { x: 9.5, z: -28 },
+    rx: 19.5,
+    rz: 15.8,
     groundTint: new THREE.Color('#8e8f48'),
     dirtColor: new THREE.Color('#b59359'),
     waterHole: { x: 22, z: -34, rx: 5.0, rz: 3.8 },
@@ -221,8 +221,8 @@ export const ENCLOSURE_SPECS = [
     species: 'Reticulated Giraffe',
     badge: 'TALL BROWSERS',
     center: { x: 57, z: 16 },
-    rx: 18.5,
-    rz: 18.0,
+    rx: 17.5,
+    rz: 17.0,
     groundTint: new THREE.Color('#7c8b44'),
     dirtColor: new THREE.Color('#ab8f58'),
     waterHole: { x: 67, z: 23, rx: 4.8, rz: 3.8 },
@@ -751,8 +751,8 @@ export const PATH_ROUTES = [
     width: 4.4,
     points: [
       [-31.5, -12],
-      [-70, -10],
-      [-70, 26],
+      [-72.0, -10],
+      [-72.0, 26],
       [-64, 60],
       [-70, 56]
     ]
@@ -836,7 +836,7 @@ export const PLAZA_SPOTS = [
   { x: -27.5, z: 30.5, r: 4.2 },
   { x: -38, z: 62, r: 4.2 },
   { x: 46, z: 62, r: 12.2 }, // Food court patio!
-  { x: -70, z: -10, r: 4.2 },
+  { x: -72.0, z: -10, r: 4.2 },
   { x: -64, z: 60, r: 4.0 },
   { x: 0, z: 81.5, r: 5.2 },
   { x: 77.5, z: 36, r: 4.0 },
