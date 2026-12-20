@@ -1,4 +1,3 @@
-import './style.css';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -37,19 +36,11 @@ class ZooTycoonApp {
     this.buildWorld();
     this.initPostProcessing();
     this.bindUI();
-    this.finishLoading();
+    this.showToast('👋 Walk with WASD, collect cash at Entry & Rabbit Counters, and care for your Rabbits!');
     this.animate();
   }
 
-  setLoadingProgress(pct, text) {
-    const fill = document.getElementById('loading-bar-fill');
-    const status = document.getElementById('loading-status');
-    if (fill) fill.style.width = `${pct}%`;
-    if (status) status.textContent = text;
-  }
-
   initRendererAndScene() {
-    this.setLoadingProgress(18, 'Initializing 3D PBR renderer...');
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
@@ -67,24 +58,13 @@ class ZooTycoonApp {
   }
 
   buildWorld() {
-    this.setLoadingProgress(35, 'Generating realistic materials & coats...');
     this.textures = createTextureLibrary();
-
-    this.setLoadingProgress(52, 'Building terrain, lakes, sky & natural lighting...');
     this.envSystem = new EnvironmentSystem(this.scene, this.textures);
-
-    this.setLoadingProgress(66, 'Planting trees, grass & landscape details...');
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
-
-    this.setLoadingProgress(78, 'Constructing zoo entrance, ticket counter & shops...');
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
-
-    this.setLoadingProgress(88, 'Creating Rabbit Meadow, viewing counter & rabbits...');
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
     this.viewingCounters = new ViewingCounterSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
-
-    this.setLoadingProgress(94, 'Spawning visitors & your Zoo Manager character...');
     this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
@@ -129,24 +109,19 @@ class ZooTycoonApp {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    this.aoPass = new GTAOPass(this.scene, this.camera, w, h);
-    this.aoPass.output = GTAOPass.OUTPUT.Default;
-    this.aoPass.blendIntensity = 0.5;
-    this.aoPass.updateGtaoMaterial({ radius: 0.45, samples: 12, distanceFallOff: 1.0, scale: 1.0 });
-    this.composer.addPass(this.aoPass);
+    try {
+      this.aoPass = new GTAOPass(this.scene, this.camera, w, h);
+      this.aoPass.output = GTAOPass.OUTPUT.Default;
+      this.aoPass.blendIntensity = 0.5;
+      this.aoPass.updateGtaoMaterial({ radius: 0.45, samples: 12, distanceFallOff: 1.0, scale: 1.0 });
+      this.composer.addPass(this.aoPass);
+    } catch {
+      this.aoPass = null;
+    }
 
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.55, 0.9);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
-  }
-
-  finishLoading() {
-    this.setLoadingProgress(100, 'Welcome to your zoo!');
-    setTimeout(() => {
-      const scr = document.getElementById('loading-screen');
-      if (scr) scr.classList.add('fade-out');
-      this.showToast('👋 Walk with WASD, collect cash at the Ticket Counter & care for your Rabbits!');
-    }, 300);
   }
 
   bindUI() {

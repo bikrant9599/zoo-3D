@@ -62,6 +62,18 @@ export const STATIC_CIRCLES = [
   { id: 'tree_5', x: 46, z: 94, r: 0.65 },
   { id: 'tree_6', x: -52, z: 88, r: 0.65 },
   { id: 'acacia_plaza', x: 18, z: 14, r: 0.6 },
+  // Natural Broadleaf Park Oak Trunks
+  { id: 'oak_1', x: -16, z: -66, r: 0.55 },
+  { id: 'oak_2', x: 11, z: -66, r: 0.55 },
+  { id: 'oak_3', x: 40, z: -66, r: 0.55 },
+  { id: 'oak_4', x: 11.2, z: -61.5, r: 0.55 },
+  { id: 'oak_5', x: -24, z: -58, r: 0.55 },
+  { id: 'oak_6', x: 4, z: 22, r: 0.55 },
+  { id: 'oak_7', x: -30, z: -4, r: 0.55 },
+  { id: 'oak_8', x: 36, z: 42, r: 0.55 },
+  { id: 'oak_9', x: 58, z: 72, r: 0.55 },
+  { id: 'oak_10', x: -28, z: -102, r: 0.55 },
+  { id: 'oak_11', x: 28, z: -102, r: 0.55 },
   // Rabbit Meadow Interior Props (avoided by Manager & Rabbits)
   { id: 'rabbit_hutch', x: 21.8, z: -66.6, r: 2.0 },
   { id: 'rabbit_rocks', x: 30.8, z: -66.2, r: 1.65 },

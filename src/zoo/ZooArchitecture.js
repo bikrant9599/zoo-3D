@@ -727,9 +727,9 @@ export class ZooArchitecture {
       this.scene.add(bench);
     }
 
-    // Streetlamps placed beside path curbs (clear of walking lanes)
+    // Streetlamps placed beside path curbs (clear of walking lanes & viewing decks)
     const lampSpots = [
-      [-6.5, -72], [6.5, -72], [-16.5, -48], [16.5, -54], [32.5, -52],
+      [-6.5, -72], [6.5, -72], [-16.5, -48], [16.2, -55.4], [32.5, -52],
       [-34.5, -32], [-25.5, 8], [-37.5, 44], [24.5, -4],
       [24.5, 28], [0, 28.5], [-18, 80], [20, 80],
       [38, 56], [62, 66], [-18, -118], [18, -118]
@@ -750,17 +750,45 @@ export class ZooArchitecture {
       cap.position.y = 4.82;
       lamp.add(cap);
 
-      // Add real PointLights on major plaza lamps to keep GPU shader budget super smooth!
+      // Add real PointLights on key plaza, rabbit & entrance lamps
       let ptLight = null;
       if (Math.abs(lx) < 42 && (lz < -40 || lz > 20)) {
-        ptLight = new THREE.PointLight('#ffca74', 0, 20, 1.8);
+        ptLight = new THREE.PointLight('#ffca74', 0, 22, 1.7);
         ptLight.position.set(0, 4.4, 0);
         lamp.add(ptLight);
       }
-      this.envSystem.registerNightLight(ptLight, bulbMat, 2.2);
+      this.envSystem.registerNightLight(ptLight, bulbMat, 2.5);
 
       lamp.position.set(lx, getTerrainHeight(lx, lz), lz);
       this.scene.add(lamp);
+    }
+
+    // Warm Timber & Copper Garden Pathway Bollard Lights along walkways & lakeside
+    const copperMat = new THREE.MeshStandardMaterial({ color: '#4a3a2b', metalness: 0.4, roughness: 0.55 });
+    const bollardSpots = [
+      [-4.2, -66], [4.2, -66], [-4.2, -60], [4.2, -60],
+      [11.0, -52.2], [25.5, -52.0], [31.0, -51.2],
+      [-5.8, -18], [5.8, -10], [2.2, 6.5],
+      [34, 48], [46, 58]
+    ];
+    for (const [bx, bz] of bollardSpots) {
+      const bollard = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.85, 8), copperMat);
+      post.position.y = 0.42;
+      post.castShadow = true;
+      bollard.add(post);
+
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.24, 8), bulbMat);
+      glow.position.y = 0.92;
+      bollard.add(glow);
+
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.12, 8), copperMat);
+      cap.position.y = 1.1;
+      bollard.add(cap);
+
+      this.envSystem.registerNightLight(null, bulbMat, 2.2);
+      bollard.position.set(bx, getTerrainHeight(bx, bz), bz);
+      this.scene.add(bollard);
     }
   }
 

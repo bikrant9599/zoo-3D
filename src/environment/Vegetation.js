@@ -235,11 +235,125 @@ export class VegetationSystem {
     if (pineCrowns.instanceColor) pineCrowns.instanceColor.needsUpdate = true;
     this.scene.add(pineTrunks, pineCrowns);
 
-    // 2. Savannah Acacia Trees (flat-top umbrella canopy for Giraffe, Zebra, Lion, Elephant!)
+    // 2. Natural Broadleaf Oak & Park Shade Trees (lush organic multi-cluster canopies!)
+    this.buildBroadleafParkTrees();
+
+    // 3. Savannah Acacia Trees (flat-top umbrella canopy for Giraffe, Zebra, Lion, Elephant!)
     this.buildAcaciaTrees();
 
-    // 3. Ornamental Garden Shrubs & Flower Bushes along paths
+    // 4. Ornamental Garden Shrubs, Flower Bushes & Lakeside Reeds
     this.buildGardenShrubs();
+    this.buildLakesideReeds();
+  }
+
+  buildBroadleafParkTrees() {
+    const oakSpots = [
+      { x: -16, z: -66, s: 1.05 }, // Left of Entrance Plaza
+      { x: 11, z: -66, s: 0.92 },  // Between Lodge & Rabbit Meadow
+      { x: 40, z: -66, s: 1.15 },  // East of Rabbit Meadow
+      { x: 11.2, z: -61.5, s: 0.88 }, // Shade tree beside Rabbit Meadow & Counter
+      { x: -24, z: -58, s: 1.1 },  // North-West lawn
+      { x: 4, z: 22, s: 1.05 },    // Lakeside shade
+      { x: -30, z: -4, s: 1.0 },   // West central walkway shade
+      { x: 36, z: 42, s: 1.12 },   // Food court entrance shade
+      { x: 58, z: 72, s: 1.15 },   // South-east pond promenade
+      { x: -28, z: -102, s: 1.18 },// Parking border west
+      { x: 28, z: -102, s: 1.18 }  // Parking border east
+    ];
+
+    const barkMat = new THREE.MeshStandardMaterial({ map: this.textures.bark, color: '#5c4432', roughness: 0.93 });
+    const leafMats = [
+      new THREE.MeshStandardMaterial({ color: '#3e722b', roughness: 0.86, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: '#4f8635', roughness: 0.84, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: '#61963c', roughness: 0.82, flatShading: true })
+    ];
+
+    const clusterGeo = new THREE.IcosahedronGeometry(1.5, 1);
+    const cPos = clusterGeo.attributes.position;
+    for (let i = 0; i < cPos.count; i++) {
+      const vx = cPos.getX(i);
+      const vy = cPos.getY(i);
+      const vz = cPos.getZ(i);
+      const n = 0.86 + 0.24 * Math.sin(vx * 2.3 + vy * 3.1 + vz * 2.7);
+      cPos.setXYZ(i, vx * n, vy * 0.82 * n, vz * n);
+    }
+    clusterGeo.computeVertexNormals();
+
+    oakSpots.forEach((t, idx) => {
+      const grp = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 3.6, 8), barkMat);
+      trunk.position.y = 1.8;
+      trunk.rotation.z = ((idx % 3) - 1) * 0.05;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      grp.add(trunk);
+
+      // Spreading boughs & 6 organic foliage clusters
+      for (let b = 0; b < 4; b++) {
+        const ang = (b / 4) * Math.PI * 2 + idx * 0.7;
+        const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.18, 2.1, 6), barkMat);
+        limb.position.set(Math.cos(ang) * 0.65, 3.55, Math.sin(ang) * 0.65);
+        limb.rotation.z = -Math.cos(ang) * 0.55;
+        limb.rotation.x = Math.sin(ang) * 0.55;
+        limb.castShadow = true;
+        grp.add(limb);
+
+        const puff = new THREE.Mesh(clusterGeo, leafMats[(idx + b) % leafMats.length]);
+        puff.position.set(Math.cos(ang) * 1.35, 4.35 + (b % 2) * 0.45, Math.sin(ang) * 1.35);
+        puff.scale.set(0.95 + (b % 2) * 0.2, 0.82, 0.95);
+        puff.castShadow = true;
+        puff.receiveShadow = true;
+        grp.add(puff);
+      }
+
+      const crownTop = new THREE.Mesh(clusterGeo, leafMats[1]);
+      crownTop.position.set(0, 5.15, 0);
+      crownTop.scale.set(1.22, 0.95, 1.22);
+      crownTop.castShadow = true;
+      crownTop.receiveShadow = true;
+      grp.add(crownTop);
+
+      grp.position.set(t.x, getTerrainHeight(t.x, t.z), t.z);
+      grp.scale.setScalar(t.s);
+      this.scene.add(grp);
+    });
+  }
+
+  buildLakesideReeds() {
+    const reedGeo = new THREE.CylinderGeometry(0.02, 0.04, 1.35, 5);
+    reedGeo.translate(0, 0.68, 0);
+    const reedMat = new THREE.MeshStandardMaterial({ color: '#4d7f36', roughness: 0.85 });
+    this.injectWindShader(reedMat, 1.35, 0.22);
+
+    const reedPts = [];
+    for (const w of WATER_BODIES) {
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2 + 0.15;
+        const rx = w.x + Math.cos(a) * (w.rx * 0.97);
+        const rz = w.z + Math.sin(a) * (w.rz * 0.97);
+        // Leave wooden boardwalk approach clear on Central Lake east-south-east
+        if (w.id === 'central_lake' && rx > -8 && rx < 2 && rz > 0 && rz < 12) continue;
+        reedPts.push({ x: rx, z: rz });
+      }
+    }
+
+    const inst = new THREE.InstancedMesh(reedGeo, reedMat, reedPts.length * 3);
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    for (const pt of reedPts) {
+      for (let k = 0; k < 3; k++) {
+        const px = pt.x + (Math.random() - 0.5) * 0.55;
+        const pz = pt.z + (Math.random() - 0.5) * 0.55;
+        dummy.position.set(px, -0.25, pz);
+        dummy.rotation.set((Math.random() - 0.5) * 0.12, Math.random() * Math.PI, (Math.random() - 0.5) * 0.12);
+        dummy.scale.setScalar(0.75 + Math.random() * 0.55);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx++, dummy.matrix);
+      }
+    }
+    inst.count = idx;
+    inst.instanceMatrix.needsUpdate = true;
+    this.scene.add(inst);
   }
 
   buildAcaciaTrees() {

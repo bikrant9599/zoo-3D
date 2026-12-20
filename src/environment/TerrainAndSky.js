@@ -422,13 +422,13 @@ export class EnvironmentSystem {
     const lightCol = sunDayCol.clone().lerp(sunGoldCol, goldenAmount).lerp(moonCol, nightAmount);
 
     this.sunLight.color.copy(lightCol);
-    this.sunLight.intensity = THREE.MathUtils.lerp(2.55, 0.72, nightAmount) - goldenAmount * 0.25;
+    this.sunLight.intensity = THREE.MathUtils.lerp(2.7, 0.78, nightAmount) - goldenAmount * 0.2;
 
     this.hemiLight.color.copy(horizCol);
-    this.hemiLight.groundColor.copy(new THREE.Color('#5a5b3b').lerp(new THREE.Color('#101720'), nightAmount));
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.9, 0.34, nightAmount);
+    this.hemiLight.groundColor.copy(new THREE.Color('#5f6b3e').lerp(new THREE.Color('#101720'), nightAmount));
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.98, 0.36, nightAmount);
 
-    this.ambientLight.intensity = THREE.MathUtils.lerp(0.36, 0.22, nightAmount);
+    this.ambientLight.intensity = THREE.MathUtils.lerp(0.4, 0.24, nightAmount);
 
     // Clouds & fog tint
     const cloudCol = new THREE.Color('#f2f4f5')
