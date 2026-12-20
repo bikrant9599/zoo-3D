@@ -108,8 +108,10 @@ export class EnvironmentSystem {
 
     const mat = new THREE.MeshStandardMaterial({
       map: this.textures.terrainDetail,
+      bumpMap: this.textures.terrainDetail,
+      bumpScale: 0.045,
       vertexColors: true,
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.02
     });
 
@@ -375,69 +377,40 @@ export class EnvironmentSystem {
       if (grp.position.x > 250) grp.position.x = -250;
     }
 
-    // Day/Night cycle calculations (6:00 sunrise -> 12:30 noon -> 18:30 sunset -> 0:00 midnight)
-    const angle = ((timeOfDay - 6) / 24) * Math.PI * 2;
-    const sunY = Math.sin(angle);
-    const sunX = Math.cos(angle);
-    const sunZ = 0.42;
-
-    const isDay = sunY > -0.08;
-    const dayAmount = THREE.MathUtils.clamp((sunY + 0.12) / 0.45, 0, 1);
-    const goldenAmount = THREE.MathUtils.clamp(1.0 - Math.abs(sunY - 0.18) / 0.32, 0, 1) * (sunY > -0.1 ? 1 : 0);
-    const nightAmount = 1.0 - dayAmount;
-
-    // Position directional light along sun arc during day, moon arc at night
-    const dirVec = isDay
-      ? new THREE.Vector3(sunX * 140, Math.max(18, sunY * 140), sunZ * 100)
-      : new THREE.Vector3(-sunX * 130, Math.max(35, -sunY * 130), -sunZ * 90);
+    // Permanent Bright Natural Daylight (zero nighttime or dark transitions!)
+    const sunX = 0.55;
+    const sunY = 0.82;
+    const sunZ = 0.44;
+    const dirVec = new THREE.Vector3(sunX * 135, sunY * 135, sunZ * 115);
 
     this.sunLight.position.copy(dirVec);
     const normSun = dirVec.clone().normalize();
 
-    // Moon visual position
-    this.moonMesh.position.set(-sunX * 320, Math.max(-40, -sunY * 320), -110);
-    this.moonMesh.material.opacity = THREE.MathUtils.clamp(nightAmount * 1.15, 0, 0.95);
-    this.starMat.opacity = THREE.MathUtils.clamp((nightAmount - 0.25) * 1.2, 0, 0.95);
+    // Hide night stars & moon permanently
+    this.moonMesh.visible = false;
+    this.starsPoints.visible = false;
 
-    // Interpolate colors smoothly
-    const dayTop = new THREE.Color('#2868ab');
-    const goldTop = new THREE.Color('#475c82');
-    const nightTop = new THREE.Color('#091020');
-
-    const dayHoriz = new THREE.Color('#bedaf0');
-    const goldHoriz = new THREE.Color('#f0a25d');
-    const nightHoriz = new THREE.Color('#132138');
-
-    const topCol = dayTop.clone().lerp(goldTop, goldenAmount * 0.7).lerp(nightTop, nightAmount);
-    const horizCol = dayHoriz.clone().lerp(goldHoriz, goldenAmount * 0.85).lerp(nightHoriz, nightAmount);
+    const topCol = new THREE.Color('#2d74be');
+    const horizCol = new THREE.Color('#c3dff4');
 
     this.skyMat.uniforms.uTopColor.value.copy(topCol);
     this.skyMat.uniforms.uHorizonColor.value.copy(horizCol);
     this.skyMat.uniforms.uSunDir.value.copy(normSun);
-    this.skyMat.uniforms.uNightFactor.value = nightAmount;
+    this.skyMat.uniforms.uNightFactor.value = 0.0;
 
-    const sunDayCol = new THREE.Color('#fff5dc');
-    const sunGoldCol = new THREE.Color('#ffb566');
-    const moonCol = new THREE.Color('#7ca3db');
-    const lightCol = sunDayCol.clone().lerp(sunGoldCol, goldenAmount).lerp(moonCol, nightAmount);
-
+    const lightCol = new THREE.Color('#fff5df');
     this.sunLight.color.copy(lightCol);
-    this.sunLight.intensity = THREE.MathUtils.lerp(2.7, 0.78, nightAmount) - goldenAmount * 0.2;
+    this.sunLight.intensity = 2.65;
 
     this.hemiLight.color.copy(horizCol);
-    this.hemiLight.groundColor.copy(new THREE.Color('#5f6b3e').lerp(new THREE.Color('#101720'), nightAmount));
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.98, 0.36, nightAmount);
+    this.hemiLight.groundColor.set('#5e6d3d');
+    this.hemiLight.intensity = 1.02;
 
-    this.ambientLight.intensity = THREE.MathUtils.lerp(0.4, 0.24, nightAmount);
-
-    // Clouds & fog tint
-    const cloudCol = new THREE.Color('#f2f4f5')
-      .lerp(new THREE.Color('#d8b89b'), goldenAmount * 0.5)
-      .lerp(new THREE.Color('#344259'), nightAmount * 0.85);
-    this.cloudMat.color.copy(cloudCol);
+    this.ambientLight.intensity = 0.42;
+    this.cloudMat.color.set('#f6f8fa');
 
     this.scene.fog.color.copy(horizCol);
-    this.scene.fog.density = THREE.MathUtils.lerp(0.0017, 0.0025, nightAmount);
+    this.scene.fog.density = 0.00155;
 
     // Sync water shader uniforms
     for (const mat of [this.lakeWaterMat, this.wallowWaterMat]) {
@@ -448,11 +421,10 @@ export class EnvironmentSystem {
       mat.uniforms.uFogDensity.value = this.scene.fog.density;
     }
 
-    // Turn on streetlamps & building glow warmly at dusk/night
-    const lampStrength = THREE.MathUtils.smoothstep(nightAmount, 0.25, 0.85);
+    // Keep garden lanterns subtly warm-tinted off during daylight
     for (const nl of this.nightLights) {
-      if (nl.light) nl.light.intensity = lampStrength * nl.maxIntensity;
-      if (nl.emissiveMat) nl.emissiveMat.emissiveIntensity = 0.15 + lampStrength * 1.65;
+      if (nl.light) nl.light.intensity = 0;
+      if (nl.emissiveMat) nl.emissiveMat.emissiveIntensity = 0.12;
     }
   }
 }

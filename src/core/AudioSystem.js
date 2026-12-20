@@ -1,4 +1,4 @@
-// Procedural Web Audio API Environmental & Interaction Soundscape (zero external asset dependencies)
+// Procedural 3D Spatial Environmental & Zoo Ambience Audio System
 
 export class AudioSystem {
   constructor() {
@@ -6,11 +6,16 @@ export class AudioSystem {
     this.masterGain = null;
     this.windGain = null;
     this.windFilter = null;
-    this.cricketGain = null;
+    this.leafGain = null;
+    this.crowdGain = null;
     this.muted = false;
     this.initialized = false;
-    this.chirpTimer = 2.0;
-    this.cricketTimer = 0.5;
+
+    this.chirpTimer = 1.8;
+    this.leafRustleTimer = 2.5;
+    this.crowdVoiceTimer = 3.2;
+    this.childLaughTimer = 6.0;
+    this.rabbitSoundTimer = 2.4;
   }
 
   init() {
@@ -20,10 +25,10 @@ export class AudioSystem {
 
     this.ctx = new AudioCtx();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : 0.42;
+    this.masterGain.gain.value = this.muted ? 0 : 0.44;
     this.masterGain.connect(this.ctx.destination);
 
-    // Gentle filtered wind noise bed
+    // Reusable 3-second pink noise buffer for wind, leaves & crowd air
     const bufferSize = this.ctx.sampleRate * 3;
     const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -35,23 +40,52 @@ export class AudioSystem {
       data[i] *= 2.8;
     }
 
-    const noiseSrc = this.ctx.createBufferSource();
-    noiseSrc.buffer = noiseBuffer;
-    noiseSrc.loop = true;
-
+    // 1. Gentle Outdoor Wind Bed
+    const windSrc = this.ctx.createBufferSource();
+    windSrc.buffer = noiseBuffer;
+    windSrc.loop = true;
     this.windFilter = this.ctx.createBiquadFilter();
     this.windFilter.type = 'bandpass';
-    this.windFilter.frequency.value = 340;
+    this.windFilter.frequency.value = 320;
     this.windFilter.Q.value = 0.7;
-
     this.windGain = this.ctx.createGain();
-    this.windGain.gain.value = 0.09;
-
-    noiseSrc.connect(this.windFilter);
+    this.windGain.gain.value = 0.075;
+    windSrc.connect(this.windFilter);
     this.windFilter.connect(this.windGain);
     this.windGain.connect(this.masterGain);
-    noiseSrc.start();
+    windSrc.start();
 
+    // 2. Trees & Leaves Rustling Layer (higher-frequency airy rustle)
+    const leafSrc = this.ctx.createBufferSource();
+    leafSrc.buffer = noiseBuffer;
+    leafSrc.loop = true;
+    const leafFilter = this.ctx.createBiquadFilter();
+    leafFilter.type = 'bandpass';
+    leafFilter.frequency.value = 1850;
+    leafFilter.Q.value = 1.2;
+    this.leafGain = this.ctx.createGain();
+    this.leafGain.gain.value = 0.015;
+    leafSrc.connect(leafFilter);
+    leafFilter.connect(this.leafGain);
+    this.leafGain.connect(this.masterGain);
+    leafSrc.start();
+
+    // 3. Soft Distant Crowd / Visitor Chatter Ambience (modulated by nearby visitors)
+    const crowdSrc = this.ctx.createBufferSource();
+    crowdSrc.buffer = noiseBuffer;
+    crowdSrc.loop = true;
+    const crowdFilter = this.ctx.createBiquadFilter();
+    crowdFilter.type = 'bandpass';
+    crowdFilter.frequency.value = 620;
+    crowdFilter.Q.value = 1.8;
+    this.crowdGain = this.ctx.createGain();
+    this.crowdGain.gain.value = 0.0;
+    crowdSrc.connect(crowdFilter);
+    crowdFilter.connect(this.crowdGain);
+    this.crowdGain.connect(this.masterGain);
+    crowdSrc.start();
+
+    this.noiseBuffer = noiseBuffer;
     this.initialized = true;
   }
 
@@ -65,32 +99,64 @@ export class AudioSystem {
   toggleMute() {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.42, this.ctx.currentTime, 0.08);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
     }
     return this.muted;
   }
 
-  update(dt, timeOfDay) {
+  // Spatial environmental update using Manager's 3D position & nearby entities
+  update(dt, context = {}) {
     if (!this.initialized || this.muted || !this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
-    // Breeze swell modulation
-    const breeze = 0.06 + 0.05 * (Math.sin(now * 0.35) * 0.5 + 0.5);
-    this.windGain.gain.setTargetAtTime(breeze, now, 0.2);
-    this.windFilter.frequency.setTargetAtTime(280 + breeze * 1400, now, 0.2);
+    const nearbyVisitors = context.nearbyVisitors || 0;
+    const happyChildNear = Boolean(context.happyChildNear);
+    const rabbitDist = context.rabbitDist ?? 999;
 
-    const isDay = timeOfDay >= 6 && timeOfDay <= 19.2;
-    if (isDay) {
-      this.chirpTimer -= dt;
-      if (this.chirpTimer <= 0) {
-        this.playBirdChirp();
-        this.chirpTimer = 2.6 + Math.random() * 5.2;
+    // Gentle wind + leaf rustle breeze swell
+    const breeze = 0.055 + 0.045 * (Math.sin(now * 0.35) * 0.5 + 0.5);
+    this.windGain.gain.setTargetAtTime(breeze, now, 0.25);
+    this.windFilter.frequency.setTargetAtTime(270 + breeze * 1400, now, 0.25);
+
+    const leafVolume = 0.012 + Math.max(0, Math.sin(now * 0.65 + 1.2)) * 0.025;
+    this.leafGain.gain.setTargetAtTime(leafVolume, now, 0.35);
+
+    // Smooth crowd murmur scaled by nearby visitors (capped softly)
+    const crowdTarget = Math.min(0.055, nearbyVisitors * 0.008);
+    this.crowdGain.gain.setTargetAtTime(crowdTarget, now, 0.5);
+
+    // 1. Birds chirping naturally (never overlapping)
+    this.chirpTimer -= dt;
+    if (this.chirpTimer <= 0) {
+      this.playBirdChirp();
+      this.chirpTimer = 3.2 + Math.random() * 5.8;
+    }
+
+    // 2. Soft conversational vocal cadence when visitors are nearby
+    if (nearbyVisitors >= 2) {
+      this.crowdVoiceTimer -= dt;
+      if (this.crowdVoiceTimer <= 0) {
+        this.playSoftTalkCadence(Math.min(1, nearbyVisitors / 6));
+        this.crowdVoiceTimer = 3.6 + Math.random() * 4.5;
       }
-    } else {
-      this.cricketTimer -= dt;
-      if (this.cricketTimer <= 0) {
-        this.playCricket();
-        this.cricketTimer = 1.4 + Math.random() * 2.5;
+    }
+
+    // 3. Cheerful child laugh when happy kids are near
+    if (happyChildNear) {
+      this.childLaughTimer -= dt;
+      if (this.childLaughTimer <= 0) {
+        this.playChildGiggle();
+        this.childLaughTimer = 7.5 + Math.random() * 7.5;
+      }
+    }
+
+    // 4. Rabbit nibbling / soft hop rustle when near Fluffy Rabbit Meadow
+    if (rabbitDist < 15) {
+      this.rabbitSoundTimer -= dt;
+      if (this.rabbitSoundTimer <= 0) {
+        const atten = Math.max(0.15, 1 - rabbitDist / 15);
+        this.playRabbitSound(atten);
+        this.rabbitSoundTimer = 2.8 + Math.random() * 3.5;
       }
     }
   }
@@ -98,50 +164,143 @@ export class AudioSystem {
   playBirdChirp() {
     const now = this.ctx.currentTime;
     const notes = 2 + Math.floor(Math.random() * 3);
-    const baseFreq = 2100 + Math.random() * 900;
+    const baseFreq = 2050 + Math.random() * 1100;
+    const pan = (Math.random() - 0.5) * 1.4;
+    const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = pan;
+      panner.connect(this.masterGain);
+    }
+    const dest = panner || this.masterGain;
+
     for (let i = 0; i < notes; i++) {
-      const t = now + i * 0.09;
+      const t = now + i * 0.095;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(baseFreq, t);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * (1.2 + Math.random() * 0.25), t + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * (1.16 + Math.random() * 0.28), t + 0.055);
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.035, t + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+      gain.gain.linearRampToValueAtTime(0.026, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.085);
+    }
+  }
+
+  playSoftTalkCadence(strength) {
+    const now = this.ctx.currentTime;
+    const syllables = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < syllables; i++) {
+      const t = now + i * 0.16;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(145 + Math.random() * 90, t);
+      filter.type = 'bandpass';
+      filter.frequency.value = 520 + Math.random() * 260;
+      filter.Q.value = 3.0;
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.016 * strength, t + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.14);
+    }
+  }
+
+  playChildGiggle() {
+    const now = this.ctx.currentTime;
+    const pitches = [490, 560, 620];
+    pitches.forEach((f, i) => {
+      const t = now + i * 0.095;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.12, t + 0.06);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.022, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
       osc.connect(gain);
       gain.connect(this.masterGain);
       osc.start(t);
-      osc.stop(t + 0.08);
-    }
+      osc.stop(t + 0.09);
+    });
   }
 
-  playCricket() {
+  playRabbitSound(atten) {
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(4200, now);
-    gain.gain.setValueAtTime(0.001, now);
-    for (let i = 0; i < 3; i++) {
-      gain.gain.linearRampToValueAtTime(0.016, now + i * 0.05 + 0.02);
-      gain.gain.linearRampToValueAtTime(0.001, now + i * 0.05 + 0.045);
+    if (Math.random() < 0.55 && this.noiseBuffer) {
+      // Soft carrot/grass nibble crunch
+      for (let i = 0; i < 2; i++) {
+        const t = now + i * 0.14;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 1400;
+        filter.Q.value = 2.2;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.03 * atten, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(t);
+        src.stop(t + 0.1);
+      }
+    } else {
+      // Soft grass hop thump
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(65, now + 0.07);
+      gain.gain.setValueAtTime(0.028 * atten, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.085);
     }
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.17);
   }
 
-  playFootstep(running = false) {
+  playFootstep(running = false, surface = 'stone') {
     if (!this.initialized || this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
+
+    if (surface === 'grass' && this.noiseBuffer) {
+      // Soft grass/soil rustle step
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 950;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(running ? 0.045 : 0.028, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.08);
+      return;
+    }
+
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(running ? 115 : 88, now);
+    osc.type = surface === 'wood' ? 'triangle' : 'sine';
+    const startFreq = surface === 'wood' ? (running ? 145 : 115) : (running ? 120 : 94);
+    osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(42, now + 0.055);
-    gain.gain.setValueAtTime(running ? 0.065 : 0.04, now);
+    gain.gain.setValueAtTime(running ? 0.06 : 0.038, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
     osc.connect(gain);
     gain.connect(this.masterGain);

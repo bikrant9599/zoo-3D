@@ -96,20 +96,38 @@ export class EnclosureSystem {
       const isGateSeg = i === Math.floor((toCenterAngle >= 0 ? toCenterAngle : toCenterAngle + Math.PI * 2) / (Math.PI * 2) * segCount) % segCount;
 
       if (isGateSeg) {
-        // Teal keeper gate (signature detail from reference image!)
-        const gateFrame = new THREE.Mesh(new THREE.BoxGeometry(segLen, wallHeight + 0.2, 0.22), this.tealGateMat);
-        gateFrame.position.set(midX, (wallHeight + 0.2) * 0.5, midZ);
-        gateFrame.rotation.y = yaw;
-        gateFrame.castShadow = true;
-        grp.add(gateFrame);
+        // Framed Teal Steel Mesh Keeper Gate (transparent mesh inside open frame, never a solid slab!)
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.38, 0.26), this.capMat);
+        curb.position.set(midX, 0.19, midZ);
+        curb.rotation.y = yaw;
+        curb.receiveShadow = true;
+        grp.add(curb);
 
-        const gateMesh = new THREE.Mesh(new THREE.PlaneGeometry(segLen * 0.88, wallHeight * 0.82), this.meshFenceMat);
-        gateMesh.position.set(midX, wallHeight * 0.5, midZ);
+        const gateMesh = new THREE.Mesh(new THREE.PlaneGeometry(segLen - 0.16, wallHeight - 0.42), this.meshFenceMat);
+        gateMesh.position.set(midX, 0.38 + (wallHeight - 0.42) * 0.5, midZ);
         gateMesh.rotation.y = yaw;
         grp.add(gateMesh);
+
+        for (const ry of [0.42, wallHeight]) {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.12, 0.16), this.tealGateMat);
+          bar.position.set(midX, ry, midZ);
+          bar.rotation.y = yaw;
+          bar.castShadow = true;
+          grp.add(bar);
+        }
+
+        const gatePostL = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallHeight + 0.14, 0.18), this.tealGateMat);
+        gatePostL.position.set(p1.x, (wallHeight + 0.14) * 0.5, p1.z);
+        gatePostL.castShadow = true;
+        grp.add(gatePostL);
+
+        const gatePostR = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallHeight + 0.14, 0.18), this.tealGateMat);
+        gatePostR.position.set(p2.x, (wallHeight + 0.14) * 0.5, p2.z);
+        gatePostR.castShadow = true;
+        grp.add(gatePostR);
       } else if (isViewingSide) {
         // Low concrete curb + dark steel viewing mesh + top/bottom rail + sturdy post
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.08, 0.38, 0.28), this.capMat);
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.38, 0.28), this.capMat);
         curb.position.set(midX, 0.19, midZ);
         curb.rotation.y = yaw;
         curb.castShadow = true;
@@ -122,7 +140,7 @@ export class EnclosureSystem {
         meshPanel.castShadow = true;
         grp.add(meshPanel);
 
-        const topRail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.06, 0.12, 0.16), this.postMat);
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.12, 0.16), this.postMat);
         topRail.position.set(midX, wallHeight, midZ);
         topRail.rotation.y = yaw;
         topRail.castShadow = true;
@@ -133,19 +151,25 @@ export class EnclosureSystem {
         post.castShadow = true;
         grp.add(post);
       } else {
-        // Solid Concrete Privacy Wall with Coping Cap (exact match to reference image!)
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.12, wallHeight, 0.42), this.concreteMat);
+        // Solid Concrete Privacy Wall with Coping Cap & Pilaster Posts (zero Z-fighting!)
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(segLen, wallHeight, 0.4), this.concreteMat);
         wall.position.set(midX, wallHeight * 0.5, midZ);
         wall.rotation.y = yaw;
         wall.castShadow = true;
         wall.receiveShadow = true;
         grp.add(wall);
 
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.16, 0.16, 0.54), this.capMat);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.16, 0.52), this.capMat);
         cap.position.set(midX, wallHeight + 0.08, midZ);
         cap.rotation.y = yaw;
         cap.castShadow = true;
         grp.add(cap);
+
+        const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.48, wallHeight + 0.18, 0.48), this.capMat);
+        pilaster.position.set(p1.x, (wallHeight + 0.18) * 0.5, p1.z);
+        pilaster.rotation.y = yaw;
+        pilaster.castShadow = true;
+        grp.add(pilaster);
       }
     }
 
@@ -186,13 +210,15 @@ export class EnclosureSystem {
     const shelter = this.createShelter(shelterX, shelterZ, toCenterAngle);
     grp.add(shelter);
 
-    // Info Signboard outside viewing fence (only mark active if animals present or future)
-    if (spec.viewPoints && spec.viewPoints.length > 0) {
-      const vp = spec.viewPoints[0];
-      const label = spec.active === false ? `${spec.name} (Reserved)` : spec.name;
-      const info = this.createInfoPlaque(vp.x, vp.z, label, spec.active === false ? 'Coming Soon' : spec.species);
-      grp.add(info);
-    }
+    // Info Signboard placed strictly on the grass verge right outside the fence (NEVER on walking paths!)
+    const plaqueAngle = toCenterAngle + 0.28;
+    const plaqueX = cx + Math.cos(plaqueAngle) * (spec.rx + 1.05);
+    const plaqueZ = cz + Math.sin(plaqueAngle) * (spec.rz + 1.05);
+    const faceOutYaw = Math.atan2(Math.cos(plaqueAngle), Math.sin(plaqueAngle));
+    const label = spec.active === false ? `${spec.name}` : spec.name;
+    const sub = spec.active === false ? 'Future Habitat • Coming Soon' : spec.species;
+    const info = this.createInfoPlaque(plaqueX, plaqueZ, label, sub, faceOutYaw);
+    grp.add(info);
 
     this.feedSpots.set(spec.id, feedPositions);
     this.enclosureGroups.set(spec.id, grp);
@@ -261,41 +287,56 @@ export class EnclosureSystem {
     return s;
   }
 
-  createInfoPlaque(x, z, title, species) {
+  createInfoPlaque(x, z, title, species, faceYaw = 0) {
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
+    c.width = 512;
+    c.height = 256;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#1b2b34';
-    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = '#182832';
+    ctx.fillRect(0, 0, 512, 256);
     ctx.strokeStyle = '#2dd4bf';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(4, 4, 248, 120);
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 496, 240);
+
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 22px Outfit, sans-serif';
-    ctx.fillText(title, 18, 52);
+    ctx.textAlign = 'center';
+    let fontSize = 38;
+    ctx.font = `bold ${fontSize}px Outfit, sans-serif`;
+    while (ctx.measureText(title).width > 450 && fontSize > 22) {
+      fontSize -= 2;
+      ctx.font = `bold ${fontSize}px Outfit, sans-serif`;
+    }
+    ctx.fillText(title, 256, 108);
+
     ctx.fillStyle = '#f5b942';
-    ctx.font = '18px Inter, sans-serif';
-    ctx.fillText(species, 18, 88);
+    ctx.font = '600 28px Inter, sans-serif';
+    ctx.fillText(species, 256, 168);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
 
     const grp = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.25, 8), this.postMat);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 1.25, 10), this.postMat);
     pole.position.y = 0.62;
+    pole.castShadow = true;
     grp.add(pole);
 
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.86, 0.07), this.woodMat);
+    frame.position.set(0, 1.28, -0.02);
+    frame.rotation.x = -0.35;
+    frame.castShadow = true;
+    grp.add(frame);
+
     const board = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 0.78, 0.08),
+      new THREE.PlaneGeometry(1.52, 0.76),
       new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 })
     );
-    board.position.set(0, 1.28, 0);
+    board.position.set(0, 1.28, 0.025);
     board.rotation.x = -0.35;
-    board.castShadow = true;
     grp.add(board);
 
-    grp.position.set(x, 0.05, z);
+    grp.position.set(x, 0.03, z);
+    grp.rotation.y = faceYaw;
     return grp;
   }
 
@@ -591,8 +632,8 @@ export class EnclosureSystem {
       }
     }
 
-    // 6. Info Plaque cleanly positioned outside the wooden fence (clear of walking path!)
-    const info = this.createInfoPlaque(21.2, -54.0, spec.name, spec.species);
+    // 6. Info Plaque cleanly positioned on grass verge outside wooden fence (clear of path & gate!)
+    const info = this.createInfoPlaque(12.2, -55.6, spec.name, spec.species, -0.35);
     grp.add(info);
 
     this.enclosureGroups.set(spec.id, grp);

@@ -154,9 +154,10 @@ export class WorldState {
     if (this.simSpeed === 0) return;
     const simDt = dt * this.simSpeed;
     const prev = this.timeOfDay;
-    this.timeOfDay += simDt * 0.055;
-    if (this.timeOfDay >= 24) {
-      this.timeOfDay -= 24;
+    this.timeOfDay += simDt * 0.035;
+    // Daytime-only clock (8:30 AM -> 4:30 PM -> next Day 8:30 AM; zero nighttime!)
+    if (this.timeOfDay >= 16.5) {
+      this.timeOfDay = 8.5;
       this.day += 1;
     }
 

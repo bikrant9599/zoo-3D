@@ -252,7 +252,7 @@ export class VisitorFactory {
     this.addHairAndHat(headPivot, hairMat, { isChild, gender, seedIdx, topHex });
 
     // Articulated Arms (Shoulder -> Upper Arm -> Elbow/Forearm -> Hand + Phone/Camera)
-    const armOffsetX = shoulderW + 0.042;
+    const armOffsetX = shoulderW + 0.016;
     const armL = this.buildArm(-1, armOffsetX, topMat, skinMat, isChild);
     const armR = this.buildArm(1, armOffsetX, topMat, skinMat, isChild);
     spinePivot.add(armL.shoulderPivot, armR.shoulderPivot);
@@ -380,10 +380,14 @@ export class VisitorFactory {
 
   buildArm(side, offsetX, sleeveMat, skinMat, isChild) {
     const shoulderPivot = new THREE.Group();
-    shoulderPivot.position.set(offsetX * side, 0.43, 0);
+    shoulderPivot.position.set(offsetX * side, 0.42, 0);
 
     const upperLen = 0.27;
     const foreLen = 0.25;
+
+    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), sleeveMat);
+    shoulderCap.castShadow = true;
+    shoulderPivot.add(shoulderCap);
 
     const upperMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.046, 0.039, upperLen, 8),
@@ -459,7 +463,7 @@ export class VisitorFactory {
 
   // Dedicated high-detail Zoo Manager (Player Avatar)
   createManagerHuman() {
-    const rig = this.createHuman(10); // Clean adult male athletic frame
+    const rig = this.createHuman(4); // Clean crisp safari shirt underneath olive vest!
     const { spinePivot, headPivot, armR } = rig;
 
     // Replace top look with signature Olive-Khaki Zoo Director Safari Vest + Gold Badge

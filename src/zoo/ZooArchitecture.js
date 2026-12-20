@@ -121,13 +121,13 @@ export class ZooArchitecture {
       this.scene.add(curbMesh);
     }
 
-    // Add circular stone plazas at key intersections so joins look seamless
+    // Add circular stone plazas at key intersections so joins look seamless (strictly clear of fences)
     const plazaSpots = [
-      { x: 0, z: -72, r: 7.5 },
-      { x: -10, z: -52, r: 5.5 },
-      { x: -14, z: -12, r: 4.8 },
-      { x: 28, z: 12, r: 4.8 },
-      { x: 0, z: 32, r: 5.2 },
+      { x: 0, z: -72, r: 7.2 },
+      { x: -10, z: -52, r: 5.2 },
+      { x: -15, z: -12, r: 4.4 },
+      { x: 28, z: 12, r: 4.4 },
+      { x: 0, z: 32, r: 4.0 },
       { x: 46, z: 62, r: 13.5 } // Food court patio!
     ];
     for (const p of plazaSpots) {
@@ -695,7 +695,7 @@ export class ZooArchitecture {
 
     // Benches & Trash Bins placed cleanly beside path curbs (never blocking walkways!)
     const benchSpots = [
-      [-15.2, -49.2, 0.35], [14.2, -47.2, -0.2], [22.0, -46.8, Math.PI], [-27.8, -20, Math.PI / 2],
+      [-16.5, -53.8, 0.35], [14.2, -47.2, -0.2], [22.0, -46.8, Math.PI], [-27.8, -20, Math.PI / 2],
       [-25.8, 20, Math.PI / 2], [24.5, 16, -Math.PI / 2], [-10, 28.5, 0],
       [12, 28.5, 0], [-22, 80.5, 0.2], [22, 80.5, -0.2], [31.2, -22, -Math.PI / 2]
     ];

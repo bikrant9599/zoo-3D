@@ -83,32 +83,51 @@ export class VegetationSystem {
   }
 
   buildInstancedGrass() {
-    // Tapered crossed grass tuft geometry
-    const bladeGeo = new THREE.ConeGeometry(0.11, 0.72, 3, 1);
-    bladeGeo.translate(0, 0.36, 0);
+    // Realistic multi-blade splayed grass tuft (no spiky cones!)
+    const blades = [];
+    for (let b = 0; b < 4; b++) {
+      const ang = (b / 4) * Math.PI + (b % 2) * 0.28;
+      const g = new THREE.PlaneGeometry(0.11, 0.38, 1, 2);
+      g.translate(0, 0.19, 0);
+      const p = g.attributes.position;
+      for (let v = 0; v < p.count; v++) {
+        const y = p.getY(v);
+        const t = y / 0.38;
+        // Taper tip to a natural point & arch gently outward
+        p.setX(v, p.getX(v) * (1.0 - t * 0.85));
+        p.setZ(v, t * t * 0.08);
+      }
+      g.rotateY(ang);
+      g.rotateX(0.14);
+      g.computeVertexNormals();
+      blades.push(g);
+    }
+    const tuftGeo = mergeGeometriesSimple(blades);
 
     const grassMat = new THREE.MeshStandardMaterial({
       color: '#6b9440',
-      roughness: 0.85,
+      roughness: 0.88,
       metalness: 0.0,
-      vertexColors: false
+      side: THREE.DoubleSide
     });
-    this.injectWindShader(grassMat, 0.72, 0.16);
+    this.injectWindShader(grassMat, 0.4, 0.12);
 
-    const maxCount = 9500;
-    const inst = new THREE.InstancedMesh(bladeGeo, grassMat, maxCount);
+    const maxCount = 12000;
+    const inst = new THREE.InstancedMesh(tuftGeo, grassMat, maxCount);
     inst.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
     let placed = 0;
 
-    for (let i = 0; i < 24000 && placed < maxCount; i++) {
+    for (let i = 0; i < 32000 && placed < maxCount; i++) {
       const x = (Math.random() - 0.5) * 260;
       const z = -155 + Math.random() * 270;
 
-      if (distToPath(x, z) < 1.2) continue;
+      if (distToPath(x, z) < 1.65) continue;
       if (isInsideZooClearZone(x, z)) continue;
+      // Keep Rabbit Viewing Deck & Queue clear of tall grass tufts
+      if (x > 9 && x < 25 && z > -57 && z < -50) continue;
 
       const enc = isInsideAnyEnclosure(x, z);
       if (enc && enc.waterHole && ellipseDist(x, z, enc.waterHole.x, enc.waterHole.z, enc.waterHole.rx * 1.2, enc.waterHole.rz * 1.2) < 1) {
@@ -119,20 +138,16 @@ export class VegetationSystem {
       if (y < -0.1) continue;
 
       dummy.position.set(x, y, z);
-      dummy.rotation.set(
-        (Math.random() - 0.5) * 0.15,
-        Math.random() * Math.PI * 2,
-        (Math.random() - 0.5) * 0.15
-      );
-      const s = 0.65 + Math.random() * 0.95;
-      dummy.scale.set(s, s * (0.8 + Math.random() * 0.5), s);
+      dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+      const s = 0.72 + Math.random() * 0.65;
+      dummy.scale.set(s, s * (0.85 + Math.random() * 0.4), s);
       dummy.updateMatrix();
       inst.setMatrixAt(placed, dummy.matrix);
 
       if (enc && (enc.id === 'lion' || enc.id === 'zebra' || enc.id === 'giraffe')) {
-        col.setHSL(0.14 + Math.random() * 0.05, 0.45, 0.36 + Math.random() * 0.14);
+        col.setHSL(0.14 + Math.random() * 0.05, 0.44, 0.36 + Math.random() * 0.14);
       } else {
-        col.setHSL(0.24 + Math.random() * 0.06, 0.46, 0.28 + Math.random() * 0.16);
+        col.setHSL(0.24 + Math.random() * 0.06, 0.46, 0.30 + Math.random() * 0.16);
       }
       inst.setColorAt(placed, col);
       placed++;
@@ -254,8 +269,8 @@ export class VegetationSystem {
       { x: 11.2, z: -61.5, s: 0.88 }, // Shade tree beside Rabbit Meadow & Counter
       { x: -24, z: -58, s: 1.1 },  // North-West lawn
       { x: 4, z: 22, s: 1.05 },    // Lakeside shade
-      { x: -30, z: -4, s: 1.0 },   // West central walkway shade
-      { x: 36, z: 42, s: 1.12 },   // Food court entrance shade
+      { x: -36, z: -6, s: 1.0 },   // West central walkway shade
+      { x: 42, z: 41, s: 1.12 },   // Food court entrance shade
       { x: 58, z: 72, s: 1.15 },   // South-east pond promenade
       { x: -28, z: -102, s: 1.18 },// Parking border west
       { x: 28, z: -102, s: 1.18 }  // Parking border east

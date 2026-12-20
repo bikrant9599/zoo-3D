@@ -63,8 +63,8 @@ export const ENCLOSURE_SPECS = [
     species: 'African Savanna Elephant',
     badge: 'FUTURE HABITAT',
     center: { x: 0, z: 58 },
-    rx: 33,
-    rz: 23,
+    rx: 29.5,
+    rz: 20.5,
     groundTint: new THREE.Color('#6f823e'),
     dirtColor: new THREE.Color('#9c8656'),
     waterHole: { x: -14, z: 62, rx: 7.5, rz: 5.5 },
@@ -86,8 +86,8 @@ export const ENCLOSURE_SPECS = [
     species: 'European Fallow Deer',
     badge: 'WOODLAND HERBIVORES',
     center: { x: -56, z: 20 },
-    rx: 25,
-    rz: 22,
+    rx: 21.0,
+    rz: 19.0,
     groundTint: new THREE.Color('#638740'),
     dirtColor: new THREE.Color('#a68b58'),
     waterHole: { x: -64, z: 26, rx: 5.2, rz: 4.0 },
@@ -108,8 +108,8 @@ export const ENCLOSURE_SPECS = [
     species: 'Plains Zebra',
     badge: 'SAVANNAH HERD',
     center: { x: -58, z: -36 },
-    rx: 24,
-    rz: 21,
+    rx: 21.0,
+    rz: 18.5,
     groundTint: new THREE.Color('#808d47'),
     dirtColor: new THREE.Color('#b0945d'),
     waterHole: { x: -68, z: -42, rx: 5.5, rz: 4.2 },
@@ -130,8 +130,8 @@ export const ENCLOSURE_SPECS = [
     species: 'African Lion',
     badge: 'APEX PREDATOR',
     center: { x: 10, z: -28 },
-    rx: 25,
-    rz: 19,
+    rx: 20.5,
+    rz: 16.5,
     groundTint: new THREE.Color('#8e8f48'),
     dirtColor: new THREE.Color('#b59359'),
     waterHole: { x: 22, z: -34, rx: 5.0, rz: 3.8 },
@@ -152,8 +152,8 @@ export const ENCLOSURE_SPECS = [
     species: 'Reticulated Giraffe',
     badge: 'TALL BROWSERS',
     center: { x: 56, z: 16 },
-    rx: 25,
-    rz: 23,
+    rx: 21.5,
+    rz: 20.0,
     groundTint: new THREE.Color('#7c8b44'),
     dirtColor: new THREE.Color('#ab8f58'),
     waterHole: { x: 68, z: 24, rx: 5.4, rz: 4.2 },
@@ -174,8 +174,8 @@ export const ENCLOSURE_SPECS = [
     species: 'Bengal Tiger',
     badge: 'JUNGLE PREDATOR',
     center: { x: 60, z: -42 },
-    rx: 24,
-    rz: 20,
+    rx: 20.5,
+    rz: 17.5,
     groundTint: new THREE.Color('#537b3b'),
     dirtColor: new THREE.Color('#8e744b'),
     waterHole: { x: 68, z: -46, rx: 6.5, rz: 4.8 },
@@ -256,7 +256,7 @@ export const PATH_ROUTES = [
   { id: 'exit_walk', width: 2.6, points: [[3.4, -74], [3.4, -81.2], [9.4, -81.2], [9.4, -102], [4.5, -114]] },
   // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
   { id: 'gate_concourse', width: 6.4, points: [[0, -73], [0, -58], [-10, -52]] },
-  { id: 'rabbit_promenade', width: 4.6, points: [[0, -58], [9.5, -52.5], [14, -50.2], [20, -49.5], [27, -49.2], [34, -48]] },
+  { id: 'rabbit_promenade', width: 4.6, points: [[0, -58], [9.5, -52.5], [14, -50.2], [20, -49.5], [27, -49.2], [34.5, -49.2]] },
   // West Loop (Deer & Zebra)
   {
     id: 'west_loop',
@@ -266,7 +266,7 @@ export const PATH_ROUTES = [
       [-26, -46],
       [-31, -32],
       [-31, -12],
-      [-29, 14],
+      [-29.5, 14],
       [-30, 32],
       [-26, 33]
     ]
@@ -274,15 +274,15 @@ export const PATH_ROUTES = [
   // Central Spine (Lion front -> Central Lake -> Elephant front)
   {
     id: 'central_spine',
-    width: 5.6,
+    width: 5.4,
     points: [
       [-10, -52],
-      [-15, -34],
-      [-14, -12],
+      [-16, -34],
+      [-15, -12],
       [6, -6],
       [25, -4],
       [28, 12],
-      [26, 31],
+      [27.5, 31],
       [0, 32],
       [-26, 33]
     ]
@@ -294,11 +294,11 @@ export const PATH_ROUTES = [
     points: [
       [-10, -52],
       [14, -50.2],
-      [34, -48],
+      [34.5, -49.2],
       [35, -34],
-      [33, -14],
+      [33.5, -14],
       [28, 12],
-      [31, 31],
+      [27.5, 31],
       [38, 46],
       [42, 62],
       [56, 68],
@@ -311,7 +311,7 @@ export const PATH_ROUTES = [
     width: 5.0,
     points: [
       [-30, 32],
-      [-34, 45],
+      [-36.5, 46],
       [-38, 62],
       [-26, 84],
       [0, 88],
@@ -324,10 +324,10 @@ export const PATH_ROUTES = [
     id: 'lake_spur',
     width: 4.4,
     points: [
-      [-14, -12],
+      [-15, -12],
       [2, 2],
       [12, 16],
-      [26, 31]
+      [27.5, 31]
     ]
   },
   // Expansion West spur

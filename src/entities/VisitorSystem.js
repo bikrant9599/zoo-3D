@@ -15,7 +15,7 @@ const CHILD_NAMES = ['Timmy', 'Lily', 'Max', 'Mia', 'Leo Jr.', 'Ruby', 'Benny', 
 
 // Park bench coordinates matching ZooArchitecture.js (kept neatly off path centerlines)
 const BENCH_SPOTS = [
-  { x: -15.2, z: -49.2, ry: 0.35 },
+  { x: -16.5, z: -53.8, ry: 0.35 },
   { x: 14.2, z: -47.2, ry: -0.2 },
   { x: 22.0, z: -46.8, ry: Math.PI },
   { x: -27.8, z: -20, ry: Math.PI / 2 },

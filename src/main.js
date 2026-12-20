@@ -405,7 +405,7 @@ class ZooTycoonApp {
     const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
     const pad = mins < 10 ? `0${mins}` : mins;
     document.getElementById('ui-time-label').textContent = `${h12}:${pad} ${ampm}`;
-    document.getElementById('ui-time-icon').textContent = h24 >= 6 && h24 < 17 ? '☀️' : h24 >= 17 && h24 < 20 ? '🌅' : '🌙';
+    document.getElementById('ui-time-icon').textContent = '☀️';
     document.getElementById('ui-day-label').textContent = `Day ${this.worldState.day}`;
   }
 
@@ -419,7 +419,22 @@ class ZooTycoonApp {
     this.worldState.advanceTime(rawDt, rabbitCount);
     this.envSystem.update(rawDt, this.worldState.timeOfDay);
     this.vegSystem.update(rawDt);
-    this.audio.update(rawDt, this.worldState.timeOfDay);
+
+    // Spatial audio context (nearby crowd, excited kids, rabbit meadow proximity)
+    let nearbyVisitors = 0;
+    let happyChildNear = false;
+    for (let i = 0; i < this.visitorSystem.visitors.length; i++) {
+      const v = this.visitorSystem.visitors[i];
+      const d = Math.hypot(v.x - this.manager.x, v.z - this.manager.z);
+      if (d < 16) {
+        nearbyVisitors++;
+        if (v.isChild && (v.mode === 'happy_child' || v.mode === 'viewing')) {
+          happyChildNear = true;
+        }
+      }
+    }
+    const rabbitDist = Math.hypot(this.manager.x - 26, this.manager.z - (-63));
+    this.audio.update(rawDt, { nearbyVisitors, happyChildNear, rabbitDist });
 
     if (simDt > 0) {
       this.animalSystem.update(simDt, this.worldState.timeOfDay);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from '../zoo/ZooLayout.js';
+import { ellipseDist, getTerrainHeight } from '../zoo/ZooLayout.js';
 
 function damp(a, b, lambda, dt) {
   return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * dt));
@@ -208,7 +208,11 @@ export class ManagerCharacter {
       const halfStep = Math.floor(this.walkPhase / Math.PI);
       if (halfStep !== this.lastStepHalf) {
         this.lastStepHalf = halfStep;
-        this.audio?.playFootstep(this.isRunning);
+        const inRabbitGrass = ellipseDist(this.x, this.z, 26, -63, 12.5, 10.0) < 1.0;
+        const onDeck = (this.x > 16 && this.x < 24 && this.z > -54 && this.z < -51.5) ||
+                       (Math.hypot(this.x - (-4), this.z - 5) < 4.2);
+        const surface = inRabbitGrass ? 'grass' : onDeck ? 'wood' : 'stone';
+        this.audio?.playFootstep(this.isRunning, surface);
       }
     }
 
