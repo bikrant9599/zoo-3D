@@ -1,17 +1,45 @@
 import * as THREE from 'three';
 import { ENCLOSURE_SPECS, ellipseDist, getTerrainHeight } from '../zoo/ZooLayout.js';
+import { ANIMAL_SPEC_MAP } from '../data/AnimalCatalog.js';
 import { createAnimalModel } from './AnimalFactory.js';
 
 const SPECIES_NAMES = {
   rabbit: ['Clover', 'Pippin', 'Daisy', 'Mochi', 'Bramble', 'Cotton', 'Hazel', 'Nutmeg', 'Maple', 'Biscuit'],
   elephant: ['Tembo', 'Kibo', 'Zuri'],
-  deer: ['Willow', 'Bramble', 'Hazel', 'Rowan', 'clover', 'Fern'],
+  deer: ['Willow', 'Bramble', 'Hazel', 'Rowan', 'Fern'],
   zebra: ['Stripes', 'Kora', 'Zane', 'Sora', 'Mosi'],
   lion: ['Simba', 'Nala', 'Sarabi', 'Kiara'],
   giraffe: ['Skye', 'Twiggy', 'Kaya', 'Akira'],
   tiger: ['Rajah', 'Shere', 'Tala'],
   rhino: ['Tank', 'Boulder'],
-  bear: ['Kodiak', 'Timber']
+  bear: ['Kodiak', 'Timber'],
+  panda: ['Bao', 'Mei'],
+  fox: ['Rusty', 'Vixen'],
+  wolf: ['Timber', 'Luna'],
+  monkey: ['Milo', 'Coco'],
+  gorilla: ['Kong', 'Bantu'],
+  hippo: ['Moto', 'Puddles'],
+  kangaroo: ['Boomer', 'Ruby'],
+  camel: ['Sahara', 'Dune'],
+  horse: ['Spirit', 'Blaze'],
+  cheetah: ['Dash', 'Sable'],
+  peacock: ['Indra', 'Azure'],
+  parrot: ['Rio', 'Mango'],
+  flamingo: ['Coral', 'Rosie'],
+  ostrich: ['Zoom', 'Feather'],
+  penguin: ['Pingu', 'Waddles'],
+  eagle: ['Talon', 'Sky'],
+  owl: ['Hoot', 'Athena'],
+  swan: ['Odette', 'Grace'],
+  duck: ['Quackers', 'Puddle'],
+  toucan: ['Toco', 'Tiki'],
+  crocodile: ['Snapper', 'Nile'],
+  alligator: ['Gator', 'Swamp'],
+  turtle: ['Shelly', 'Splash'],
+  tortoise: ['Darwin', 'Tank'],
+  iguana: ['Spike', 'Verde'],
+  python: ['Slinky', 'Burma'],
+  cobra: ['Viper', 'Raja']
 };
 
 export class AnimalSystem {
@@ -23,32 +51,41 @@ export class AnimalSystem {
     this.animals = [];
     this.pickables = [];
 
+    // Only spawn initially unlocked species (Rabbit x4 at start)
     for (const spec of ENCLOSURE_SPECS) {
-      this.spawnAnimalsForEnclosure(spec);
+      if (spec.active !== false && spec.animalCount > 0) {
+        for (let i = 0; i < spec.animalCount; i++) {
+          this.spawnSingleAnimal(spec, i, null, null, spec.id);
+        }
+      }
     }
   }
 
-  spawnAnimalsForEnclosure(spec) {
-    if (!spec.animalCount || spec.animalCount <= 0) return;
-    for (let i = 0; i < spec.animalCount; i++) {
-      this.spawnSingleAnimal(spec, i);
-    }
-  }
-
-  spawnSingleAnimal(spec, variantIdx = null, customX = null, customZ = null) {
-    const names = SPECIES_NAMES[spec.id] || ['Wildlife'];
+  spawnSingleAnimal(spec, variantIdx = null, customX = null, customZ = null, speciesId = null) {
+    const actualSpeciesId = speciesId || spec.id;
+    const catSpec = ANIMAL_SPEC_MAP[actualSpeciesId];
+    const names = SPECIES_NAMES[actualSpeciesId] || ['Wildlife'];
     const idx = variantIdx !== null ? variantIdx : this.animals.length;
-    const model = createAnimalModel(spec.id, this.textures, idx);
+    const model = createAnimalModel(actualSpeciesId, this.textures, idx);
+
+    const isSwimmer =
+      actualSpeciesId === 'penguin' ||
+      actualSpeciesId === 'duck' ||
+      actualSpeciesId === 'swan' ||
+      actualSpeciesId === 'crocodile' ||
+      actualSpeciesId === 'alligator' ||
+      actualSpeciesId === 'turtle' ||
+      actualSpeciesId === 'hippo';
 
     let x = customX ?? spec.center.x;
     let z = customZ ?? spec.center.z;
     if (customX === null || customZ === null) {
       for (let attempt = 0; attempt < 25; attempt++) {
         const ang = Math.random() * Math.PI * 2;
-        const rad = 0.18 + Math.random() * 0.55;
+        const rad = 0.16 + Math.random() * 0.56;
         const tx = spec.center.x + Math.cos(ang) * spec.rx * rad;
         const tz = spec.center.z + Math.sin(ang) * spec.rz * rad;
-        if (spec.waterHole && ellipseDist(tx, tz, spec.waterHole.x, spec.waterHole.z, spec.waterHole.rx * 1.1, spec.waterHole.rz * 1.1) < 1) {
+        if (!isSwimmer && spec.waterHole && ellipseDist(tx, tz, spec.waterHole.x, spec.waterHole.z, spec.waterHole.rx * 1.1, spec.waterHole.rz * 1.1) < 1) {
           continue;
         }
         if (spec.id === 'rabbit' && (Math.hypot(tx - 21.8, tz - (-66.6)) < 2.4 || Math.hypot(tx - 30.8, tz - (-66.2)) < 2.0 || Math.hypot(tx - 28.2, tz - (-60.4)) < 1.2)) {
@@ -60,7 +97,7 @@ export class AnimalSystem {
       }
     }
     if (this.collisionWorld) {
-      const safe = this.collisionWorld.resolveAnimal(x, z, 0.36, spec, false);
+      const safe = this.collisionWorld.resolveAnimal(x, z, 0.4, spec, false);
       x = safe.x;
       z = safe.z;
     }
@@ -70,17 +107,32 @@ export class AnimalSystem {
     model.root.rotation.y = yaw;
     this.scene.add(model.root);
 
-    const isRabbit = spec.id === 'rabbit';
+    const isRabbit = actualSpeciesId === 'rabbit';
     const initStates = isRabbit
       ? ['hopping', 'eating', 'sitting', 'walking']
       : ['walking', 'eating', 'idle_look', 'sleeping'];
 
+    const radiusMap = {
+      elephant: 1.45,
+      rhino: 1.1,
+      hippo: 1.15,
+      giraffe: 0.95,
+      lion: 0.78,
+      tiger: 0.78,
+      bear: 0.85,
+      panda: 0.75,
+      gorilla: 0.78,
+      crocodile: 0.82,
+      alligator: 0.82
+    };
+
     const animal = {
-      id: `${spec.id}_${idx}_${Date.now().toString(36)}`,
+      id: `${actualSpeciesId}_${idx}_${Date.now().toString(36)}`,
+      speciesId: actualSpeciesId,
       name: names[idx % names.length],
-      colliderRadius: isRabbit ? 0.36 : 0.85,
+      colliderRadius: radiusMap[actualSpeciesId] || (isRabbit ? 0.36 : catSpec?.category === 'Birds' ? 0.38 : 0.62),
       skipDynamicCollision: false,
-      species: spec.species,
+      species: catSpec ? catSpec.species : spec.species,
       enclosure: spec,
       model,
       x,
@@ -93,7 +145,9 @@ export class AnimalSystem {
       walkPhase: Math.random() * Math.PI * 2,
       blinkTimer: 1 + Math.random() * 4,
       sitBlend: 0,
-      speed: isRabbit ? 2.1 : spec.id === 'elephant' ? 1.45 : spec.id === 'giraffe' ? 1.7 : 2.15,
+      baseSpeed: catSpec?.speed || (isRabbit ? 2.2 : 2.0),
+      speed: catSpec?.speed || (isRabbit ? 2.2 : 2.0),
+      isSwimmer,
       energy: 78 + Math.random() * 20,
       hunger: 74 + Math.random() * 24,
       sleepBlend: 0
@@ -115,8 +169,16 @@ export class AnimalSystem {
     return animal;
   }
 
+  getCountBySpecies(speciesId) {
+    let n = 0;
+    for (const a of this.animals) {
+      if (a.speciesId === speciesId) n++;
+    }
+    return n;
+  }
+
   getRabbits() {
-    return this.animals.filter((a) => a.enclosure.id === 'rabbit');
+    return this.animals.filter((a) => a.speciesId === 'rabbit');
   }
 
   pickNextTarget(animal, mode) {
@@ -150,7 +212,7 @@ export class AnimalSystem {
       const rad = 0.15 + Math.random() * 0.62;
       const tx = enc.center.x + Math.cos(ang) * enc.rx * rad;
       const tz = enc.center.z + Math.sin(ang) * enc.rz * rad;
-      if (enc.waterHole && ellipseDist(tx, tz, enc.waterHole.x, enc.waterHole.z, enc.waterHole.rx * 1.05, enc.waterHole.rz * 1.05) < 1) {
+      if (!animal.isSwimmer && enc.waterHole && ellipseDist(tx, tz, enc.waterHole.x, enc.waterHole.z, enc.waterHole.rx * 1.05, enc.waterHole.rz * 1.05) < 1) {
         continue;
       }
       animal.targetX = tx;
@@ -172,25 +234,25 @@ export class AnimalSystem {
         if (isNight && r < 0.62) {
           a.state = 'sleeping';
           a.stateTimer = 8 + Math.random() * 10;
-        } else if (isRabbit) {
-          if (r < 0.32) {
+        } else if (isRabbit || a.speciesId === 'kangaroo') {
+          if (r < 0.34) {
             a.state = 'hopping';
-            a.speed = 2.95;
+            a.speed = a.baseSpeed * 1.3;
             this.pickNextTarget(a, 'walking');
             a.stateTimer = 3.2 + Math.random() * 3.5;
-          } else if (r < 0.52) {
+          } else if (r < 0.54) {
             a.state = 'walking';
-            a.speed = 1.65;
+            a.speed = a.baseSpeed * 0.8;
             this.pickNextTarget(a, 'walking');
             a.stateTimer = 3.2 + Math.random() * 3.5;
-          } else if (r < 0.68) {
+          } else if (r < 0.70) {
             a.state = 'moving_to_eat';
-            a.speed = 2.35;
+            a.speed = a.baseSpeed;
             this.pickNextTarget(a, 'eating');
             a.stateTimer = 7;
-          } else if (r < 0.81 && hasDrink) {
+          } else if (r < 0.82 && hasDrink) {
             a.state = 'moving_to_drink';
-            a.speed = 2.25;
+            a.speed = a.baseSpeed;
             this.pickNextTarget(a, 'drinking');
             a.stateTimer = 7;
           } else if (r < 0.92) {
@@ -200,24 +262,28 @@ export class AnimalSystem {
             a.state = 'sleeping';
             a.stateTimer = 4.5 + Math.random() * 4.5;
           }
-        } else if (r < 0.42) {
+        } else if (r < 0.44) {
           a.state = 'walking';
+          const isSprinter = (a.speciesId === 'lion' || a.speciesId === 'tiger' || a.speciesId === 'cheetah' || a.speciesId === 'horse' || a.speciesId === 'ostrich' || a.speciesId === 'wolf') && Math.random() < 0.35;
+          a.speed = isSprinter ? a.baseSpeed * 1.55 : a.baseSpeed;
           this.pickNextTarget(a, 'walking');
-          a.stateTimer = 6 + Math.random() * 7;
-        } else if (r < 0.65) {
+          a.stateTimer = 5 + Math.random() * 6;
+        } else if (r < 0.66) {
           a.state = 'moving_to_eat';
+          a.speed = a.baseSpeed;
           this.pickNextTarget(a, 'eating');
-          a.stateTimer = 10;
-        } else if (r < 0.82 && hasDrink) {
+          a.stateTimer = 9;
+        } else if (r < 0.81 && hasDrink) {
           a.state = 'moving_to_drink';
+          a.speed = a.baseSpeed;
           this.pickNextTarget(a, 'drinking');
-          a.stateTimer = 10;
+          a.stateTimer = 9;
         } else if (r < 0.92) {
           a.state = 'idle_look';
           a.stateTimer = 3.5 + Math.random() * 4;
         } else {
           a.state = 'sleeping';
-          a.stateTimer = 6 + Math.random() * 7;
+          a.stateTimer = 5 + Math.random() * 6;
         }
       }
 
@@ -302,30 +368,50 @@ export class AnimalSystem {
   animateAnimal(a, dt, isMoving) {
     const m = a.model;
     const terrainY = getTerrainHeight(a.x, a.z);
-    const isRabbit = a.enclosure.id === 'rabbit';
+    const inWater = a.enclosure.waterHole &&
+      ellipseDist(a.x, a.z, a.enclosure.waterHole.x, a.enclosure.waterHole.z, a.enclosure.waterHole.rx * 0.95, a.enclosure.waterHole.rz * 0.95) < 1.0;
+    const isRabbit = a.speciesId === 'rabbit';
+    const isHopper = isRabbit || a.speciesId === 'kangaroo';
     const now = performance.now();
 
     // Sleeping & sitting transitions
-    const targetSleep = a.state === 'sleeping' ? 1 : 0;
+    const targetSleep = a.state === 'sleeping' && !inWater ? 1 : 0;
     a.sleepBlend += (targetSleep - a.sleepBlend) * Math.min(1, dt * 3.5);
     const targetSit = a.state === 'sitting' ? 1 : 0;
     a.sitBlend = (a.sitBlend || 0) + (targetSit - (a.sitBlend || 0)) * Math.min(1, dt * 4.5);
 
-    m.root.position.set(a.x, terrainY, a.z);
+    const waterFloatY = inWater ? -0.18 + Math.max(0, terrainY) : terrainY;
+    m.root.position.set(a.x, waterFloatY, a.z);
     m.root.rotation.y = a.yaw;
 
     // Lower body when sleeping, or tilt upright when sitting
     m.bodyPivot.position.y = -a.sleepBlend * (m.baseY * 0.48) + a.sitBlend * 0.04;
-    m.bodyPivot.rotation.z = isRabbit ? 0 : a.sleepBlend * 0.14;
-    m.bodyPivot.rotation.x = isRabbit ? -a.sitBlend * 0.34 : 0;
+    m.bodyPivot.rotation.z = isRabbit || m.isBird ? 0 : a.sleepBlend * 0.14;
+    m.bodyPivot.rotation.x = isRabbit ? -a.sitBlend * 0.34 : (inWater && a.speciesId === 'penguin' ? 0.85 : 0);
+
+    if (m.isSnake && m.spineSegments) {
+      // Real continuous sinusoidal S-wave slithering & cobra upright hood flare!
+      a.walkPhase += dt * (isMoving ? a.speed * 4.2 : 1.4);
+      const isCobraAlert = a.speciesId === 'cobra' && !isMoving && a.state !== 'sleeping';
+      m.spineSegments.forEach((seg, si) => {
+        const amp = isMoving ? 0.14 : 0.04;
+        seg.position.x = Math.sin(a.walkPhase - si * 0.65) * amp;
+        seg.position.y = isCobraAlert && si < 3 ? 0.08 + (2 - si) * 0.12 : 0.08;
+      });
+      m.headPivot.position.y = isCobraAlert ? 0.46 : 0.11;
+      m.headPivot.position.x = m.spineSegments[0].position.x;
+      if (m.hoodMesh) {
+        m.hoodMesh.scale.x = isCobraAlert ? 1.55 : 0.9;
+      }
+      return;
+    }
 
     if (isMoving && a.sleepBlend < 0.2) {
-      if (isRabbit && (a.state === 'hopping' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink')) {
-        // Authentic Rabbit Bounding Hop Arc!
+      if (isHopper && (a.state === 'hopping' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink')) {
         a.walkPhase += dt * a.speed * 3.6;
         const hopSin = Math.abs(Math.sin(a.walkPhase));
-        const hopPitch = Math.cos(a.walkPhase) * 0.26;
-        m.bodyPivot.position.y += hopSin * 0.36;
+        const hopPitch = Math.cos(a.walkPhase) * 0.24;
+        m.bodyPivot.position.y += hopSin * (a.speciesId === 'kangaroo' ? 0.48 : 0.36);
         m.bodyPivot.rotation.x += hopPitch;
 
         if (m.legs.length >= 4) {
@@ -340,15 +426,21 @@ export class AnimalSystem {
         m.headPivot.rotation.y = 0;
       } else {
         a.walkPhase += dt * a.speed * 4.0;
-        const swing = Math.sin(a.walkPhase) * 0.42;
+        const swing = Math.sin(a.walkPhase) * 0.44;
         if (m.legs.length >= 4) {
           m.legs[0].rotation.x = swing;
           m.legs[3].rotation.x = swing;
           m.legs[1].rotation.x = -swing;
           m.legs[2].rotation.x = -swing;
+        } else if (m.legs.length === 2) {
+          m.legs[0].rotation.x = swing;
+          m.legs[1].rotation.x = -swing;
+          if (a.speciesId === 'penguin' && !inWater) {
+            m.bodyPivot.rotation.z = Math.sin(a.walkPhase) * 0.12;
+          }
         }
-        m.bodyPivot.position.y += Math.abs(Math.sin(a.walkPhase)) * (isRabbit ? 0.04 : 0.06);
-        m.headPivot.rotation.x = Math.sin(a.walkPhase * 2) * 0.05;
+        m.bodyPivot.position.y += Math.abs(Math.sin(a.walkPhase)) * (isRabbit ? 0.04 : 0.055);
+        m.headPivot.rotation.x = Math.sin(a.walkPhase * 2) * 0.06;
         m.headPivot.rotation.y = 0;
       }
     } else {
@@ -358,12 +450,13 @@ export class AnimalSystem {
       }
 
       if (a.state === 'eating' || a.state === 'drinking') {
-        const dip = a.enclosure.id === 'giraffe' && a.state === 'eating' ? 0.22 : (isRabbit ? 0.48 : 0.72);
+        const dip = a.speciesId === 'giraffe' && a.state === 'eating' ? -0.18 : (isRabbit ? 0.48 : 0.68);
         const chew = Math.sin(now * (isRabbit ? 0.014 : 0.006)) * (isRabbit ? 0.08 : 0.1);
         m.headPivot.rotation.x += (dip + chew - m.headPivot.rotation.x) * Math.min(1, dt * 5);
       } else if (a.state === 'sitting' || a.state === 'idle_look') {
         const look = Math.sin(now * 0.0018 + a.walkPhase) * 0.38;
-        const targetHeadX = isRabbit ? a.sitBlend * 0.25 : 0.04;
+        const roarLift = a.speciesId === 'lion' && Math.sin(now * 0.002 + a.walkPhase) > 0.85 ? -0.28 : 0.04;
+        const targetHeadX = isRabbit ? a.sitBlend * 0.25 : roarLift;
         m.headPivot.rotation.x += (targetHeadX - m.headPivot.rotation.x) * Math.min(1, dt * 4);
         m.headPivot.rotation.y += (look - m.headPivot.rotation.y) * Math.min(1, dt * 3);
       } else if (a.state === 'sleeping') {
@@ -371,6 +464,19 @@ export class AnimalSystem {
         const breath = 1 + Math.sin(now * 0.0024 + a.walkPhase) * 0.03;
         m.bodyPivot.scale.set(breath, 1, 1);
       }
+    }
+
+    // Bird wings flap & Peacock fan display
+    if (m.wingL && m.wingR) {
+      const flap = (isMoving || a.state === 'idle_look') && Math.sin(now * 0.0015 + a.walkPhase) > 0.55
+        ? Math.sin(now * 0.018) * 0.55
+        : (inWater && a.speciesId === 'penguin' ? Math.sin(now * 0.012) * 0.45 : 0.05);
+      m.wingL.rotation.z = -flap;
+      m.wingR.rotation.z = flap;
+    }
+    if (m.fanTail) {
+      const display = a.state === 'idle_look' ? 1.0 : 0.45;
+      m.fanTail.scale.setScalar(display);
     }
 
     if (a.state !== 'sleeping') {

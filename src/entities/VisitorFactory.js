@@ -313,6 +313,12 @@ export class VisitorFactory {
     headMesh.castShadow = true;
     headPivot.add(headMesh);
 
+    // Subtle contoured chin & jawline for realistic facial profile
+    const jawMesh = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), skinMat);
+    jawMesh.scale.set(0.92, 0.72, 0.98);
+    jawMesh.position.set(0, 0.015, 0.032);
+    headPivot.add(jawMesh);
+
     // Ears
     for (const s of [-1, 1]) {
       const ear = new THREE.Mesh(this.earGeo, skinMat);
@@ -413,6 +419,54 @@ export class VisitorFactory {
     camGrp.visible = false;
     armR.hand.add(camGrp);
 
+    // Carried Shop Purchases (Shopping Bag, Coffee/Juice Cup, Ice Cream Cone, Snack Box)
+    const carryBag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.19, 0.09),
+      new THREE.MeshStandardMaterial({ color: '#d4a359', roughness: 0.8 })
+    );
+    carryBag.position.set(0, -0.14, 0.02);
+    carryBag.visible = false;
+    armR.hand.add(carryBag);
+
+    const carryCup = new THREE.Group();
+    const cupBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.038, 0.028, 0.12, 10),
+      new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.55 })
+    );
+    const cupLid = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.04, 0.018, 10),
+      new THREE.MeshStandardMaterial({ color: '#2b2d42', roughness: 0.4 })
+    );
+    cupLid.position.y = 0.068;
+    carryCup.add(cupBody, cupLid);
+    carryCup.position.set(0, -0.04, 0.04);
+    carryCup.visible = false;
+    armR.hand.add(carryCup);
+
+    const carryCone = new THREE.Group();
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.032, 0.11, 8),
+      new THREE.MeshStandardMaterial({ color: '#d49a57', roughness: 0.85 })
+    );
+    cone.rotation.x = Math.PI;
+    const scoop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.038, 10, 8),
+      new THREE.MeshStandardMaterial({ color: '#ff8fab', roughness: 0.45 })
+    );
+    scoop.position.y = 0.055;
+    carryCone.add(cone, scoop);
+    carryCone.position.set(0, -0.03, 0.045);
+    carryCone.visible = false;
+    armR.hand.add(carryCone);
+
+    const carrySnack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.12, 0.07),
+      new THREE.MeshStandardMaterial({ color: '#e63946', roughness: 0.6 })
+    );
+    carrySnack.position.set(0, -0.04, 0.04);
+    carrySnack.visible = false;
+    armR.hand.add(carrySnack);
+
     // Articulated Legs (Hip -> Thigh -> Knee/Shin -> Foot/Shoe)
     const hipOffsetX = 0.095 * buildWidth;
     const legL = this.buildLeg(-1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, wearsSkirt);
@@ -435,6 +489,10 @@ export class VisitorFactory {
       camGrp,
       flashMesh,
       flashMat,
+      carryBag,
+      carryCup,
+      carryCone,
+      carrySnack,
       mouth,
       brows,
       hipHeight,

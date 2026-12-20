@@ -9,6 +9,13 @@ export class WorldState {
     // 2. Per-Enclosure Animal Viewing Counters (keyed by enclosureId for automatic future expansion)
     this.enclosureCounters = {};
 
+    // 3. Individual Shop Cashier Counters (keyed by shopId, completely separate from Entry & Viewing!)
+    this.shopCounters = {};
+
+    // 4. Unlocked Species & Species Population Tracking (only Rabbit unlocked initially!)
+    this.unlockedSpecies = new Set(['rabbit']);
+    this.speciesCounts = { rabbit: 4 };
+
     this.day = 1;
     this.timeOfDay = 10.25; // 0..24 hours
     this.simSpeed = 1;
@@ -59,9 +66,9 @@ export class WorldState {
     }
   }
 
-  // Register a separate viewing counter for any active animal enclosure
+  // Register a separate viewing counter for any animal enclosure (active immediately upon animal unlock)
   registerEnclosureCounter(spec) {
-    if (!spec || spec.active === false) return null;
+    if (!spec || !spec.viewingCounter) return null;
     if (!this.enclosureCounters[spec.id]) {
       this.enclosureCounters[spec.id] = {
         id: spec.id,
@@ -111,6 +118,50 @@ export class WorldState {
     return amt;
   }
 
+  // Register an individual Shop cash register
+  registerShopCounter(shop) {
+    if (!shop) return null;
+    if (!this.shopCounters[shop.id]) {
+      this.shopCounters[shop.id] = {
+        id: shop.id,
+        name: shop.name,
+        type: shop.type,
+        itemLabel: shop.itemLabel,
+        itemPrice: shop.itemPrice,
+        cash: 0,
+        salesCount: 0
+      };
+    }
+    return this.shopCounters[shop.id];
+  }
+
+  recordShopPurchase(shopId) {
+    const s = this.shopCounters[shopId];
+    if (!s) return 0;
+    s.cash += s.itemPrice;
+    s.salesCount += 1;
+    this.emit('pendingCash', { source: shopId, amount: s.itemPrice });
+    return s.itemPrice;
+  }
+
+  collectShopCounter(shopId) {
+    const s = this.shopCounters[shopId];
+    if (!s || s.cash <= 0) return 0;
+    const amt = s.cash;
+    s.cash = 0;
+    this.cash += amt;
+    this.emit('collect', { source: shopId, amount: amt });
+    return amt;
+  }
+
+  getTotalShopCash() {
+    let sum = 0;
+    for (const s of Object.values(this.shopCounters)) {
+      sum += s.cash;
+    }
+    return sum;
+  }
+
   getTotalViewingCash() {
     let sum = 0;
     for (const c of Object.values(this.enclosureCounters)) {
@@ -120,7 +171,17 @@ export class WorldState {
   }
 
   getCounterCash() {
-    return this.ticketCounterCash + this.getTotalViewingCash();
+    return this.ticketCounterCash + this.getTotalViewingCash() + this.getTotalShopCash();
+  }
+
+  unlockSpecies(speciesId) {
+    this.unlockedSpecies.add(speciesId);
+    this.emit('unlock', speciesId);
+  }
+
+  setSpeciesCount(speciesId, count) {
+    this.speciesCounts[speciesId] = count;
+    if (count > 0) this.unlockedSpecies.add(speciesId);
   }
 
   spendCash(amount) {

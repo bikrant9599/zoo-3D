@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PATH_ROUTES, QUEUE_SLOTS, getTerrainHeight } from './ZooLayout.js';
+import { PATH_ROUTES, QUEUE_SLOTS, ZOO_WALL_BOUNDS, getTerrainHeight } from './ZooLayout.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -36,10 +36,10 @@ export class ZooArchitecture {
     this.buildWalkingPaths();
     this.buildParkingLot();
     this.buildEntranceAndQueue();
+    this.buildPerimeterBoundaryWall();
     this.buildFoodCourtAndWashrooms();
     this.buildLakeBoardwalk();
     this.buildPathPropsAndStreetlamps();
-    this.buildLockedExpansions();
   }
 
   buildWalkingPaths() {
@@ -140,7 +140,13 @@ export class ZooArchitecture {
       { x: 0, z: 32, r: 4.0 },
       { x: -28, z: 32.5, r: 4.4 },
       { x: -38, z: 62, r: 4.2 },
-      { x: 46, z: 62, r: 13.5 } // Food court patio!
+      { x: 46, z: 62, r: 13.5 }, // Food court patio!
+      { x: -70, z: -10, r: 4.5 },
+      { x: -64, z: 60, r: 4.2 },
+      { x: 0, z: 88, r: 5.5 },
+      { x: 78, z: 36, r: 4.2 },
+      { x: 78, z: 54, r: 4.2 },
+      { x: 80, z: -10, r: 4.4 }
     ];
     plazaSpots.forEach((p, idx) => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(p.r, 28), pathMat);
@@ -563,68 +569,112 @@ export class ZooArchitecture {
     tex.needsUpdate = true;
   }
 
+  buildPerimeterBoundaryWall() {
+    // Realistic 4-sided stone & wrought-iron perimeter fence completely enclosing the zoo!
+    // Connects cleanly to West & East Entrance Lodge wings at z = -75.5 (x = ±13)
+    const { minX, maxX, minZ, maxZ } = ZOO_WALL_BOUNDS;
+    const grp = new THREE.Group();
+
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: this.textures.concrete,
+      color: '#939691',
+      roughness: 0.9
+    });
+    const capMat = new THREE.MeshStandardMaterial({ color: '#6b6f73', roughness: 0.8 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: '#1b242c', metalness: 0.7, roughness: 0.35 });
+    const accentGold = new THREE.MeshStandardMaterial({ color: '#d4a348', metalness: 0.55, roughness: 0.35 });
+
+    const segments = [
+      // North Wall West Wing (minX -> -13 at z = minZ)
+      { x1: minX, z1: minZ, x2: -13.0, z2: minZ },
+      // North Wall East Wing (+13 -> maxX at z = minZ)
+      { x1: 13.0, z1: minZ, x2: maxX, z2: minZ },
+      // West Boundary Wall
+      { x1: minX, z1: minZ, x2: minX, z2: maxZ },
+      // East Boundary Wall
+      { x1: maxX, z1: minZ, x2: maxX, z2: maxZ },
+      // South Boundary Wall
+      { x1: minX, z1: maxZ, x2: maxX, z2: maxZ }
+    ];
+
+    const spanTarget = 8.0;
+    const curbH = 0.75;
+    const fenceTop = 2.65;
+
+    for (const seg of segments) {
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const totalLen = Math.hypot(dx, dz);
+      const yaw = -Math.atan2(dz, dx);
+      const nSpans = Math.max(2, Math.round(totalLen / spanTarget));
+      const spanLen = totalLen / nSpans;
+
+      // Stone base curb along full segment
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(totalLen, curbH, 0.55), stoneMat);
+      curb.position.set((seg.x1 + seg.x2) * 0.5, curbH * 0.5, (seg.z1 + seg.z2) * 0.5);
+      curb.rotation.y = yaw;
+      curb.castShadow = true;
+      curb.receiveShadow = true;
+      grp.add(curb);
+
+      // Top & bottom iron rails along full segment
+      for (const ry of [curbH + 0.12, fenceTop - 0.15]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(totalLen, 0.1, 0.14), ironMat);
+        rail.position.set((seg.x1 + seg.x2) * 0.5, ry, (seg.z1 + seg.z2) * 0.5);
+        rail.rotation.y = yaw;
+        rail.castShadow = true;
+        grp.add(rail);
+      }
+
+      // Stone pillars & vertical wrought-iron pickets per span
+      for (let i = 0; i <= nSpans; i++) {
+        const t = i / nSpans;
+        const px = seg.x1 + dx * t;
+        const pz = seg.z1 + dz * t;
+
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.68, fenceTop + 0.35, 0.68), stoneMat);
+        pillar.position.set(px, (fenceTop + 0.35) * 0.5, pz);
+        pillar.castShadow = true;
+        pillar.receiveShadow = true;
+        grp.add(pillar);
+
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.16, 0.82), capMat);
+        cap.position.set(px, fenceTop + 0.42, pz);
+        grp.add(cap);
+
+        if (i % 4 === 0) {
+          const finial = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), accentGold);
+          finial.position.set(px, fenceTop + 0.62, pz);
+          grp.add(finial);
+        }
+
+        if (i < nSpans) {
+          // Vertical iron pickets along this span
+          const picketCount = 6;
+          for (let k = 1; k <= picketCount; k++) {
+            const pt = (i + k / (picketCount + 1)) / nSpans;
+            const kx = seg.x1 + dx * pt;
+            const kz = seg.z1 + dz * pt;
+            const picket = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.032, 0.032, fenceTop - curbH, 5),
+              ironMat
+            );
+            picket.position.set(kx, curbH + (fenceTop - curbH) * 0.5, kz);
+            grp.add(picket);
+          }
+        }
+      }
+    }
+
+    this.scene.add(grp);
+  }
+
   buildFoodCourtAndWashrooms() {
     const grp = new THREE.Group();
     const woodMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#7d5638', roughness: 0.82 });
     const roofMat = new THREE.MeshStandardMaterial({ map: this.textures.shingles, roughness: 0.78 });
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#e6dcc8', roughness: 0.75 });
 
-    // 1. Savanna Grill & Food Pavilion (x: 42, z: 54)
-    const grill = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.4, 4.6), wallMat);
-    body.position.y = 1.7;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    grill.add(body);
-
-    const gRoof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.2, 4), roofMat);
-    gRoof.rotation.y = Math.PI / 4;
-    gRoof.position.y = 4.4;
-    gRoof.castShadow = true;
-    grill.add(gRoof);
-
-    // Awning & counter
-    const awning = new THREE.Mesh(
-      new THREE.BoxGeometry(6.8, 0.16, 1.8),
-      new THREE.MeshStandardMaterial({ color: '#c44536', roughness: 0.65 })
-    );
-    awning.position.set(0, 2.55, 2.8);
-    awning.rotation.x = 0.28;
-    awning.castShadow = true;
-    grill.add(awning);
-
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.2, 1.0),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture('SAVANNA GRILL', 'BURGERS • DRINKS • SNACKS', '#3a1f1b', '#f5b942') })
-    );
-    sign.position.set(0, 3.45, 2.35);
-    grill.add(sign);
-
-    const gLight = new THREE.PointLight('#ffbf69', 0, 16, 1.6);
-    gLight.position.set(0, 2.3, 3.2);
-    grill.add(gLight);
-    this.envSystem.registerNightLight(gLight, null, 2.4);
-
-    grill.position.set(42, 0.05, 53);
-    grp.add(grill);
-
-    // 2. Drink & Ice Cream Kiosk (x: 53, z: 56)
-    const kiosk = new THREE.Group();
-    const kBase = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.3, 2.6, 8), woodMat);
-    kBase.position.y = 1.3;
-    kBase.castShadow = true;
-    kiosk.add(kBase);
-    const kRoof = new THREE.Mesh(
-      new THREE.ConeGeometry(3.0, 1.8, 8),
-      new THREE.MeshStandardMaterial({ color: '#2a9d8f', roughness: 0.6 })
-    );
-    kRoof.position.y = 3.5;
-    kRoof.castShadow = true;
-    kiosk.add(kRoof);
-    kiosk.position.set(53, 0.05, 55);
-    grp.add(kiosk);
-
-    // 3. Outdoor Umbrella Picnic Tables
+    // Outdoor Umbrella Picnic Tables (Food Shop & Juice Shop buildings are created in ShopSystem.js!)
     const umbrellaColors = ['#e76f51', '#2a9d8f', '#e9c46a', '#457b9d', '#e76f51'];
     const tableSpots = [
       [38, 63], [45, 65], [51, 63], [42, 70], [49, 70]
@@ -655,7 +705,7 @@ export class ZooArchitecture {
       grp.add(tGrp);
     });
 
-    // 4. Washrooms Building (x: 68, z: 59)
+    // Washrooms Building (x: 68, z: 59)
     const wc = new THREE.Group();
     const wcStone = new THREE.Mesh(
       new THREE.BoxGeometry(7.0, 3.0, 4.4),
@@ -678,11 +728,6 @@ export class ZooArchitecture {
     );
     wcSign.position.set(0, 2.5, 2.25);
     wc.add(wcSign);
-
-    const wcLight = new THREE.PointLight('#d8f3ff', 0, 14, 1.6);
-    wcLight.position.set(0, 2.4, 2.8);
-    wc.add(wcLight);
-    this.envSystem.registerNightLight(wcLight, null, 2.0);
 
     wc.position.set(68, 0.05, 59);
     wc.rotation.y = -0.35;

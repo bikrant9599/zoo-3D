@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildExtraAnimalModel } from './ExtraAnimals.js';
 
 function makeLeg(radiusTop, radiusBot, len, mat, hoofMat = null) {
   const pivot = new THREE.Group();
@@ -667,6 +668,8 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
       parts.legs.push(leg);
     }
     bodyPivot.add(parts.tailPivot);
+  } else {
+    buildExtraAnimalModel(speciesId, textures, variant, parts, { makeLeg, addEyes });
   }
 
   return parts;

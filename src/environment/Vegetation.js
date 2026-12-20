@@ -6,6 +6,7 @@ import {
   ellipseDist,
   getTerrainHeight
 } from '../zoo/ZooLayout.js';
+import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 
 // Point-to-segment distance helper to avoid placing trees/grass on paved walkways
 function distToPath(x, z) {
@@ -32,15 +33,32 @@ function isInsideZooClearZone(x, z) {
   if (Math.abs(x) < 36 && z > -145 && z < -104) return true;
   // Entrance paved forecourt, queue, lodge wings & exit walkway
   if (Math.abs(x) < 13.8 && z >= -104 && z < -69) return true;
-  // Rabbit viewing counter, queue & timber deck
-  if (x > 8.0 && x < 26.5 && z > -57.8 && z < -48.2) return true;
+  // North perimeter wall corridor outside lodge
+  if (z > -76.8 && z < -74.2 && Math.abs(x) >= 13.0) return true;
+  // Keep 4-sided perimeter wall edges clear
+  if (Math.abs(x) > 109.8 || z > 109.8) return true;
   // Central lake boardwalk deck
   if (Math.hypot(x - (-4), z - 5) < 5.6) return true;
   // Food court & washroom plaza
-  if (x > 30 && x < 76 && z > 48 && z < 75) return true;
-  // Expansion sites
-  if (Math.hypot(x - (-102), z - 54) < 24) return true;
-  if (Math.hypot(x - 104, z - (-8)) < 24) return true;
+  if (x > 34 && x < 74 && z > 49 && z < 75) return true;
+  // Aquarium Oceanarium Pavilion pad
+  if (Math.abs(x - 93) < 15.0 && Math.abs(z - 48) < 12.5) return true;
+  // All 10 Shop footprints + customer service patios
+  for (const s of SHOP_SPECS) {
+    if (Math.hypot(x - s.center.x, z - s.center.z) < Math.max(s.w, s.d) * 0.72 + 1.2) return true;
+  }
+  // All Viewing Counter booths, queues & viewing decks
+  for (const enc of ENCLOSURE_SPECS) {
+    const vc = enc.viewingCounter;
+    if (!vc) continue;
+    if (Math.hypot(x - vc.boothPos.x, z - vc.boothPos.z) < 2.2) return true;
+    if (vc.viewingDeck && Math.abs(x - vc.viewingDeck.x) < vc.viewingDeck.w * 0.55 + 0.8 && Math.abs(z - vc.viewingDeck.z) < vc.viewingDeck.d * 0.55 + 0.8) {
+      return true;
+    }
+    for (const sl of vc.queueSlots) {
+      if (Math.hypot(x - sl.x, z - sl.z) < 1.35) return true;
+    }
+  }
   // Water bodies
   for (const w of WATER_BODIES) {
     if (ellipseDist(x, z, w.x, w.z, w.rx * 1.12, w.rz * 1.12) < 1) return true;
@@ -248,7 +266,7 @@ export class VegetationSystem {
     });
     this.injectWindShader(grassMat, 0.4, 0.12);
 
-    const maxCount = 12000;
+    const maxCount = 16000;
     const inst = new THREE.InstancedMesh(tuftGeo, grassMat, maxCount);
     inst.receiveShadow = true;
 
@@ -256,7 +274,7 @@ export class VegetationSystem {
     const col = new THREE.Color();
     let placed = 0;
 
-    for (let i = 0; i < 32000 && placed < maxCount; i++) {
+    for (let i = 0; i < 42000 && placed < maxCount; i++) {
       const x = (Math.random() - 0.5) * 260;
       const z = -155 + Math.random() * 270;
 
@@ -963,6 +981,65 @@ export class VegetationSystem {
               rot: a + sub,
               ci: i + b + sub
             });
+          }
+        }
+      }
+    }
+
+    // 2B. Continuous Roadside Flowers, Herbs & Bushes on BOTH Sides of Every Road!
+    let roadFlowerIdx = 0;
+    for (const route of PATH_ROUTES) {
+      if (route.id === 'parking_walk' || route.id === 'exit_walk') continue;
+      const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+      const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
+      const len = curve.getLength();
+      const samples = Math.max(4, Math.floor(len / 3.8));
+      const shoulder1 = route.width * 0.5 + 1.05;
+      const shoulder2 = route.width * 0.5 + 1.48;
+
+      for (let s = 0; s <= samples; s++) {
+        const t = s / samples;
+        const pt = curve.getPointAt(t);
+        const tan = curve.getTangentAt(t).normalize();
+        const nx = -tan.z;
+        const nz = tan.x;
+
+        for (const side of [-1, 1]) {
+          roadFlowerIdx++;
+          const rx = pt.x + nx * side * shoulder1;
+          const rz = pt.z + nz * side * shoulder1;
+
+          // Plant small clusters of colorful roadside blooms on both left & right road borders
+          const flowerKind = roadFlowerIdx % 4;
+          const targetArr =
+            flowerKind === 0
+              ? roseList
+              : flowerKind === 1
+                ? marigoldList
+                : flowerKind === 2
+                  ? tulipList
+                  : lavenderList;
+
+          for (let sub = 0; sub < 3; sub++) {
+            const ang = sub * 2.1 + roadFlowerIdx * 0.7;
+            const fx = rx + Math.cos(ang) * 0.28;
+            const fz = rz + Math.sin(ang) * 0.28;
+            tryAdd(targetArr, fx, fz, 0.22, {
+              sc: 0.92 + (sub % 3) * 0.1,
+              rot: ang,
+              ci: roadFlowerIdx + sub
+            });
+          }
+
+          // Alternate low leafy shrubs & ferns just behind the roadside flower strip
+          if (roadFlowerIdx % 3 === 0) {
+            const bx = pt.x + nx * side * shoulder2;
+            const bz = pt.z + nz * side * shoulder2;
+            if (roadFlowerIdx % 6 === 0) {
+              tryAdd(lowShrubs, bx, bz, 0.52, { sc: 0.85, rot: roadFlowerIdx, ci: roadFlowerIdx });
+            } else {
+              tryAdd(fernList, bx, bz, 0.4, { sc: 0.9, rot: roadFlowerIdx, ci: roadFlowerIdx });
+            }
           }
         }
       }

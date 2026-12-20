@@ -9,10 +9,13 @@ import { VegetationSystem } from './environment/Vegetation.js';
 import { ZooArchitecture } from './zoo/ZooArchitecture.js';
 import { EnclosureSystem } from './zoo/Enclosures.js';
 import { ViewingCounterSystem } from './zoo/ViewingCounters.js';
+import { AquariumSystem } from './zoo/AquariumSystem.js';
+import { ShopSystem } from './zoo/ShopSystem.js';
 import { AnimalSystem } from './entities/AnimalAI.js';
 import { VisitorSystem } from './entities/VisitorSystem.js';
 import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
+import { AnimalManagerUI } from './ui/AnimalManagerUI.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
 
 class ZooTycoonApp {
@@ -31,7 +34,7 @@ class ZooTycoonApp {
     this.initRendererAndScene();
     this.buildWorld();
     this.bindUI();
-    this.showToast('👋 Walk with WASD, collect cash at Entry & Rabbit Counters, and care for your Rabbits!');
+    this.showToast('👋 Walk with WASD, open 🐾 Animals (M) to unlock 45 species, and collect cash from Counters & Shops!');
     this.animate();
   }
 
@@ -60,10 +63,29 @@ class ZooTycoonApp {
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
     this.viewingCounters = new ViewingCounterSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
+    this.aquariumSystem = new AquariumSystem(this.scene, this.textures, this.collisionWorld);
+    this.shopSystem = new ShopSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
-    this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld);
+    this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
+
+    this.animalManagerUI = new AnimalManagerUI({
+      worldState: this.worldState,
+      animalSystem: this.animalSystem,
+      aquariumSystem: this.aquariumSystem,
+      onBuySpecies: (spec) => this.doBuySpecies(spec),
+      onFocusEnclosure: (enc) => {
+        if (enc.cameraPos && enc.cameraTarget) {
+          this.camCtrl.focusCameraView(
+            new THREE.Vector3(enc.cameraPos.x, enc.cameraPos.y, enc.cameraPos.z),
+            new THREE.Vector3(enc.cameraTarget.x, enc.cameraTarget.y, enc.cameraTarget.z)
+          );
+          this.animalManagerUI.close();
+          this.showToast(`🎥 Viewing ${enc.name} (Move with WASD or press V to return)`);
+        }
+      }
+    });
 
     this.buildWorldInteractionRings();
   }
@@ -74,13 +96,20 @@ class ZooTycoonApp {
       { x: 26.5, z: -53.0, color: '#34d399' } // Rabbit Enclosure keeper gate
     ];
     for (const enc of ENCLOSURE_SPECS) {
-      if (enc.active !== false && enc.viewingCounter) {
+      if (enc.viewingCounter) {
         spots.push({
           x: enc.viewingCounter.managerCollectPos.x,
           z: enc.viewingCounter.managerCollectPos.z,
           color: '#f5b942'
         });
       }
+    }
+    for (const shop of this.shopSystem.shops) {
+      spots.push({
+        x: shop.collectSpot.x,
+        z: shop.collectSpot.z,
+        color: '#f5b942'
+      });
     }
     for (const s of spots) {
       const ring = new THREE.Mesh(
@@ -129,11 +158,13 @@ class ZooTycoonApp {
       audioBtn.textContent = muted ? '🔇' : '🔊';
     });
 
-    // Keyboard interaction shortcuts: E = primary action, B = add rabbit at habitat
+    // Keyboard interaction shortcuts: E = primary action, B = secondary action, M = Animal Catalog
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
-      if (k === 'e' && this.activeZone?.primaryAction) {
+      if (k === 'm') {
+        this.animalManagerUI.toggle();
+      } else if (k === 'e' && this.activeZone?.primaryAction) {
         this.activeZone.primaryAction();
       } else if (k === 'b' && this.activeZone?.secondaryAction) {
         this.activeZone.secondaryAction();
@@ -163,9 +194,9 @@ class ZooTycoonApp {
       };
     }
 
-    // 1B. Individual Animal Viewing Counters (generic for Rabbit & any future animals!)
+    // 1B. Individual Animal Viewing Counters (all 15 habitats + Aquarium)
     for (const enc of ENCLOSURE_SPECS) {
-      if (enc.active === false || !enc.viewingCounter) continue;
+      if (!enc.viewingCounter) continue;
       const vc = enc.viewingCounter;
       const cState = this.worldState.enclosureCounters[enc.id];
       if (!cState) continue;
@@ -173,13 +204,39 @@ class ZooTycoonApp {
       const nearBooth = Math.hypot(mx - vc.boothPos.x, mz - vc.boothPos.z) < 3.6;
       if (nearCollect || nearBooth) {
         const waiting = cState.cash;
+        const isUnlocked = enc.active !== false;
         return {
-          key: `vc_${enc.id}_${waiting}`,
-          meta: `${cState.counterName} (Fee: ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`,
+          key: `vc_${enc.id}_${waiting}_${isUnlocked}`,
+          meta: isUnlocked
+            ? `${cState.counterName} (Fee: ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`
+            : `${cState.counterName} — <b>Locked</b> (Unlock animals via 🐾 Animals [M])`,
           buttons: waiting > 0
             ? [{ label: `Collect ${cState.animalName} Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
+            : !isUnlocked
+              ? [{ label: 'Open Animal Market', key: 'E', cls: 'teal', fn: () => this.animalManagerUI.open() }]
+              : [],
+          primaryAction: waiting > 0
+            ? () => this.collectEnclosureCash(enc.id)
+            : (!isUnlocked ? () => this.animalManagerUI.open() : null)
+        };
+      }
+    }
+
+    // 1C. Individual Shop Cash Registers (all 10 Shops!)
+    for (const shop of this.shopSystem.shops) {
+      const sState = this.worldState.shopCounters[shop.spec.id];
+      if (!sState) continue;
+      const nearCollect = Math.hypot(mx - shop.collectSpot.x, mz - shop.collectSpot.z) < 3.6;
+      const nearService = Math.hypot(mx - shop.serviceSpot.x, mz - shop.serviceSpot.z) < 3.8;
+      if (nearCollect || nearService) {
+        const waiting = sState.cash;
+        return {
+          key: `shop_${shop.spec.id}_${waiting}`,
+          meta: `${sState.name} (${sState.type} • ${sState.salesCount} sold): <b>₹${waiting.toLocaleString()}</b> waiting`,
+          buttons: waiting > 0
+            ? [{ label: `Collect Shop Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }]
             : [],
-          primaryAction: waiting > 0 ? () => this.collectEnclosureCash(enc.id) : null
+          primaryAction: waiting > 0 ? () => this.collectShopCash(shop) : null
         };
       }
     }
@@ -301,6 +358,44 @@ class ZooTycoonApp {
     this.showToast(`😊 ${visitor.name} is delighted to meet the Zoo Manager!`);
   }
 
+  collectShopCash(shop) {
+    const sState = this.worldState.shopCounters[shop.spec.id];
+    const amt = this.worldState.collectShopCounter(shop.spec.id);
+    if (amt <= 0 || !sState) return;
+    this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
+    this.audio.playCashCollect();
+    this.showToast(`🏪 Collected ₹${amt.toLocaleString()} from ${sState.name}!`);
+  }
+
+  doBuySpecies(spec) {
+    if (!spec) return;
+    const enc = ENCLOSURE_SPECS.find((e) => e.id === spec.enclosureId);
+    if (!enc) return;
+    if (!this.worldState.spendCash(spec.cost)) {
+      this.showToast(`⚠️ Need ₹${spec.cost.toLocaleString()} to unlock & buy ${spec.name}.`);
+      return;
+    }
+
+    enc.active = true;
+    this.worldState.unlockSpecies(spec.id);
+
+    if (spec.aquatic) {
+      this.aquariumSystem.spawnAquaticAnimal(spec.id);
+      enc.animalCount = this.aquariumSystem.getTotalCount();
+    } else {
+      this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id);
+      enc.animalCount = this.animalSystem.animals.filter((a) => a.enclosure.id === enc.id).length;
+    }
+
+    this.viewingCounters.refreshCounterSign(enc.id);
+    this.worldState.setSpeciesCount(
+      spec.id,
+      spec.aquatic ? this.aquariumSystem.getCountBySpecies(spec.id) : this.animalSystem.getCountBySpecies(spec.id)
+    );
+    this.audio.playActionChime('feed');
+    this.showToast(`🐾 Added ${spec.name} to ${enc.name}!`);
+  }
+
   doBuyRabbit(rabbitSpec) {
     if (!rabbitSpec) return;
     const cost = rabbitSpec.cost || 350;
@@ -367,8 +462,9 @@ class ZooTycoonApp {
 
     const entryCash = this.worldState.ticketCounterCash;
     const viewCash = this.worldState.getTotalViewingCash();
-    const counterCash = entryCash + viewCash;
-    const uncollectedHtml = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()})</small>`;
+    const shopCash = this.worldState.getTotalShopCash();
+    const counterCash = entryCash + viewCash + shopCash;
+    const uncollectedHtml = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()} • Shop ₹${shopCash.toLocaleString()})</small>`;
     if (c.uncollected !== uncollectedHtml) {
       c.uncollected = uncollectedHtml;
       document.getElementById('ui-uncollected').innerHTML = uncollectedHtml;
@@ -383,7 +479,8 @@ class ZooTycoonApp {
       document.getElementById('ui-visitors').innerHTML = visHtml;
     }
 
-    const animalsStr = `${this.animalSystem.animals.length}`;
+    const totalAnimals = this.animalSystem.animals.length + this.aquariumSystem.getTotalCount();
+    const animalsStr = `${totalAnimals}`;
     if (c.animals !== animalsStr) {
       c.animals = animalsStr;
       document.getElementById('ui-animals').textContent = animalsStr;
@@ -433,10 +530,12 @@ class ZooTycoonApp {
       }
     }
     const rabbitDist = Math.hypot(this.manager.x - 26, this.manager.z - (-63));
-    this.audio.update(rawDt, { nearbyVisitors, happyChildNear, rabbitDist });
+    const aquariumDist = Math.hypot(this.manager.x - 93, this.manager.z - 48);
+    this.audio.update(rawDt, { nearbyVisitors, happyChildNear, rabbitDist, aquariumDist });
 
     if (simDt > 0) {
       this.animalSystem.update(simDt, this.worldState.timeOfDay);
+      this.aquariumSystem.update(simDt);
       this.visitorSystem.update(simDt, this.manager);
     }
 
@@ -444,9 +543,10 @@ class ZooTycoonApp {
     this.manager.update(rawDt, this.camCtrl.yaw);
     this.camCtrl.update(rawDt);
 
-    // Sync world-space visuals (cash stacks, viewing counters, water/food/cleanliness levels, ground rings)
+    // Sync world-space visuals (cash stacks, viewing counters, shops, water/food/cleanliness levels, ground rings)
     this.archSystem.updateCashVisuals();
     this.viewingCounters.updateVisuals();
+    this.shopSystem.updateVisuals(rawDt);
     this.enclosureSystem.updateRabbitCareVisuals(this.worldState.rabbitCare);
 
     const pulse = 0.4 + 0.25 * Math.sin(performance.now() * 0.004);

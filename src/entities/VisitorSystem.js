@@ -90,10 +90,11 @@ function damp(curr, target, lambda, dt) {
 }
 
 export class VisitorSystem {
-  constructor(scene, worldState, collisionWorld) {
+  constructor(scene, worldState, collisionWorld, shopSystem = null) {
     this.scene = scene;
     this.worldState = worldState;
     this.collisionWorld = collisionWorld;
+    this.shopSystem = shopSystem;
     this.nav = buildNavGraph();
     this.factory = new VisitorFactory();
     this.visitors = [];
@@ -169,6 +170,9 @@ export class VisitorSystem {
       currNode: this.nav.pois.gateExit,
       route: [],
       targetEnclosure: null,
+      targetShop: null,
+      shopSlotIdx: -1,
+      carriedProp: null,
       benchIdx: -1,
       talkPartner: null,
       waitTimer: 0,
@@ -220,17 +224,27 @@ export class VisitorSystem {
     const unvisitedEnclosures = ENCLOSURE_SPECS.filter(
       (e) => e.active !== false && !v.paidEnclosures.has(e.id)
     );
+    const shops = this.shopSystem ? this.shopSystem.shops : [];
     const r = Math.random();
 
-    // ~68% want to watch an unvisited animal enclosure; ~32% skip straight to benches/lake/food!
-    if (r < 0.68 && unvisitedEnclosures.length > 0) {
+    // ~54% visit an active animal habitat, ~24% visit one of the 10 shops, ~12% sit on bench, ~10% explore lake/restrooms
+    if (r < 0.54 && unvisitedEnclosures.length > 0) {
       const enc = unvisitedEnclosures[Math.floor(Math.random() * unvisitedEnclosures.length)];
       const destNode = enc.navNodes[Math.floor(Math.random() * enc.navNodes.length)];
       v.targetEnclosure = enc;
+      v.targetShop = null;
       v.route = bfsPath(this.nav.nodes, v.currNode, destNode);
       v.mode = 'explore';
       v.isRunning = v.isChild && Math.random() < 0.35;
-    } else if (r < 0.80) {
+    } else if (r < 0.78 && shops.length > 0) {
+      const shop = shops[Math.floor(Math.random() * shops.length)];
+      const nearNode = this.findNearestNavNode(shop.queueSlots[0].x, shop.queueSlots[0].z);
+      v.targetEnclosure = null;
+      v.targetShop = shop;
+      v.route = bfsPath(this.nav.nodes, v.currNode, nearNode);
+      v.mode = 'shop_walk';
+      v.isRunning = false;
+    } else if (r < 0.90) {
       // Go sit & rest on an available bench
       const freeBenches = BENCH_SPOTS.map((b, idx) => ({ b, idx })).filter((item) => !this.occupiedBenches.has(item.idx));
       if (freeBenches.length > 0) {
@@ -317,9 +331,10 @@ export class VisitorSystem {
     const parkingRankMap = new Map();
     parkingList.forEach((v, idx) => parkingRankMap.set(v, idx));
 
-    // Track occupied slots at Main Entrance Queue AND per-Enclosure Viewing Queues
+    // Track occupied slots at Main Entrance Queue, Enclosure Viewing Queues & Shop Queues
     const occupiedSlots = new Set();
     const vcOccupied = {};
+    const shopOccupied = {};
     for (const v of this.visitors) {
       if (v.mode === 'queue' || v.mode === 'paying') {
         occupiedSlots.add(v.queueSlotIdx);
@@ -327,6 +342,10 @@ export class VisitorSystem {
         const eid = v.targetEnclosure.id;
         if (!vcOccupied[eid]) vcOccupied[eid] = new Set();
         vcOccupied[eid].add(v.vcSlotIdx);
+      } else if ((v.mode === 'shop_queue' || v.mode === 'shop_paying') && v.targetShop) {
+        const sid = v.targetShop.spec.id;
+        if (!shopOccupied[sid]) shopOccupied[sid] = new Set();
+        shopOccupied[sid].add(v.shopSlotIdx);
       }
     }
 
@@ -413,6 +432,75 @@ export class VisitorSystem {
           v.currNode = this.nav.pois.gateExit;
           this.assignNextZooDestination(v);
           v.route.unshift(this.nav.pois.gateExit);
+        }
+      } else if (v.mode === 'shop_walk') {
+        const shop = v.targetShop;
+        if (!shop) {
+          this.assignNextZooDestination(v);
+        } else if (v.route.length > 0) {
+          targetMoveSpeed = v.baseSpeed;
+          this.followNavRoute(v, targetMoveSpeed, dt);
+        } else {
+          const entry = shop.queueSlots[0];
+          const dist = Math.hypot(entry.x - v.x, entry.z - v.z);
+          if (dist > 0.75) {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, entry.x, entry.z, targetMoveSpeed, dt, true);
+          } else {
+            const occ = shopOccupied[shop.spec.id] || (shopOccupied[shop.spec.id] = new Set());
+            if (!occ.has(0)) {
+              v.mode = 'shop_queue';
+              v.shopSlotIdx = 0;
+              occ.add(0);
+            } else {
+              // Shop queue busy -> browse onward
+              this.assignNextZooDestination(v);
+            }
+          }
+        }
+      } else if (v.mode === 'shop_queue') {
+        const shop = v.targetShop;
+        if (!shop) {
+          this.assignNextZooDestination(v);
+        } else {
+          const slot = shop.queueSlots[v.shopSlotIdx];
+          const dist = Math.hypot(slot.x - v.x, slot.z - v.z);
+          if (dist > 0.28) {
+            targetMoveSpeed = v.baseSpeed * 1.15;
+            this.steerMove(v, slot.x, slot.z, targetMoveSpeed, dt, false);
+          } else {
+            const occ = shopOccupied[shop.spec.id] || (shopOccupied[shop.spec.id] = new Set());
+            if (v.shopSlotIdx < shop.queueSlots.length - 1) {
+              if (!occ.has(v.shopSlotIdx + 1)) {
+                occ.delete(v.shopSlotIdx);
+                v.shopSlotIdx += 1;
+                occ.add(v.shopSlotIdx);
+              }
+            } else {
+              v.mode = 'shop_paying';
+              v.payTimer = 0.65;
+            }
+          }
+        }
+      } else if (v.mode === 'shop_paying') {
+        const shop = v.targetShop;
+        if (!shop) {
+          this.assignNextZooDestination(v);
+        } else {
+          const faceShop = Math.atan2(shop.spec.center.x - v.x, shop.spec.center.z - v.z);
+          const diff = Math.atan2(Math.sin(faceShop - v.yaw), Math.cos(faceShop - v.yaw));
+          v.yaw += diff * Math.min(1, dt * 8);
+          v.payTimer -= dt;
+          if (v.payTimer <= 0) {
+            // Shop purchase money stays strictly inside THAT shop's register until Manager collects it!
+            this.worldState.recordShopPurchase(shop.spec.id);
+            if (shopOccupied[shop.spec.id]) shopOccupied[shop.spec.id].delete(v.shopSlotIdx);
+            v.shopSlotIdx = -1;
+            v.carriedProp = shop.spec.propType;
+            v.happiness = Math.min(100, v.happiness + 5);
+            v.targetShop = null;
+            this.assignNextZooDestination(v);
+          }
         }
       } else if (v.mode === 'vc_queue') {
         const enc = v.targetEnclosure;
@@ -851,9 +939,14 @@ export class VisitorSystem {
     v.talkBlend = damp(v.talkBlend, v.mode === 'talking' ? 1 : 0, 7, dt);
     v.happyBlend = damp(v.happyBlend, v.mode === 'happy_child' ? 1 : 0, 9, dt);
 
-    // Handheld props visibility
+    // Handheld & Purchased Shop Props Visibility
     r.phone.visible = v.phoneBlend > 0.25;
     r.camGrp.visible = v.photoBlend > 0.25;
+    const hideProp = v.photoBlend > 0.25 || v.pointBlend > 0.25;
+    r.carryBag.visible = !hideProp && v.carriedProp === 'bag';
+    r.carryCup.visible = !hideProp && v.carriedProp === 'cup';
+    r.carryCone.visible = !hideProp && v.carriedProp === 'icecream';
+    r.carrySnack.visible = !hideProp && v.carriedProp === 'snack';
 
     // Ground height calibration (stone walkways sit around +0.05)
     const groundY = Math.max(0.05, getTerrainHeight(v.x, v.z));
@@ -966,6 +1059,18 @@ export class VisitorSystem {
       armRX = THREE.MathUtils.lerp(armRX, -2.35 - Math.sin(jt * 1.4) * 0.35, v.happyBlend);
       elbowLX = THREE.MathUtils.lerp(elbowLX, -0.35, v.happyBlend);
       elbowRX = THREE.MathUtils.lerp(elbowRX, -0.35, v.happyBlend);
+    }
+
+    // Natural sipping / eating / carrying arm pose when visitor holds a purchased item
+    if (v.carriedProp && v.photoBlend < 0.2 && v.pointBlend < 0.2 && v.happyBlend < 0.2) {
+      if (v.carriedProp === 'bag') {
+        elbowRX = THREE.MathUtils.lerp(elbowRX, -0.25, 0.7);
+      } else {
+        const sip = Math.max(0, Math.sin(now * 0.0014 + v.idlePhase));
+        const holdAmt = 0.45 + sip * 0.55;
+        armRX = THREE.MathUtils.lerp(armRX, -0.58 - sip * 0.45, holdAmt);
+        elbowRX = THREE.MathUtils.lerp(elbowRX, -1.05 - sip * 0.55, holdAmt);
+      }
     }
 
     // Apply all joint transforms smoothly

@@ -36,16 +36,21 @@ export class ManagementCamera {
     if (this.mode === 'follow') {
       this.mode = 'aerial';
       const preset = CAMERA_PRESETS.overview;
-      const offset = preset.pos.clone().sub(preset.target);
-      const dist = offset.length();
-      this.desiredTarget.copy(preset.target);
-      this.desiredDistance = dist;
-      this.desiredPitch = Math.asin(THREE.MathUtils.clamp(offset.y / dist, -0.99, 0.99));
-      this.desiredYaw = Math.atan2(offset.x, offset.z);
+      this.focusCameraView(preset.pos, preset.target);
     } else {
       this.returnToPlayer();
     }
     return this.mode;
+  }
+
+  focusCameraView(pos, target) {
+    this.mode = 'aerial';
+    const offset = pos.clone().sub(target);
+    const dist = offset.length();
+    this.desiredTarget.copy(target);
+    this.desiredDistance = dist;
+    this.desiredPitch = Math.asin(THREE.MathUtils.clamp(offset.y / dist, -0.99, 0.99));
+    this.desiredYaw = Math.atan2(offset.x, offset.z);
   }
 
   returnToPlayer() {

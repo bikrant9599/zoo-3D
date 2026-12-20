@@ -16,6 +16,7 @@ export class AudioSystem {
     this.crowdVoiceTimer = 3.2;
     this.childLaughTimer = 6.0;
     this.rabbitSoundTimer = 2.4;
+    this.bubbleTimer = 1.8;
   }
 
   init() {
@@ -158,6 +159,38 @@ export class AudioSystem {
         this.playRabbitSound(atten);
         this.rabbitSoundTimer = 2.8 + Math.random() * 3.5;
       }
+    }
+
+    // 5. Gentle underwater bubbles when near the Oceanarium Aquarium Pavilion
+    const aquariumDist = context.aquariumDist ?? 999;
+    if (aquariumDist < 19) {
+      this.bubbleTimer -= dt;
+      if (this.bubbleTimer <= 0) {
+        const atten = Math.max(0.15, 1 - aquariumDist / 19);
+        this.playUnderwaterBubbles(atten);
+        this.bubbleTimer = 1.4 + Math.random() * 2.1;
+      }
+    }
+  }
+
+  playUnderwaterBubbles(atten = 0.6) {
+    const now = this.ctx.currentTime;
+    const count = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < count; i++) {
+      const t = now + i * 0.09;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const f = 320 + Math.random() * 280;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.9, t + 0.09);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.032 * atten, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.12);
     }
   }
 

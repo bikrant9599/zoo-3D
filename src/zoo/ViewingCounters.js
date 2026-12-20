@@ -32,7 +32,7 @@ export class ViewingCounterSystem {
     this.counters = new Map(); // enclosureId -> visual & spatial record
 
     for (const spec of ENCLOSURE_SPECS) {
-      if (spec.active !== false && spec.viewingCounter) {
+      if (spec.viewingCounter) {
         this.createViewingCounterForEnclosure(spec);
       }
     }
@@ -89,17 +89,16 @@ export class ViewingCounterSystem {
     roof.castShadow = true;
     booth.add(roof);
 
-    // Visible Payment Signboard: Animal Name + Viewing Fee
+    // Visible Payment Signboard: Animal Name + Viewing Fee (updates live when unlocked!)
+    const isUnlocked = spec.active !== false;
     const signTex = makeCounterSignTexture(
       `${state.animalName.toUpperCase()} VIEWING`,
-      `FEE: ₹${state.viewingFee} • PAY HERE`,
-      '#163029',
-      '#34d399'
+      isUnlocked ? `FEE: ₹${state.viewingFee} • PAY HERE` : `LOCKED • BUY ANIMAL TO OPEN`,
+      isUnlocked ? '#163029' : '#262b31',
+      isUnlocked ? '#34d399' : '#f5b942'
     );
-    const sign = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.66, 0.1),
-      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 })
-    );
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.66, 0.1), signMat);
     sign.position.set(0, 2.38, 0.74);
     booth.add(sign);
 
@@ -202,13 +201,31 @@ export class ViewingCounterSystem {
     this.counters.set(spec.id, {
       spec,
       vc,
+      signMat,
       stacks,
       canvas,
       ctx,
       tex,
       sprite,
-      lastVal: -1
+      lastVal: -1,
+      lastActive: isUnlocked
     });
+  }
+
+  refreshCounterSign(enclosureId) {
+    const vis = this.counters.get(enclosureId);
+    const state = this.worldState.enclosureCounters[enclosureId];
+    if (!vis || !state) return;
+    const isUnlocked = vis.spec.active !== false;
+    if (vis.lastActive === isUnlocked) return;
+    vis.lastActive = isUnlocked;
+    vis.signMat.map = makeCounterSignTexture(
+      `${state.animalName.toUpperCase()} VIEWING`,
+      isUnlocked ? `FEE: ₹${state.viewingFee} • PAY HERE` : `LOCKED • BUY ANIMAL TO OPEN`,
+      isUnlocked ? '#163029' : '#262b31',
+      isUnlocked ? '#34d399' : '#f5b942'
+    );
+    vis.signMat.needsUpdate = true;
   }
 
   updateVisuals() {

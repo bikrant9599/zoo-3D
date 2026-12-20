@@ -57,6 +57,10 @@ export class EnclosureSystem {
       this.buildRabbitEnclosure(spec);
       return;
     }
+    if (spec.fenceStyle === 'aquarium') {
+      // Built as a dedicated 3D Walk-in Glass Oceanarium in AquariumSystem.js!
+      return;
+    }
     const grp = new THREE.Group();
     const { x: cx, z: cz } = spec.center;
     const segCount = 44;
@@ -195,8 +199,55 @@ export class EnclosureSystem {
       log.castShadow = true;
       grp.add(log);
       feedPositions.push({ x: cx - 4, z: cz + 2 });
+    } else if (spec.id === 'primate') {
+      // Climbing timber tower & horizontal branches for Monkeys & Gorillas
+      const climbTower = this.createClimbingStructure(cx + 2, cz + 1);
+      grp.add(climbTower);
+      feedPositions.push({ x: cx - 4, z: cz + 3 });
+    } else if (spec.id === 'penguin_cove') {
+      // Polar snow banks & sculpted icebergs beside the cold pool
+      const iceMat = new THREE.MeshStandardMaterial({ color: '#d7eef9', roughness: 0.35, metalness: 0.08 });
+      for (const [ix, iz, r, h] of [[cx + 5, cz - 3, 2.2, 1.9], [cx + 7, cz + 2, 1.6, 1.2], [cx - 4, cz - 5, 1.9, 1.4]]) {
+        const berg = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), iceMat);
+        berg.position.set(ix, h * 0.45, iz);
+        berg.castShadow = true;
+        grp.add(berg);
+      }
+      feedPositions.push({ x: cx + 2, z: cz - 1 });
+    } else if (spec.id === 'aviary') {
+      // Tall wooden bird perches & lush aviary trees
+      for (const [px, pz, h] of [[cx - 5, cz - 3, 2.6], [cx + 5, cz - 2, 2.9], [cx + 2, cz + 3, 2.2]]) {
+        const perch = this.createBirdPerch(px, pz, h);
+        grp.add(perch);
+      }
+      feedPositions.push({ x: cx + 4, z: cz + 1 });
+    } else if (spec.id === 'reptile_lagoon') {
+      // Warm flat basking stones & mossy swamp log
+      const stoneMat = new THREE.MeshStandardMaterial({ color: '#6e6a61', roughness: 0.88 });
+      for (const [rx, rz, sx, sz] of [[cx - 5, cz - 2, 2.6, 1.8], [cx - 2, cz + 4, 2.1, 1.6]]) {
+        const slab = new THREE.Mesh(new THREE.CylinderGeometry(sx * 0.5, sx * 0.58, 0.35, 8), stoneMat);
+        slab.scale.set(1, 1, sz / sx);
+        slab.position.set(rx, 0.16, rz);
+        slab.receiveShadow = true;
+        grp.add(slab);
+      }
+      feedPositions.push({ x: cx - 5, z: cz + 1 });
+    } else if (spec.id === 'woodland_wilds') {
+      // Bamboo clump for Panda & Timber rocky den for Bears/Wolves/Foxes
+      const bambooMat = new THREE.MeshStandardMaterial({ color: '#5c9338', roughness: 0.65 });
+      for (let b = 0; b < 14; b++) {
+        const bx = cx + 6 + Math.cos(b * 1.3) * 3.0;
+        const bz = cz - 4 + Math.sin(b * 1.7) * 2.5;
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.8 + (b % 3) * 0.7, 6), bambooMat);
+        stalk.position.set(bx, 2.0, bz);
+        stalk.castShadow = true;
+        grp.add(stalk);
+      }
+      const trough = this.createHayTrough(fx, fz);
+      grp.add(trough);
+      feedPositions.push({ x: cx + 5, z: cz - 3 });
     } else {
-      // Wooden hay trough (visible in deer/elephant/zebra enclosures!)
+      // Wooden hay trough (visible in deer/elephant/zebra/savanna_east/river_giants enclosures!)
       const trough = this.createHayTrough(fx, fz);
       grp.add(trough);
       const trough2 = this.createHayTrough(cx - 6, cz - 4);
@@ -211,13 +262,11 @@ export class EnclosureSystem {
     grp.add(shelter);
 
     // Info Signboard placed strictly on the grass verge right outside the fence (NEVER on walking paths!)
-    const plaqueAngle = toCenterAngle + 0.28;
+    const plaqueAngle = toCenterAngle + 0.34;
     const plaqueX = cx + Math.cos(plaqueAngle) * (spec.rx + 1.05);
     const plaqueZ = cz + Math.sin(plaqueAngle) * (spec.rz + 1.05);
     const faceOutYaw = Math.atan2(Math.cos(plaqueAngle), Math.sin(plaqueAngle));
-    const label = spec.active === false ? `${spec.name}` : spec.name;
-    const sub = spec.active === false ? 'Future Habitat • Coming Soon' : spec.species;
-    const info = this.createInfoPlaque(plaqueX, plaqueZ, label, sub, faceOutYaw);
+    const info = this.createInfoPlaque(plaqueX, plaqueZ, spec.name, spec.species, faceOutYaw);
     grp.add(info);
 
     this.feedSpots.set(spec.id, feedPositions);
@@ -260,6 +309,50 @@ export class EnclosureSystem {
 
     f.position.set(x, getTerrainHeight(x, z), z);
     return f;
+  }
+
+  createClimbingStructure(x, z) {
+    const grp = new THREE.Group();
+    const ropeMat = new THREE.MeshStandardMaterial({ color: '#b5945b', roughness: 0.95 });
+    for (const [px, pz] of [[-1.4, -0.8], [1.4, -0.8], [0, 1.2]]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 4.2, 8), this.woodMat);
+      post.position.set(px, 2.1, pz);
+      post.castShadow = true;
+      grp.add(post);
+    }
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 2.4), this.woodMat);
+    plat.position.set(0, 2.3, 0);
+    plat.castShadow = true;
+    grp.add(plat);
+
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 3.8, 8), this.woodMat);
+    beam.rotation.z = Math.PI / 2;
+    beam.position.set(0, 3.8, -0.4);
+    beam.castShadow = true;
+    grp.add(beam);
+
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.3, 6), ropeMat);
+    rope.position.set(-0.6, 2.6, -0.4);
+    grp.add(rope);
+
+    grp.position.set(x, getTerrainHeight(x, z), z);
+    return grp;
+  }
+
+  createBirdPerch(x, z, h = 2.6) {
+    const p = new THREE.Group();
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, h, 8), this.woodMat);
+    post.position.y = h * 0.5;
+    post.castShadow = true;
+    p.add(post);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8), this.woodMat);
+    bar.rotation.z = Math.PI / 2;
+    bar.position.y = h - 0.15;
+    bar.castShadow = true;
+    p.add(bar);
+    p.position.set(x, getTerrainHeight(x, z), z);
+    p.rotation.y = x * 0.4;
+    return p;
   }
 
   createShelter(x, z, faceAngle) {

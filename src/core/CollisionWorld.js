@@ -1,14 +1,16 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS, WATER_BODIES, ZOO_BOUNDS, ellipseDist } from '../zoo/ZooLayout.js';
+import { ENCLOSURE_SPECS, WATER_BODIES, ZOO_BOUNDS, ZOO_WALL_BOUNDS, ellipseDist } from '../zoo/ZooLayout.js';
 
 export const STATIC_AABBS = [
   // Entrance Lodge Wings (central 8.6m portal x: -4.3 .. +4.3 is completely open!)
   { id: 'lodge_west', cx: -8.6, cz: -75.5, hw: 4.4, hd: 4.2 },
   { id: 'lodge_east', cx: 8.6, cz: -75.5, hw: 4.4, hd: 4.2 },
+  // Zoo Perimeter North Boundary Wings connecting Lodge Wings to West/East Perimeter Walls
+  { id: 'wall_n_west', cx: -62.5, cz: -75.5, hw: 49.5, hd: 0.45 },
+  { id: 'wall_n_east', cx: 62.5, cz: -75.5, hw: 49.5, hd: 0.45 },
   // Ticket Booth
   { id: 'ticket_booth', cx: 1.5, cz: -79.2, hw: 1.25, hd: 1.15 },
-  // Savanna Grill & Washrooms
-  { id: 'savanna_grill', cx: 42, cz: 53, hw: 3.7, hd: 2.4 },
+  // Washrooms (Savanna Grill & all 10 Shops are registered dynamically via ShopSystem!)
   { id: 'washrooms', cx: 68, cz: 59, hw: 3.6, hd: 2.4 },
   // Parking Tour Buses
   { id: 'bus_w', cx: -18, cz: -132, hw: 4.9, hd: 1.55 },
@@ -48,8 +50,7 @@ export const QUEUE_RAIL_AABBS = [
 ];
 
 export const STATIC_CIRCLES = [
-  // Drink Kiosk & Picnic Tables
-  { id: 'kiosk', x: 53, z: 55, r: 2.4 },
+  // Food Court Picnic Tables
   { id: 'table_1', x: 38, z: 63, r: 1.15 },
   { id: 'table_2', x: 45, z: 65, r: 1.15 },
   { id: 'table_3', x: 51, z: 63, r: 1.15 },
@@ -133,11 +134,11 @@ export class CollisionWorld {
     this._tmpPos = { x: 0, z: 0 };
   }
 
-  // Hard collision resolution for Manager or Visitor against all static world geometry
+  // Hard collision resolution for Manager or Visitor against all static world geometry & 4-sided perimeter walls
   resolveStatic(x, z, radius, options = {}) {
     const pos = this._tmpPos;
-    pos.x = THREE.MathUtils.clamp(x, ZOO_BOUNDS.minX + 3, ZOO_BOUNDS.maxX - 3);
-    pos.z = THREE.MathUtils.clamp(z, ZOO_BOUNDS.minZ + 4, ZOO_BOUNDS.maxZ - 3);
+    pos.x = THREE.MathUtils.clamp(x, ZOO_WALL_BOUNDS.minX + 0.8 + radius, ZOO_WALL_BOUNDS.maxX - 0.8 - radius);
+    pos.z = THREE.MathUtils.clamp(z, ZOO_BOUNDS.minZ + 4, ZOO_WALL_BOUNDS.maxZ - 0.8 - radius);
 
     for (const box of STATIC_AABBS) {
       resolveAABB(pos, radius, box);
@@ -213,15 +214,15 @@ export class CollisionWorld {
     pos.x = x;
     pos.z = z;
 
+    const innerRx = Math.max(2.0, enc.rx * 0.87 - radius);
+    const innerRz = Math.max(2.0, enc.rz * 0.87 - radius);
+    const d = ellipseDist(pos.x, pos.z, enc.center.x, enc.center.z, innerRx, innerRz);
+    if (d > 1.0 && d > 0.0001) {
+      pos.x = enc.center.x + (pos.x - enc.center.x) / d;
+      pos.z = enc.center.z + (pos.z - enc.center.z) / d;
+    }
+
     if (enc.id === 'rabbit') {
-      const innerRx = enc.rx * 0.87 - radius;
-      const innerRz = enc.rz * 0.87 - radius;
-      const d = ellipseDist(pos.x, pos.z, enc.center.x, enc.center.z, innerRx, innerRz);
-      if (d > 1.0 && d > 0.0001) {
-        pos.x = enc.center.x + (pos.x - enc.center.x) / d;
-        pos.z = enc.center.z + (pos.z - enc.center.z) / d;
-      }
-      // Interior solid props
       resolveCircle(pos, radius, { x: 21.8, z: -66.6, r: 2.0 }); // Hutch
       resolveCircle(pos, radius, { x: 30.8, z: -66.2, r: 1.65 }); // Rocks
       if (!allowBowlApproach) {
