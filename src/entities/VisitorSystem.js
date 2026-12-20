@@ -164,6 +164,7 @@ export class VisitorSystem {
       talkPartner: null,
       waitTimer: 0,
       stuckTimer: 0,
+      vcStuckTimer: 0,
       visitsDone: 0,
       walkPhase: Math.random() * Math.PI * 2,
       idlePhase: Math.random() * Math.PI * 2,
@@ -293,6 +294,34 @@ export class VisitorSystem {
     const idx = this.visitors.indexOf(v);
     if (idx >= 0) this.visitors.splice(idx, 1);
     this.pickables = this.pickables.filter((m) => m.userData.visitorRef !== v);
+  }
+
+  assignViewingSpot(v, enc, vcViewOccupied) {
+    const vc = enc?.viewingCounter;
+    if (!vc) return false;
+    const spots = vc.viewingSpots && vc.viewingSpots.length > 0
+      ? vc.viewingSpots
+      : (enc.viewPoints || [{ x: vc.viewingDeck.x, z: vc.viewingDeck.z }]);
+    const vOcc = vcViewOccupied[enc.id] || (vcViewOccupied[enc.id] = new Set());
+    const order = v.isChild
+      ? spots.map((_, i) => i)
+      : [...spots.map((_, i) => i)].reverse();
+    let chosenIdx = order.find((i) => !vOcc.has(i));
+    if (chosenIdx === undefined) chosenIdx = Math.floor(Math.random() * spots.length);
+    vOcc.add(chosenIdx);
+    v.vcViewSlotIdx = chosenIdx;
+    const chosen = spots[chosenIdx];
+    v.vcViewSpot = { x: chosen.x, z: chosen.z };
+    v.vcStuckTimer = 0;
+    v.mode = 'vc_walk_in';
+    return true;
+  }
+
+  faceEnclosure(v, dt) {
+    if (!v.targetEnclosure) return;
+    const faceYaw = Math.atan2(v.targetEnclosure.center.x - v.x, v.targetEnclosure.center.z - v.z);
+    const diff = Math.atan2(Math.sin(faceYaw - v.yaw), Math.cos(faceYaw - v.yaw));
+    v.yaw += diff * Math.min(1, dt * 6);
   }
 
   update(dt, manager = null) {
@@ -545,20 +574,9 @@ export class VisitorSystem {
             v.vcSlotIdx = -1;
 
             // Step into a dedicated unoccupied standing spot in the designated viewing area (kids prefer front row!)
-            const spots = vc.viewingSpots && vc.viewingSpots.length > 0
-              ? vc.viewingSpots
-              : (enc.viewPoints || [{ x: vc.viewingDeck.x, z: vc.viewingDeck.z }]);
-            const vOcc = vcViewOccupied[enc.id] || (vcViewOccupied[enc.id] = new Set());
-            const order = v.isChild
-              ? spots.map((_, i) => i)
-              : [...spots.map((_, i) => i)].reverse();
-            let chosenIdx = order.find((i) => !vOcc.has(i));
-            if (chosenIdx === undefined) chosenIdx = Math.floor(Math.random() * spots.length);
-            vOcc.add(chosenIdx);
-            v.vcViewSlotIdx = chosenIdx;
-            const chosen = spots[chosenIdx];
-            v.vcViewSpot = { x: chosen.x, z: chosen.z };
-            v.mode = 'vc_walk_in';
+            if (!this.assignViewingSpot(v, enc, vcViewOccupied)) {
+              this.assignNextZooDestination(v);
+            }
           }
         }
       } else if (v.mode === 'vc_walk_in') {
@@ -566,12 +584,15 @@ export class VisitorSystem {
           this.assignNextZooDestination(v);
         } else {
           const dist = Math.hypot(v.vcViewSpot.x - v.x, v.vcViewSpot.z - v.z);
-          if (dist < 0.35) {
+          if (dist < 0.38 || v.vcStuckTimer > 2.6) {
+            v.vcStuckTimer = 0;
             v.mode = 'viewing';
             v.waitTimer = 4.2 + Math.random() * 3.8;
           } else {
             targetMoveSpeed = v.baseSpeed;
-            this.steerMove(v, v.vcViewSpot.x, v.vcViewSpot.z, targetMoveSpeed, dt, true);
+            const moved = this.steerMove(v, v.vcViewSpot.x, v.vcViewSpot.z, targetMoveSpeed, dt, true);
+            if (moved < targetMoveSpeed * dt * 0.2) v.vcStuckTimer += dt;
+            else v.vcStuckTimer = 0;
           }
         }
       } else if (v.mode === 'vc_exit') {
@@ -581,17 +602,20 @@ export class VisitorSystem {
           this.assignNextZooDestination(v);
         } else {
           const dist = Math.hypot(vc.exitGate.x - v.x, vc.exitGate.z - v.z);
-          if (dist < 0.85) {
+          if (dist < 0.85 || v.vcStuckTimer > 2.8) {
             if (vcViewOccupied[enc.id] && v.vcViewSlotIdx >= 0) {
               vcViewOccupied[enc.id].delete(v.vcViewSlotIdx);
             }
+            v.vcStuckTimer = 0;
             v.currNode = vc.exitNodeIdx;
             v.vcViewSlotIdx = -1;
             v.vcViewSpot = null;
             this.assignNextZooDestination(v);
           } else {
             targetMoveSpeed = v.baseSpeed;
-            this.steerMove(v, vc.exitGate.x, vc.exitGate.z, targetMoveSpeed, dt, true);
+            const moved = this.steerMove(v, vc.exitGate.x, vc.exitGate.z, targetMoveSpeed, dt, true);
+            if (moved < targetMoveSpeed * dt * 0.2) v.vcStuckTimer += dt;
+            else v.vcStuckTimer = 0;
           }
         }
       } else if (v.mode === 'leaving') {
@@ -644,17 +668,12 @@ export class VisitorSystem {
                 v.mode = 'vc_queue';
                 v.vcSlotIdx = 0;
                 occ.add(0);
-              } else if (occ.size < vc.queueSlots.length) {
-                // Step up to queue entrance briefly before skipping if crowded
-                v.mode = 'vc_queue';
-                v.vcSlotIdx = 0;
               } else {
-                // Queue full -> skip watching this animal and continue exploring zoo
+                // Queue entry busy -> skip watching this animal and continue exploring zoo
                 this.assignNextZooDestination(v);
               }
-            } else {
-              v.mode = 'viewing';
-              v.waitTimer = 3.5 + Math.random() * 3.0;
+            } else if (!this.assignViewingSpot(v, enc, vcViewOccupied)) {
+              this.assignNextZooDestination(v);
             }
           } else if (v.mode === 'explore_food') {
             // Visitors relax at the Food Court picnic area; no money generated outside Ticket Counter!
@@ -683,11 +702,7 @@ export class VisitorSystem {
           this.followNavRoute(v, targetMoveSpeed, dt);
         }
       } else if (v.mode === 'viewing') {
-        if (v.targetEnclosure) {
-          const faceYaw = Math.atan2(v.targetEnclosure.center.x - v.x, v.targetEnclosure.center.z - v.z);
-          const diff = Math.atan2(Math.sin(faceYaw - v.yaw), Math.cos(faceYaw - v.yaw));
-          v.yaw += diff * Math.min(1, dt * 6);
-        }
+        this.faceEnclosure(v, dt);
         v.waitTimer -= dt;
 
         // Rich Rabbit Enclosure & Parent-Child Reactions!
@@ -722,6 +737,7 @@ export class VisitorSystem {
           this.finishPostViewing(v);
         }
       } else if (v.mode === 'pointing') {
+        this.faceEnclosure(v, dt);
         v.waitTimer -= dt;
         if (v.waitTimer <= 0) {
           if (Math.random() < 0.5) {
@@ -734,6 +750,7 @@ export class VisitorSystem {
           }
         }
       } else if (v.mode === 'photo') {
+        this.faceEnclosure(v, dt);
         v.waitTimer -= dt;
         v.rig.flashMat.opacity = Math.max(0, v.rig.flashMat.opacity - dt * 4.5);
         if (v.waitTimer <= 0) {
@@ -741,6 +758,7 @@ export class VisitorSystem {
           this.finishPostViewing(v);
         }
       } else if (v.mode === 'happy_child') {
+        this.faceEnclosure(v, dt);
         v.waitTimer -= dt;
         if (v.waitTimer <= 0) {
           this.finishPostViewing(v);
@@ -811,6 +829,7 @@ export class VisitorSystem {
 
   finishPostViewing(v) {
     if (v.targetEnclosure?.viewingCounter && v.vcViewSpot) {
+      v.vcStuckTimer = 0;
       v.mode = 'vc_exit';
     } else {
       this.assignNextZooDestination(v);

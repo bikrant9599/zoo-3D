@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
+import { ENCLOSURE_SPECS, distToCurvedRoads, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -150,6 +150,26 @@ export class ViewingCounterSystem {
     // 2. Queue Stanchion Line & Ground Pad (supports both E-W and N-S counter orientations!)
     const slots = vc.queueSlots;
     if (slots.length >= 2) {
+      // Align pay slot & queue line cleanly in front of the service window (1.55m outside booth collider!)
+      const lastIdx = slots.length - 1;
+      const qLastOrig = slots[lastIdx];
+      if (Math.hypot(qLastOrig.x - bx, qLastOrig.z - bz) < 1.48) {
+        const winX = bx + Math.sin(boothYaw) * 1.55;
+        const winZ = bz + Math.cos(boothYaw) * 1.55;
+        const sx = winX - qLastOrig.x;
+        const sz = winZ - qLastOrig.z;
+        for (let i = 0; i < slots.length; i++) {
+          const candX = slots[i].x + sx;
+          const candZ = slots[i].z + sz;
+          // Keep queue entry slot 0 off the active road while shifting all other slots cleanly clear of the booth
+          if (i === 0 && distToCurvedRoads(candX, candZ) < 0.15) {
+            continue;
+          }
+          slots[i].x = candX;
+          slots[i].z = candZ;
+        }
+      }
+
       const startX = slots[0].x;
       const startZ = slots[0].z;
       const endX = slots[slots.length - 1].x;
@@ -195,7 +215,20 @@ export class ViewingCounterSystem {
       grp.add(qPad);
       registerPavedApron(midX, midZ, (len + 1.4) * 0.5, 0.95, -yaw);
 
-      // Connect Queue Bay to nearest road so customers never step on grass to join queue!
+      // Connect Queue Entry (slot 0) AND Queue Bay midpoint to nearest road so customers never touch grass!
+      const q0Road = nearestRoadPoint(startX, startZ);
+      const q0ConnLen = Math.hypot(q0Road.x - startX, q0Road.z - startZ);
+      if (q0ConnLen > 0.5) {
+        const q0Yaw = Math.atan2(q0Road.x - startX, q0Road.z - startZ);
+        const q0Conn = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.064, q0ConnLen + 0.9), padMat);
+        q0Conn.position.set((startX + q0Road.x) * 0.5, 0.051, (startZ + q0Road.z) * 0.5);
+        q0Conn.rotation.y = q0Yaw;
+        q0Conn.receiveShadow = true;
+        grp.add(q0Conn);
+        registerPavedApron((startX + q0Road.x) * 0.5, (startZ + q0Road.z) * 0.5, 1.4, (q0ConnLen + 0.9) * 0.5, q0Yaw);
+      }
+
+      // Connect Queue Bay midpoint to nearest road
       const qRoad = nearestRoadPoint(midX, midZ);
       const qConnLen = Math.hypot(qRoad.x - midX, qRoad.z - midZ);
       if (qConnLen > 0.6) {
@@ -212,7 +245,7 @@ export class ViewingCounterSystem {
       }
     }
 
-    // 3. Designated Viewing Area Deck + Low Rope Boundary Rail + Road Connector
+    // 3. Designated Viewing Area Deck + Enclosure Viewing Guardrail + Road Rope Rail + Paved Aprons
     if (vc.viewingDeck) {
       const dk = vc.viewingDeck;
       const deck = new THREE.Mesh(
@@ -222,7 +255,22 @@ export class ViewingCounterSystem {
       deck.position.set(dk.x, 0.06, dk.z);
       deck.receiveShadow = true;
       grp.add(deck);
-      registerPavedApron(dk.x, dk.z, dk.w * 0.5 + 0.3, dk.d * 0.5 + 0.3, 0);
+      registerPavedApron(dk.x, dk.z, dk.w * 0.5 + 0.45, dk.d * 0.5 + 0.45, 0);
+
+      // Connect Counter Pay Window -> Viewing Deck with paved stone so visitors never touch grass
+      if (vc.queueSlots && vc.queueSlots.length > 0) {
+        const paySlot = vc.queueSlots[vc.queueSlots.length - 1];
+        const b2dLen = Math.hypot(dk.x - paySlot.x, dk.z - paySlot.z);
+        if (b2dLen > 0.4) {
+          const b2dYaw = Math.atan2(dk.x - paySlot.x, dk.z - paySlot.z);
+          const b2dPad = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.064, b2dLen + 0.6), padMat);
+          b2dPad.position.set((paySlot.x + dk.x) * 0.5, 0.051, (paySlot.z + dk.z) * 0.5);
+          b2dPad.rotation.y = b2dYaw;
+          b2dPad.receiveShadow = true;
+          grp.add(b2dPad);
+          registerPavedApron((paySlot.x + dk.x) * 0.5, (paySlot.z + dk.z) * 0.5, 1.35, (b2dLen + 0.6) * 0.5, b2dYaw);
+        }
+      }
 
       const dRoad = nearestRoadPoint(dk.x, dk.z);
       const dConnLen = Math.hypot(dRoad.x - dk.x, dRoad.z - dk.z);
@@ -233,7 +281,33 @@ export class ViewingCounterSystem {
         dConn.rotation.y = dConnYaw;
         dConn.receiveShadow = true;
         grp.add(dConn);
-        registerPavedApron((dk.x + dRoad.x) * 0.5, (dk.z + dRoad.z) * 0.5, 1.45, (dConnLen + 0.8) * 0.5, dConnYaw);
+        registerPavedApron((dk.x + dRoad.x) * 0.5, (dk.z + dRoad.z) * 0.5, 1.55, (dConnLen + 0.8) * 0.5, dConnYaw);
+      }
+
+      // Connect Viewing Deck -> Exit Gate -> Nearest Road continuously
+      if (vc.exitGate) {
+        registerPavedApron(vc.exitGate.x, vc.exitGate.z, 1.4, 1.4, 0);
+        const d2eLen = Math.hypot(vc.exitGate.x - dk.x, vc.exitGate.z - dk.z);
+        if (d2eLen > 0.4) {
+          const d2eYaw = Math.atan2(vc.exitGate.x - dk.x, vc.exitGate.z - dk.z);
+          const d2ePad = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.064, d2eLen + 0.8), padMat);
+          d2ePad.position.set((dk.x + vc.exitGate.x) * 0.5, 0.051, (dk.z + vc.exitGate.z) * 0.5);
+          d2ePad.rotation.y = d2eYaw;
+          d2ePad.receiveShadow = true;
+          grp.add(d2ePad);
+          registerPavedApron((dk.x + vc.exitGate.x) * 0.5, (dk.z + vc.exitGate.z) * 0.5, 1.35, (d2eLen + 0.8) * 0.5, d2eYaw);
+        }
+        const exRoad = nearestRoadPoint(vc.exitGate.x, vc.exitGate.z);
+        const exConnLen = Math.hypot(exRoad.x - vc.exitGate.x, exRoad.z - vc.exitGate.z);
+        if (exConnLen > 0.5) {
+          const exYaw = Math.atan2(exRoad.x - vc.exitGate.x, exRoad.z - vc.exitGate.z);
+          const exPad = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.064, exConnLen + 0.8), padMat);
+          exPad.position.set((vc.exitGate.x + exRoad.x) * 0.5, 0.051, (vc.exitGate.z + exRoad.z) * 0.5);
+          exPad.rotation.y = exYaw;
+          exPad.receiveShadow = true;
+          grp.add(exPad);
+          registerPavedApron((vc.exitGate.x + exRoad.x) * 0.5, (vc.exitGate.z + exRoad.z) * 0.5, 1.45, (exConnLen + 0.8) * 0.5, exYaw);
+        }
       }
 
       const isHorizontal = dk.w >= dk.d;
@@ -250,18 +324,53 @@ export class ViewingCounterSystem {
       const toEncZ = Math.sign(spec.center.z - dk.z) || -1;
       if (isHorizontal) {
         for (const frac of [-0.36, 0, 0.36]) {
-          vc.viewingSpots.push({ x: dk.x + dk.w * frac, z: dk.z + toEncZ * (dk.d * 0.24), isFront: true });
+          vc.viewingSpots.push({ x: dk.x + dk.w * frac, z: dk.z + toEncZ * (dk.d * 0.25), isFront: true });
         }
-        for (const frac of [-0.22, 0.14, 0.42]) {
-          vc.viewingSpots.push({ x: dk.x + dk.w * frac, z: dk.z - toEncZ * (dk.d * 0.18), isFront: false });
+        for (const frac of [-0.24, 0.12, 0.40]) {
+          vc.viewingSpots.push({ x: dk.x + dk.w * frac, z: dk.z - toEncZ * (dk.d * 0.20), isFront: false });
         }
       } else {
         for (const frac of [-0.36, 0, 0.36]) {
-          vc.viewingSpots.push({ x: dk.x + toEncX * (dk.w * 0.24), z: dk.z + dk.d * frac, isFront: true });
+          vc.viewingSpots.push({ x: dk.x + toEncX * (dk.w * 0.25), z: dk.z + dk.d * frac, isFront: true });
         }
-        for (const frac of [-0.22, 0.14, 0.42]) {
-          vc.viewingSpots.push({ x: dk.x - toEncX * (dk.w * 0.18), z: dk.z + dk.d * frac, isFront: false });
+        for (const frac of [-0.24, 0.12, 0.40]) {
+          vc.viewingSpots.push({ x: dk.x - toEncX * (dk.w * 0.20), z: dk.z + dk.d * frac, isFront: false });
         }
+      }
+
+      // Enclosure-facing safety viewing balustrade (keeps deck clearly bounded outside the enclosure fence)
+      const encRailX = isHorizontal ? dk.x : dk.x + toEncX * (dk.w * 0.5 - 0.06);
+      const encRailZ = isHorizontal ? dk.z + toEncZ * (dk.d * 0.5 - 0.06) : dk.z;
+      const encRailLen = (isHorizontal ? dk.w : dk.d) - 0.5;
+      const handrailMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#5c3c24', roughness: 0.72 });
+      const safetyGlassMat = new THREE.MeshStandardMaterial({
+        color: '#b8e0ef',
+        transparent: true,
+        opacity: 0.24,
+        roughness: 0.15,
+        metalness: 0.1,
+        depthWrite: false
+      });
+      const handrail = new THREE.Mesh(
+        new THREE.BoxGeometry(isHorizontal ? encRailLen : 0.1, 0.08, isHorizontal ? 0.1 : encRailLen),
+        handrailMat
+      );
+      handrail.position.set(encRailX, 0.92, encRailZ);
+      handrail.castShadow = true;
+      grp.add(handrail);
+
+      const glassPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(isHorizontal ? encRailLen - 0.16 : 0.03, 0.68, isHorizontal ? 0.03 : encRailLen - 0.16),
+        safetyGlassMat
+      );
+      glassPanel.position.set(encRailX, 0.52, encRailZ);
+      grp.add(glassPanel);
+
+      for (const offset of [-encRailLen * 0.5, -encRailLen * 0.16, encRailLen * 0.16, encRailLen * 0.5]) {
+        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.96, 0.11), postMat);
+        ep.position.set(isHorizontal ? encRailX + offset : encRailX, 0.48, isHorizontal ? encRailZ : encRailZ + offset);
+        ep.castShadow = true;
+        grp.add(ep);
       }
 
       const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, railLen, 8), ropeMat);
@@ -278,14 +387,14 @@ export class ViewingCounterSystem {
       }
     }
 
-    // 4. Register static booth collider in CollisionWorld so nobody clips through kiosk
+    // 4. Register static booth collider in CollisionWorld (compact core clear of 1.55m service window)
     if (this.collisionWorld && this.collisionWorld.extraAABBs) {
       this.collisionWorld.extraAABBs.push({
         id: `vc_booth_${spec.id}`,
         cx: bx,
         cz: bz,
-        hw: 1.0,
-        hd: 0.85
+        hw: 0.76,
+        hd: 0.76
       });
     }
 

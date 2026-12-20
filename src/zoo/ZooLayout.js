@@ -52,7 +52,7 @@ export const ENCLOSURE_SPECS = [
         { x: 13.0, z: -53.2 },
         { x: 14.5, z: -53.2 }
       ],
-      viewingDeck: { x: 19.9, z: -52.0, w: 7.4, d: 1.7 },
+      viewingDeck: { x: 19.9, z: -51.6, w: 7.4, d: 2.3 },
       exitGate: { x: 24.4, z: -50.4 }
     },
     viewPoints: [
@@ -91,7 +91,7 @@ export const ENCLOSURE_SPECS = [
         { x: 6.5, z: 35.2 },
         { x: 8.5, z: 35.2 }
       ],
-      viewingDeck: { x: -6, z: 35.5, w: 8.0, d: 2.0 },
+      viewingDeck: { x: -6, z: 35.1, w: 8.2, d: 2.5 },
       exitGate: { x: -12, z: 34.0 }
     },
     viewPoints: [
@@ -129,7 +129,7 @@ export const ENCLOSURE_SPECS = [
         { x: -36.5, z: 25.6 },
         { x: -36.5, z: 24.2 }
       ],
-      viewingDeck: { x: -37.0, z: 17.8, w: 2.0, d: 6.4 },
+      viewingDeck: { x: -36.6, z: 17.8, w: 2.5, d: 6.6 },
       exitGate: { x: -35.2, z: 13.5 }
     },
     viewPoints: [
@@ -166,7 +166,7 @@ export const ENCLOSURE_SPECS = [
         { x: -37.2, z: -27.8 },
         { x: -37.2, z: -26.3 }
       ],
-      viewingDeck: { x: -38.0, z: -19.5, w: 2.0, d: 6.6 },
+      viewingDeck: { x: -37.6, z: -19.5, w: 2.5, d: 6.8 },
       exitGate: { x: -36.2, z: -14.8 }
     },
     viewPoints: [
@@ -196,14 +196,14 @@ export const ENCLOSURE_SPECS = [
       boothPos: { x: -2.0, z: -9.8 },
       managerCollectPos: { x: -2.0, z: -7.6 },
       entryNodeHint: { x: -15, z: -12 },
-      exitNodeHint: { x: 6, z: -3.5 },
+      exitNodeHint: { x: 16, z: -3.5 },
       queueSlots: [
         { x: -8.0, z: -9.6 },
         { x: -6.0, z: -9.6 },
         { x: -4.0, z: -9.6 },
         { x: -2.0, z: -9.6 }
       ],
-      viewingDeck: { x: 8.0, z: -9.6, w: 8.0, d: 1.8 },
+      viewingDeck: { x: 8.0, z: -9.1, w: 8.2, d: 2.4 },
       exitGate: { x: 13.5, z: -8.0 }
     },
     viewPoints: [
@@ -240,7 +240,7 @@ export const ENCLOSURE_SPECS = [
         { x: 34.8, z: 24.0 },
         { x: 34.8, z: 22.5 }
       ],
-      viewingDeck: { x: 35.4, z: 15.5, w: 2.0, d: 7.0 },
+      viewingDeck: { x: 35.0, z: 15.5, w: 2.5, d: 7.0 },
       exitGate: { x: 33.6, z: 11.5 }
     },
     viewPoints: [
@@ -277,7 +277,7 @@ export const ENCLOSURE_SPECS = [
         { x: 40.2, z: -40.6 },
         { x: 40.2, z: -38.8 }
       ],
-      viewingDeck: { x: 41.0, z: -31.5, w: 2.0, d: 7.2 },
+      viewingDeck: { x: 40.6, z: -31.5, w: 2.5, d: 7.2 },
       exitGate: { x: 39.2, z: -26.5 }
     },
     viewPoints: [
@@ -316,7 +316,7 @@ export const ENCLOSURE_SPECS = [
         { x: -26.1, z: -50.2 },
         { x: -24.5, z: -50.2 }
       ],
-      viewingDeck: { x: -34.5, z: -51.5, w: 7.4, d: 1.8 },
+      viewingDeck: { x: -34.5, z: -51.1, w: 7.4, d: 2.3 },
       exitGate: { x: -39.5, z: -49.6 }
     },
     viewPoints: [
@@ -354,7 +354,7 @@ export const ENCLOSURE_SPECS = [
         { x: 83.0, z: -17.0 },
         { x: 83.0, z: -15.2 }
       ],
-      viewingDeck: { x: 83.0, z: -7.5, w: 1.8, d: 7.0 },
+      viewingDeck: { x: 82.6, z: -7.5, w: 2.3, d: 7.0 },
       exitGate: { x: 82.2, z: -2.2 }
     },
     viewPoints: [
@@ -392,7 +392,7 @@ export const ENCLOSURE_SPECS = [
         { x: -77.2, z: -16.6 },
         { x: -77.2, z: -14.8 }
       ],
-      viewingDeck: { x: -77.4, z: -7.5, w: 1.8, d: 7.0 },
+      viewingDeck: { x: -77.0, z: -7.5, w: 2.3, d: 7.0 },
       exitGate: { x: -76.4, z: -2.0 }
     },
     viewPoints: [
@@ -422,7 +422,7 @@ export const ENCLOSURE_SPECS = [
     viewingCounter: {
       boothPos: { x: -76.5, z: 48.0 },
       managerCollectPos: { x: -74.2, z: 48.0 },
-      entryNodeHint: { x: -70, z: 56 },
+      entryNodeHint: { x: -68.5, z: 42.0 },
       exitNodeHint: { x: -64, z: 60 },
       queueSlots: [
         { x: -77.0, z: 42.4 },
@@ -430,7 +430,7 @@ export const ENCLOSURE_SPECS = [
         { x: -77.0, z: 46.0 },
         { x: -77.0, z: 47.8 }
       ],
-      viewingDeck: { x: -77.0, z: 54.5, w: 1.8, d: 7.0 },
+      viewingDeck: { x: -76.6, z: 54.5, w: 2.3, d: 7.0 },
       exitGate: { x: -76.0, z: 59.8 }
     },
     viewPoints: [
@@ -460,15 +460,15 @@ export const ENCLOSURE_SPECS = [
     viewingCounter: {
       boothPos: { x: -60.5, z: 79.0 },
       managerCollectPos: { x: -60.5, z: 76.8 },
-      entryNodeHint: { x: -56, z: 73.5 },
-      exitNodeHint: { x: -32, z: 77.5 },
+      entryNodeHint: { x: -68, z: 72.5 },
+      exitNodeHint: { x: -68, z: 72.5 },
       queueSlots: [
         { x: -66.0, z: 79.2 },
         { x: -64.2, z: 79.2 },
         { x: -62.4, z: 79.2 },
         { x: -60.6, z: 79.2 }
       ],
-      viewingDeck: { x: -68.5, z: 79.2, w: 7.0, d: 1.8 },
+      viewingDeck: { x: -68.5, z: 78.8, w: 7.2, d: 2.3 },
       exitGate: { x: -73.0, z: 77.8 }
     },
     viewPoints: [
@@ -506,7 +506,7 @@ export const ENCLOSURE_SPECS = [
         { x: -26.2, z: 84.6 },
         { x: -24.5, z: 84.6 }
       ],
-      viewingDeck: { x: -34.0, z: 84.6, w: 7.4, d: 1.8 },
+      viewingDeck: { x: -34.0, z: 84.2, w: 7.4, d: 2.3 },
       exitGate: { x: -39.2, z: 84.8 }
     },
     viewPoints: [
@@ -544,7 +544,7 @@ export const ENCLOSURE_SPECS = [
         { x: 22.8, z: 84.6 },
         { x: 24.5, z: 84.6 }
       ],
-      viewingDeck: { x: 34.0, z: 84.6, w: 7.4, d: 1.8 },
+      viewingDeck: { x: 34.0, z: 84.2, w: 7.4, d: 2.3 },
       exitGate: { x: 39.2, z: 84.8 }
     },
     viewPoints: [
@@ -582,7 +582,7 @@ export const ENCLOSURE_SPECS = [
         { x: 82.0, z: 40.6 },
         { x: 82.0, z: 42.4 }
       ],
-      viewingDeck: { x: 82.2, z: 49.5, w: 1.8, d: 7.2 },
+      viewingDeck: { x: 81.8, z: 49.5, w: 2.3, d: 7.2 },
       exitGate: { x: 81.8, z: 54.5 }
     },
     viewPoints: [
@@ -754,6 +754,7 @@ export const PATH_ROUTES = [
       [-31.5, -12],
       [-72.0, -10],
       [-72.0, 26],
+      [-68.5, 42],
       [-64, 60],
       [-70, 56]
     ]
@@ -764,6 +765,7 @@ export const PATH_ROUTES = [
     width: 4.4,
     points: [
       [-64, 60],
+      [-68, 72.5],
       [-56, 73.5],
       [-32, 77.5]
     ]
@@ -1166,6 +1168,22 @@ export function buildNavGraph() {
   };
 
   // Connect active enclosure viewpoints (or viewingCounter entry/exit nodes) to nearest path nodes
+  function ensureConnected(idx) {
+    if (nodes[idx].edges.length > 0) return;
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      if (i === idx || nodes[i].edges.length === 0) continue;
+      const d = Math.hypot(nodes[i].x - nodes[idx].x, nodes[i].z - nodes[idx].z);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (!nodes[idx].edges.includes(best)) nodes[idx].edges.push(best);
+    if (!nodes[best].edges.includes(idx)) nodes[best].edges.push(idx);
+  }
+
   for (const enc of ENCLOSURE_SPECS) {
     if (enc.viewingCounter) {
       enc.viewingCounter.entryNodeIdx = getOrAddNode(
@@ -1173,11 +1191,13 @@ export function buildNavGraph() {
         enc.viewingCounter.entryNodeHint.z,
         `vc_entry_${enc.id}`
       );
+      ensureConnected(enc.viewingCounter.entryNodeIdx);
       enc.viewingCounter.exitNodeIdx = getOrAddNode(
         enc.viewingCounter.exitNodeHint.x,
         enc.viewingCounter.exitNodeHint.z,
         `vc_exit_${enc.id}`
       );
+      ensureConnected(enc.viewingCounter.exitNodeIdx);
       enc.navNodes = [enc.viewingCounter.entryNodeIdx];
       continue;
     }
