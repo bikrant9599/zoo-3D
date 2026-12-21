@@ -22,7 +22,7 @@ function makeTexture(canvas, repeatX = 1, repeatY = 1, isColor = true) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   if (isColor) {
     tex.colorSpace = THREE.SRGBColorSpace;
   }
@@ -34,47 +34,47 @@ export function createTextureLibrary() {
 
   // 1. Cobblestone / Flagstone Zoo Pathway Texture + Bump
   {
-    const [c, ctx] = makeCanvas(512, 512);
-    const [b, bctx] = makeCanvas(512, 512);
+    const [c, ctx] = makeCanvas(256, 256);
+    const [b, bctx] = makeCanvas(256, 256);
     ctx.fillStyle = '#8b8d89';
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, 256, 256);
     bctx.fillStyle = '#333333';
-    bctx.fillRect(0, 0, 512, 512);
+    bctx.fillRect(0, 0, 256, 256);
 
     const rows = 8;
     const cols = 8;
-    const cw = 512 / cols;
-    const ch = 512 / rows;
+    const cw = 256 / cols;
+    const ch = 256 / rows;
     const rng = createNoiseGrid(16, 42);
 
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) * (cw * 0.5);
       for (let col = -1; col <= cols; col++) {
         const n = rng[(r * 11 + (col + 2)) % rng.length];
-        const x = col * cw + offset + 3;
-        const y = r * ch + 3;
-        const w = cw - 6;
-        const h = ch - 6;
+        const x = col * cw + offset + 1.5;
+        const y = r * ch + 1.5;
+        const w = cw - 3;
+        const h = ch - 3;
         const shade = Math.floor(142 + n * 38);
         const warm = Math.floor(n * 14);
         ctx.fillStyle = `rgb(${shade + warm}, ${shade + warm - 3}, ${shade - 6})`;
         ctx.beginPath();
-        ctx.roundRect(x, y, w, h, 7);
+        ctx.roundRect(x, y, w, h, 4);
         ctx.fill();
 
         const bShade = Math.floor(180 + n * 65);
         bctx.fillStyle = `rgb(${bShade}, ${bShade}, ${bShade})`;
         bctx.beginPath();
-        bctx.roundRect(x, y, w, h, 7);
+        bctx.roundRect(x, y, w, h, 4);
         bctx.fill();
       }
     }
     // Subtle speckle grain
-    for (let i = 0; i < 4500; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
+    for (let i = 0; i < 1600; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
       ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
-      ctx.fillRect(x, y, 2, 2);
+      ctx.fillRect(x, y, 1.5, 1.5);
     }
 
     textures.pathColor = makeTexture(c, 1, 1, true);
@@ -83,40 +83,40 @@ export function createTextureLibrary() {
 
   // 2. Concrete Enclosure Wall Texture
   {
-    const [c, ctx] = makeCanvas(512, 256);
+    const [c, ctx] = makeCanvas(256, 128);
     ctx.fillStyle = '#9aa0a3';
-    ctx.fillRect(0, 0, 512, 256);
-    for (let i = 0; i < 5000; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 256;
+    ctx.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 1600; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 128;
       ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(30,35,40,0.08)';
-      ctx.fillRect(x, y, 3, 2);
+      ctx.fillRect(x, y, 2, 1.5);
     }
     // Panel seams & form-tie holes
     ctx.strokeStyle = 'rgba(55,60,65,0.45)';
-    ctx.lineWidth = 3;
-    for (let x = 0; x <= 512; x += 128) {
+    ctx.lineWidth = 2;
+    for (let x = 0; x <= 256; x += 64) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, 256);
+      ctx.lineTo(x, 128);
       ctx.stroke();
     }
     ctx.fillStyle = 'rgba(40,44,48,0.4)';
-    for (let x = 64; x < 512; x += 128) {
+    for (let x = 32; x < 256; x += 64) {
       ctx.beginPath();
-      ctx.arc(x - 32, 64, 3, 0, Math.PI * 2);
-      ctx.arc(x + 32, 64, 3, 0, Math.PI * 2);
-      ctx.arc(x - 32, 192, 3, 0, Math.PI * 2);
-      ctx.arc(x + 32, 192, 3, 0, Math.PI * 2);
+      ctx.arc(x - 16, 32, 2, 0, Math.PI * 2);
+      ctx.arc(x + 16, 32, 2, 0, Math.PI * 2);
+      ctx.arc(x - 16, 96, 2, 0, Math.PI * 2);
+      ctx.arc(x + 16, 96, 2, 0, Math.PI * 2);
       ctx.fill();
     }
     // Top cap weathering
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
     grad.addColorStop(0, 'rgba(255,255,255,0.12)');
     grad.addColorStop(0.75, 'rgba(0,0,0,0)');
     grad.addColorStop(1, 'rgba(45,48,35,0.28)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillRect(0, 0, 256, 128);
     textures.concrete = makeTexture(c, 2, 1, true);
   }
 
@@ -144,20 +144,20 @@ export function createTextureLibrary() {
 
   // 4. Realistic Meadow Grass & Soil Micro-detail Texture + Bump
   {
-    const [c, ctx] = makeCanvas(512, 512);
-    const [b, bctx] = makeCanvas(512, 512);
+    const [c, ctx] = makeCanvas(256, 256);
+    const [b, bctx] = makeCanvas(256, 256);
     // Bright neutral-green base so vertex colors remain vibrant and natural
     ctx.fillStyle = '#c8d6b8';
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, 256, 256);
     bctx.fillStyle = '#707070';
-    bctx.fillRect(0, 0, 512, 512);
+    bctx.fillRect(0, 0, 256, 256);
 
     // Soft organic moss / soil patches
-    for (let i = 0; i < 120; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
-      const r = 14 + Math.random() * 28;
-      const rg = ctx.createRadialGradient(x, y, 2, x, y, r);
+    for (let i = 0; i < 65; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
+      const r = 8 + Math.random() * 14;
+      const rg = ctx.createRadialGradient(x, y, 1, x, y, r);
       const isRich = Math.random() > 0.35;
       rg.addColorStop(0, isRich ? 'rgba(92, 138, 64, 0.24)' : 'rgba(155, 136, 94, 0.16)');
       rg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -167,26 +167,26 @@ export function createTextureLibrary() {
       ctx.fill();
     }
 
-    // Thousands of fine directional grass blades & clover flecks
-    for (let i = 0; i < 22000; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
+    // Fine directional grass blades & clover flecks
+    for (let i = 0; i < 9500; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
       const ang = (Math.random() - 0.5) * 1.4;
-      const len = 3 + Math.random() * 6;
+      const len = 2 + Math.random() * 3.5;
       const r = Math.random();
       ctx.strokeStyle = r < 0.42
         ? 'rgba(84, 132, 56, 0.38)'
         : r < 0.8
           ? 'rgba(148, 178, 96, 0.34)'
           : 'rgba(62, 98, 42, 0.36)';
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.0;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x + Math.sin(ang) * len, y + Math.cos(ang) * len);
       ctx.stroke();
 
       bctx.strokeStyle = r < 0.5 ? 'rgba(205, 205, 205, 0.35)' : 'rgba(55, 55, 55, 0.35)';
-      bctx.lineWidth = 1.1;
+      bctx.lineWidth = 1.0;
       bctx.beginPath();
       bctx.moveTo(x, y);
       bctx.lineTo(x + Math.sin(ang) * len, y + Math.cos(ang) * len);
@@ -199,14 +199,14 @@ export function createTextureLibrary() {
 
   // 5. Asphalt Parking Lot Texture
   {
-    const [c, ctx] = makeCanvas(512, 512);
+    const [c, ctx] = makeCanvas(256, 256);
     ctx.fillStyle = '#363b40';
-    ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 12000; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4500; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
       ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
-      ctx.fillRect(x, y, 2, 2);
+      ctx.fillRect(x, y, 1.5, 1.5);
     }
     textures.asphalt = makeTexture(c, 6, 4, true);
   }
@@ -329,14 +329,14 @@ export function createTextureLibrary() {
     textures.elephantHide = makeTexture(ec, 3, 2, true);
 
     // Water normal/ripple canvas
-    const [wc, wctx] = makeCanvas(256, 256);
+    const [wc, wctx] = makeCanvas(128, 128);
     wctx.fillStyle = '#8080ff';
-    wctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 320; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 256;
-      const r = 8 + Math.random() * 18;
-      const rg = wctx.createRadialGradient(x, y, 1, x, y, r);
+    wctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 140; i++) {
+      const x = Math.random() * 128;
+      const y = Math.random() * 128;
+      const r = 4 + Math.random() * 9;
+      const rg = wctx.createRadialGradient(x, y, 0.5, x, y, r);
       rg.addColorStop(0, 'rgba(145, 160, 255, 0.35)');
       rg.addColorStop(0.6, 'rgba(110, 115, 255, 0.2)');
       rg.addColorStop(1, 'rgba(128, 128, 255, 0)');

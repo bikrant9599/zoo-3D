@@ -45,7 +45,7 @@ class ZooTycoonApp {
       powerPreference: 'high-performance'
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -403,50 +403,6 @@ class ZooTycoonApp {
     this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
     this.audio.playCashCollect();
     this.showToast(`🏪 Collected ₹${amt.toLocaleString()} from ${sState.name}!`);
-  }
-
-  doBuySpecies(spec, gender = 'M') {
-    if (!spec) return;
-    const enc = ENCLOSURE_SPECS.find((e) => e.id === spec.enclosureId);
-    // Strict rule: Every animal must ONLY be assigned to its own single-species enclosure!
-    if (!enc || enc.id !== spec.id) {
-      this.showToast(`⚠️ ${spec.name} cannot be placed in a mismatched enclosure!`);
-      return;
-    }
-
-    const currentCount = spec.aquatic
-      ? this.aquariumSystem.getCountBySpecies(spec.id)
-      : this.animalSystem.getCountBySpecies(spec.id);
-    const maxCap = spec.maxCapacity || 8;
-    if (currentCount >= maxCap) {
-      this.showToast(`⚠️ ${enc.name} is full (${currentCount}/${maxCap} ${spec.name}s)!`);
-      return;
-    }
-
-    if (!this.worldState.spendCash(spec.cost)) {
-      this.showToast(`⚠️ Need ₹${spec.cost.toLocaleString()} to buy ${gender === 'F' ? 'Female' : 'Male'} ${spec.name}.`);
-      return;
-    }
-
-    enc.active = true;
-    this.worldState.unlockSpecies(spec.id);
-
-    if (spec.aquatic) {
-      this.aquariumSystem.spawnAquaticAnimal(spec.id, gender);
-      enc.animalCount = this.aquariumSystem.getCountBySpecies(spec.id);
-    } else {
-      this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id, gender);
-      enc.animalCount = this.animalSystem.getCountBySpecies(spec.id);
-    }
-
-    const gCounts = spec.aquatic
-      ? this.aquariumSystem.getGenderCountsBySpecies(spec.id)
-      : this.animalSystem.getGenderCountsBySpecies(spec.id);
-    this.worldState.setSpeciesGenderCounts(spec.id, gCounts.M, gCounts.F);
-    this.viewingCounters.refreshCounterSign(enc.id);
-    this.audio.playActionChime('feed');
-    const gLabel = gender === 'F' ? '♀ Female' : '♂ Male';
-    this.showToast(`🐾 Added ${gLabel} ${spec.name} to ${enc.name} (${gCounts.M}M / ${gCounts.F}F)!`);
   }
 
   doBuyRabbit(rabbitSpec) {

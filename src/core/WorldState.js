@@ -35,29 +35,6 @@ export class WorldState {
       rabbit: this.rabbitCare
     };
 
-    this.expansions = {
-      west: {
-        id: 'west',
-        name: 'Savannah Rhino Reserve',
-        species: 'White Rhinoceros',
-        cost: 8500,
-        unlocked: false,
-        center: { x: -102, z: 54 },
-        rx: 22,
-        rz: 20
-      },
-      east: {
-        id: 'east',
-        name: 'Grizzly Bear Valley',
-        species: 'Grizzly Bear',
-        cost: 9500,
-        unlocked: false,
-        center: { x: 104, z: -8 },
-        rx: 22,
-        rz: 20
-      }
-    };
-
     this.listeners = new Set();
   }
 

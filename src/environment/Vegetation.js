@@ -269,7 +269,7 @@ export class VegetationSystem {
     });
     this.injectWindShader(grassMat, 0.4, 0.12);
 
-    const maxCount = 16000;
+    const maxCount = 7500;
     const inst = new THREE.InstancedMesh(tuftGeo, grassMat, maxCount);
     inst.receiveShadow = true;
 
@@ -277,7 +277,7 @@ export class VegetationSystem {
     const col = new THREE.Color();
     let placed = 0;
 
-    for (let i = 0; i < 42000 && placed < maxCount; i++) {
+    for (let i = 0; i < 20000 && placed < maxCount; i++) {
       const x = (Math.random() - 0.5) * 260;
       const z = -155 + Math.random() * 270;
 
@@ -349,7 +349,7 @@ export class VegetationSystem {
     const c = new THREE.Color();
 
     // Dense perimeter pine forest (especially back/left/right matching reference image)
-    for (let i = 0; i < 620; i++) {
+    for (let i = 0; i < 280; i++) {
       const x = (Math.random() - 0.5) * 420;
       const z = -220 + Math.random() * 355;
 
@@ -891,8 +891,8 @@ export class VegetationSystem {
 
       mulchTransforms.push({ x: bx, y: getTerrainHeight(bx, bz) + 0.015, z: bz, r: bed.r });
 
-      // Flowers densely arranged inside each soil bed
-      const flowerCount = 15;
+      // Flowers neatly arranged inside each soil bed
+      const flowerCount = 10;
       for (let f = 0; f < flowerCount; f++) {
         const ang = f * 2.39996 + bIdx;
         const rad = Math.sqrt((f + 0.5) / flowerCount) * (bed.r * 0.82);
@@ -926,18 +926,18 @@ export class VegetationSystem {
     // 2. Natural Park Shrubs, Ferns & Herbs along Fence Perimeters, Tree Bases & Open Lawns
     const lawnBands = [
       // Around Rabbit Meadow exterior & North lawns
-      { cx: 26, cz: -63, rx: 14.3, rz: 11.8, count: 22 },
+      { cx: 26, cz: -63, rx: 14.3, rz: 11.8, count: 15 },
       // Around Central Lake lush shoreline (clear of boardwalk)
-      { cx: -14, cz: 12, rx: 16.5, rz: 12.2, count: 24 },
+      { cx: -14, cz: 12, rx: 16.5, rz: 12.2, count: 16 },
       // Around SE Pond lush shoreline
-      { cx: 74, cz: 82, rx: 18.0, rz: 14.0, count: 22 },
+      { cx: 74, cz: 82, rx: 18.0, rz: 14.0, count: 15 },
       // Around Lion, Deer, Zebra, Giraffe, Tiger, Elephant outer verges
-      { cx: 10, cz: -28, rx: 22.8, rz: 17.8, count: 22 },
-      { cx: -56, cz: 20, rx: 23.2, rz: 21.2, count: 22 },
-      { cx: -58, cz: -36, rx: 23.2, rz: 20.6, count: 22 },
-      { cx: 56, cz: 16, rx: 22.5, rz: 21.2, count: 22 },
-      { cx: 60, cz: -42, rx: 22.5, rz: 20.2, count: 20 },
-      { cx: 0, cz: 58, rx: 31.8, rz: 22.8, count: 26 }
+      { cx: 10, cz: -28, rx: 22.8, rz: 17.8, count: 15 },
+      { cx: -56, cz: 20, rx: 23.2, rz: 21.2, count: 15 },
+      { cx: -58, cz: -36, rx: 23.2, rz: 20.6, count: 15 },
+      { cx: 56, cz: 16, rx: 22.5, rz: 21.2, count: 15 },
+      { cx: 60, cz: -42, rx: 22.5, rz: 20.2, count: 14 },
+      { cx: 0, cz: 58, rx: 31.8, rz: 22.8, count: 18 }
     ];
 
     for (let b = 0; b < lawnBands.length; b++) {
@@ -979,7 +979,7 @@ export class VegetationSystem {
       const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
       const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
       const len = curve.getLength();
-      const samples = Math.max(4, Math.floor(len / 3.8));
+      const samples = Math.max(4, Math.floor(len / 5.2));
       const shoulder1 = route.width * 0.5 + 1.05;
       const shoulder2 = route.width * 0.5 + 1.48;
 
@@ -1006,7 +1006,7 @@ export class VegetationSystem {
                   ? tulipList
                   : lavenderList;
 
-          for (let sub = 0; sub < 3; sub++) {
+          for (let sub = 0; sub < 2; sub++) {
             const ang = sub * 2.1 + roadFlowerIdx * 0.7;
             const fx = rx + Math.cos(ang) * 0.28;
             const fz = rz + Math.sin(ang) * 0.28;
@@ -1087,8 +1087,8 @@ export class VegetationSystem {
       if (items.length === 0) return;
       const fInst = new THREE.InstancedMesh(geos.foliage, foliageMat, items.length);
       const bInst = new THREE.InstancedMesh(geos.bloom, bloomMat, items.length);
-      fInst.castShadow = true;
-      bInst.castShadow = true;
+      fInst.castShadow = false;
+      bInst.castShadow = false;
       items.forEach((it, idx) => {
         dummy.position.set(it.x, it.y, it.z);
         dummy.rotation.set(0, it.rot, 0);

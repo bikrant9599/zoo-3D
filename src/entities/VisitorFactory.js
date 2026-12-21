@@ -74,7 +74,7 @@ export class VisitorFactory {
   constructor() {
     this.fabricCache = new Map();
     this.solidCache = new Map();
-    // Pre-build reusable anatomical human geometries (shared across all 500 NPCs for 60 FPS!)
+    // Pre-build reusable anatomical human geometries (shared across all 200 NPCs for 60 FPS!)
     this.headGeo = new THREE.SphereGeometry(0.118, 12, 10);
     this.headGeo.scale(0.86, 1.06, 0.95);
     this.jawGeo = new THREE.SphereGeometry(0.072, 10, 8);
@@ -236,7 +236,7 @@ export class VisitorFactory {
     return this.solidCache.get(key);
   }
 
-  createHuman(seedIdx, { castFullShadows = seedIdx <= 90 } = {}) {
+  createHuman(seedIdx, { castFullShadows = seedIdx <= 50 } = {}) {
     // Determine demographic: ~30% Female, ~40% Male, ~30% Child (boy/girl)
     const mod = seedIdx % 10;
     const isChild = mod === 1 || mod === 5 || mod === 8;

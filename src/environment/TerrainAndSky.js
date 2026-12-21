@@ -18,10 +18,8 @@ export class EnvironmentSystem {
     this.skyMat = null;
     this.cloudGroups = [];
     this.waterMeshes = [];
-    this.starsPoints = null;
-    this.moonMesh = null;
-    this.sunDisc = null;
-    this.nightLights = []; // Registered streetlamps & building lights
+    this._sunPos = new THREE.Vector3(0.55 * 135, 0.82 * 135, 0.44 * 115);
+    this._sunNorm = this._sunPos.clone().normalize();
 
     this.buildTerrain();
     this.buildWaterBodies();
@@ -29,13 +27,9 @@ export class EnvironmentSystem {
     this.buildLighting();
   }
 
-  registerNightLight(light, emissiveMat = null, maxIntensity = 2.5) {
-    this.nightLights.push({ light, emissiveMat, maxIntensity });
-  }
-
   buildTerrain() {
     const size = 700;
-    const segs = 240;
+    const segs = 170;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -231,17 +225,16 @@ export class EnvironmentSystem {
   }
 
   buildSkyAndClouds() {
-    // Procedural Sky Dome
-    const skyGeo = new THREE.SphereGeometry(420, 32, 24);
+    // Procedural Sky Dome (permanent crisp bright daylight)
+    const skyGeo = new THREE.SphereGeometry(420, 24, 16);
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        uTopColor: { value: new THREE.Color('#2c6bb0') },
-        uHorizonColor: { value: new THREE.Color('#b6d6ea') },
-        uSunDir: { value: new THREE.Vector3(0.5, 0.5, -0.3).normalize() },
-        uSunGlow: { value: new THREE.Color('#ffe5a3') },
-        uNightFactor: { value: 0.0 }
+        uTopColor: { value: new THREE.Color('#2d74be') },
+        uHorizonColor: { value: new THREE.Color('#c3dff4') },
+        uSunDir: { value: this._sunNorm.clone() },
+        uSunGlow: { value: new THREE.Color('#ffe5a3') }
       },
       vertexShader: `
         varying vec3 vWorldDir;
@@ -256,15 +249,14 @@ export class EnvironmentSystem {
         uniform vec3 uHorizonColor;
         uniform vec3 uSunDir;
         uniform vec3 uSunGlow;
-        uniform float uNightFactor;
         varying vec3 vWorldDir;
 
         void main() {
           float h = clamp(vWorldDir.y, 0.0, 1.0);
           vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.55));
           float sunAmt = max(dot(normalize(vWorldDir), uSunDir), 0.0);
-          col += uSunGlow * pow(sunAmt, 14.0) * (0.45 - 0.3 * uNightFactor);
-          col += uSunGlow * pow(sunAmt, 220.0) * (1.2 - uNightFactor);
+          col += uSunGlow * pow(sunAmt, 14.0) * 0.45;
+          col += uSunGlow * pow(sunAmt, 220.0) * 1.2;
           gl_FragColor = vec4(col, 1.0);
         }
       `
@@ -272,49 +264,19 @@ export class EnvironmentSystem {
     const skyMesh = new THREE.Mesh(skyGeo, this.skyMat);
     this.scene.add(skyMesh);
 
-    // Night Stars
-    const starCount = 650;
-    const starPos = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(0.12 + Math.random() * 0.88);
-      const r = 385;
-      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      starPos[i * 3 + 1] = r * Math.cos(phi);
-      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    this.starMat = new THREE.PointsMaterial({
-      color: '#ffffff',
-      size: 1.8,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false
-    });
-    this.starsPoints = new THREE.Points(starGeo, this.starMat);
-    this.scene.add(this.starsPoints);
-
-    // Moon Disc
-    this.moonMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(9, 16, 16),
-      new THREE.MeshBasicMaterial({ color: '#e6eef8', transparent: true, opacity: 0 })
-    );
-    this.scene.add(this.moonMesh);
-
-    // Volumetric Cloud Clusters (sculpted 3D puff clusters with shaded undersides like reference image)
+    // Lightweight Volumetric Cloud Clusters
     this.cloudMat = new THREE.MeshStandardMaterial({
-      color: '#f5f6f7',
+      color: '#f6f8fa',
       roughness: 0.95,
       metalness: 0.0,
       transparent: true,
       opacity: 0.9
     });
 
-    const puffGeo = new THREE.IcosahedronGeometry(1, 2);
-    for (let i = 0; i < 22; i++) {
+    const puffGeo = new THREE.IcosahedronGeometry(1, 1);
+    for (let i = 0; i < 14; i++) {
       const grp = new THREE.Group();
-      const puffs = 5 + Math.floor(Math.random() * 5);
+      const puffs = 4 + Math.floor(Math.random() * 3);
       for (let p = 0; p < puffs; p++) {
         const puff = new THREE.Mesh(puffGeo, this.cloudMat);
         const rx = 10 + Math.random() * 14;
@@ -340,16 +302,16 @@ export class EnvironmentSystem {
   }
 
   buildLighting() {
-    this.ambientLight = new THREE.AmbientLight('#b8cbe0', 0.35);
+    this.ambientLight = new THREE.AmbientLight('#b8cbe0', 0.42);
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight('#98c8f0', '#5a5f3c', 0.85);
+    this.hemiLight = new THREE.HemisphereLight('#c3dff4', '#5e6d3d', 1.02);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff2d6', 2.4);
-    this.sunLight.position.set(85, 115, 70);
+    this.sunLight = new THREE.DirectionalLight('#fff5df', 2.65);
+    this.sunLight.position.copy(this._sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1536, 1536);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 320;
     const d = 122;
@@ -361,10 +323,18 @@ export class EnvironmentSystem {
     this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
 
-    this.scene.fog = new THREE.FogExp2('#c3d8e8', 0.0018);
+    this.scene.fog = new THREE.FogExp2('#c3dff4', 0.00155);
+
+    for (const mat of [this.lakeWaterMat, this.wallowWaterMat]) {
+      mat.uniforms.uSunDir.value.copy(this._sunNorm);
+      mat.uniforms.uSunColor.value.set('#fff5df');
+      mat.uniforms.uSkyColor.value.set('#c3dff4');
+      mat.uniforms.uFogColor.value.set('#c3dff4');
+      mat.uniforms.uFogDensity.value = this.scene.fog.density;
+    }
   }
 
-  update(dt, timeOfDay) {
+  update(dt) {
     this.time += dt;
 
     // Animate water waves
@@ -375,56 +345,6 @@ export class EnvironmentSystem {
     for (const grp of this.cloudGroups) {
       grp.position.x += grp.userData.speed * dt;
       if (grp.position.x > 250) grp.position.x = -250;
-    }
-
-    // Permanent Bright Natural Daylight (zero nighttime or dark transitions!)
-    const sunX = 0.55;
-    const sunY = 0.82;
-    const sunZ = 0.44;
-    const dirVec = new THREE.Vector3(sunX * 135, sunY * 135, sunZ * 115);
-
-    this.sunLight.position.copy(dirVec);
-    const normSun = dirVec.clone().normalize();
-
-    // Hide night stars & moon permanently
-    this.moonMesh.visible = false;
-    this.starsPoints.visible = false;
-
-    const topCol = new THREE.Color('#2d74be');
-    const horizCol = new THREE.Color('#c3dff4');
-
-    this.skyMat.uniforms.uTopColor.value.copy(topCol);
-    this.skyMat.uniforms.uHorizonColor.value.copy(horizCol);
-    this.skyMat.uniforms.uSunDir.value.copy(normSun);
-    this.skyMat.uniforms.uNightFactor.value = 0.0;
-
-    const lightCol = new THREE.Color('#fff5df');
-    this.sunLight.color.copy(lightCol);
-    this.sunLight.intensity = 2.65;
-
-    this.hemiLight.color.copy(horizCol);
-    this.hemiLight.groundColor.set('#5e6d3d');
-    this.hemiLight.intensity = 1.02;
-
-    this.ambientLight.intensity = 0.42;
-    this.cloudMat.color.set('#f6f8fa');
-
-    this.scene.fog.color.copy(horizCol);
-    this.scene.fog.density = 0.00155;
-
-    // Sync water shader uniforms
-    for (const mat of [this.lakeWaterMat, this.wallowWaterMat]) {
-      mat.uniforms.uSunDir.value.copy(normSun);
-      mat.uniforms.uSunColor.value.copy(lightCol);
-      mat.uniforms.uSkyColor.value.copy(horizCol);
-      mat.uniforms.uFogColor.value.copy(horizCol);
-      mat.uniforms.uFogDensity.value = this.scene.fog.density;
-    }
-
-    // Keep garden lanterns subtly warm-tinted off during daylight
-    for (const nl of this.nightLights) {
-      if (nl.light) nl.light.intensity = 0;
-      if (nl.emissiveMat) nl.emissiveMat.emissiveIntensity = 0.12;
     }
   }
 }

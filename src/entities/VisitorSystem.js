@@ -86,16 +86,16 @@ export class VisitorSystem {
     this.visitors = [];
     this.pickables = [];
     this.occupiedBenches = new Set();
-    this.spawnTimer = 0.4;
-    this.maxVisitors = 500;
+    this.spawnTimer = 0.7;
+    this.maxVisitors = 200;
     this.nextSeed = 1;
 
     this.seedInitialVisitors();
   }
 
   seedInitialVisitors() {
-    // 1. Place 16 visitors neatly spaced along the serpentine waiting queue (front guest pays immediately!)
-    for (let q = 0; q < 16; q++) {
+    // 1. Place 14 visitors neatly spaced along the serpentine waiting queue (front guest pays immediately!)
+    for (let q = 0; q < 14; q++) {
       const slotIdx = QUEUE_SLOTS.length - 1 - q * 2;
       if (slotIdx < 0) break;
       const slot = QUEUE_SLOTS[slotIdx];
@@ -106,14 +106,14 @@ export class VisitorSystem {
       }
     }
 
-    // 2. Place 8 new arrivals walking up the center parking entrance walkway
-    for (let k = 0; k < 8; k++) {
+    // 2. Place 6 new arrivals walking up the center parking entrance walkway
+    for (let k = 0; k < 6; k++) {
       const px = k % 2 === 0 ? -0.65 : 0.65;
       const pz = -100.5 - k * 1.45;
       this.spawnVisitor('parking', px, pz, 0);
     }
 
-    // 3. Populate remaining paid visitors cleanly across all interior zoo walkways & habitats (500 total!)
+    // 3. Populate remaining paid visitors cleanly across all interior zoo walkways & habitats (200 total!)
     const walkNodes = this.nav.nodes.filter((n) => n.z > -72);
     const remaining = Math.max(0, this.maxVisitors - this.visitors.length);
     for (let i = 0; i < remaining && walkNodes.length > 0; i++) {
@@ -350,11 +350,11 @@ export class VisitorSystem {
 
     // Continuous crowd inflow from parking lot along central walkway
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors && parkingCount < 8) {
+    if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors && parkingCount < 6) {
       const startX = (Math.random() - 0.5) * 2.8;
       const startZ = -113 - Math.random() * 4;
       this.spawnVisitor('parking', startX, startZ, 0);
-      this.spawnTimer = 0.35 + Math.random() * 0.35;
+      this.spawnTimer = 0.7 + Math.random() * 0.6;
     }
     const frameNow = performance.now();
 

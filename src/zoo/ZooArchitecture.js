@@ -39,8 +39,6 @@ export class ZooArchitecture {
     this.textures = textures;
     this.envSystem = envSystem;
     this.worldState = worldState;
-    this.interactables = []; // Clickable 3D objects (expansions, buildings)
-    this.expansionGroups = {};
     this.cashVisuals = {};
 
     this.buildWalkingPaths();
@@ -358,10 +356,6 @@ export class ZooArchitecture {
       winB.position.set(sx, 3.2, -79.65);
       grp.add(winB);
     }
-    const gateLight = new THREE.PointLight('#ffca7a', 0, 22, 1.6);
-    gateLight.position.set(0, 4.6, -73);
-    grp.add(gateLight);
-    this.envSystem.registerNightLight(gateLight, winMat, 3.2);
 
     // 3. Ticket Collection Counter & Turnstiles (right in front of gate arch at Z: -79.5)
     const boothMat = new THREE.MeshStandardMaterial({ color: '#1f4e5f', roughness: 0.5 });
@@ -878,92 +872,6 @@ export class ZooArchitecture {
 
       bollard.position.set(bx, getTerrainHeight(bx, bz), bz);
       this.scene.add(bollard);
-    }
-  }
-
-  buildLockedExpansions() {
-    const hazardTex = (() => {
-      const c = document.createElement('canvas');
-      c.width = 256;
-      c.height = 64;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#e09f1f';
-      ctx.fillRect(0, 0, 256, 64);
-      ctx.fillStyle = '#1f2328';
-      for (let x = -64; x < 320; x += 48) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 24, 0);
-        ctx.lineTo(x - 16, 64);
-        ctx.lineTo(x - 40, 64);
-        ctx.closePath();
-        ctx.fill();
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.repeat.set(6, 1);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    })();
-
-    const postMat = new THREE.MeshStandardMaterial({ color: '#6b4f35', roughness: 0.9 });
-    const railMat = new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.65 });
-
-    for (const key of Object.keys(this.worldState.expansions)) {
-      const exp = this.worldState.expansions[key];
-      const grp = new THREE.Group();
-      const { x: cx, z: cz } = exp.center;
-
-      // Perimeter wooden barricade & hazard rails
-      const segs = 18;
-      for (let i = 0; i < segs; i++) {
-        const a1 = (i / segs) * Math.PI * 2;
-        const a2 = ((i + 1) / segs) * Math.PI * 2;
-        const x1 = cx + Math.cos(a1) * exp.rx;
-        const z1 = cz + Math.sin(a1) * exp.rz;
-        const x2 = cx + Math.cos(a2) * exp.rx;
-        const z2 = cz + Math.sin(a2) * exp.rz;
-
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.8, 0.3), postMat);
-        post.position.set(x1, 0.9, z1);
-        post.castShadow = true;
-        grp.add(post);
-
-        const dx = x2 - x1;
-        const dz = z2 - z1;
-        const len = Math.hypot(dx, dz);
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.35, 0.12), railMat);
-        rail.position.set((x1 + x2) * 0.5, 1.25, (z1 + z2) * 0.5);
-        rail.rotation.y = -Math.atan2(dz, dx);
-        rail.castShadow = true;
-        grp.add(rail);
-      }
-
-      // Clickable Expansion Signboard
-      const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.2, 8), postMat);
-      const signX = key === 'west' ? cx + exp.rx - 2 : cx - exp.rx + 2;
-      signPost.position.set(signX, 2.1, cz);
-      grp.add(signPost);
-
-      const signMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(6.8, 2.3, 0.35),
-        new THREE.MeshStandardMaterial({
-          map: makeSignTexture(
-            `EXPANSION: ${exp.species.toUpperCase()}`,
-            `LOCKED • $${exp.cost.toLocaleString()} (CLICK TO UNLOCK)`,
-            '#222831',
-            '#f5b942'
-          )
-        })
-      );
-      signMesh.position.set(signX, 4.3, cz);
-      signMesh.rotation.y = key === 'west' ? Math.PI * 0.42 : -Math.PI * 0.42;
-      signMesh.userData = { clickType: 'expansion', expansionId: key };
-      grp.add(signMesh);
-      this.interactables.push(signMesh);
-
-      this.expansionGroups[key] = grp;
-      this.scene.add(grp);
     }
   }
 }
