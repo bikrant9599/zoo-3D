@@ -75,7 +75,6 @@ export const STATIC_CIRCLES = [
   { id: 'tree_2', x: -38, z: -74, r: 0.65 },
   { id: 'tree_3', x: 38, z: -74, r: 0.65 },
   { id: 'tree_4', x: 54, z: -74, r: 0.65 },
-  { id: 'tree_5', x: 56, z: 96, r: 0.65 },
   { id: 'tree_6', x: -52, z: 88, r: 0.65 },
   { id: 'acacia_plaza', x: 18, z: 14, r: 0.6 },
   // Natural Broadleaf Park Oak Trunks (synced to ZooLayout.OAK_TREE_SPOTS!)

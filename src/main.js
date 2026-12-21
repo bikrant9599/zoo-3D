@@ -11,6 +11,7 @@ import { EnclosureSystem } from './zoo/Enclosures.js';
 import { ViewingCounterSystem } from './zoo/ViewingCounters.js';
 import { AquariumSystem } from './zoo/AquariumSystem.js';
 import { ShopSystem } from './zoo/ShopSystem.js';
+import { SafariTrainSystem } from './zoo/SafariTrainSystem.js';
 import { AnimalSystem } from './entities/AnimalAI.js';
 import { VisitorSystem } from './entities/VisitorSystem.js';
 import { ManagerCharacter } from './entities/ManagerCharacter.js';
@@ -34,7 +35,7 @@ class ZooTycoonApp {
     this.initRendererAndScene();
     this.buildWorld();
     this.bindUI();
-    this.showToast('🦁 Welcome! All 45 species are active in their habitats — walk with WASD (V for Aerial View) & collect counter cash!');
+    this.showToast('🚂 Welcome! All 45 species & 2 Safari Express sightseeing trains are live — walk with WASD (V for Aerial View)!');
     this.animate();
   }
 
@@ -64,10 +65,11 @@ class ZooTycoonApp {
     this.viewingCounters = new ViewingCounterSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.aquariumSystem = new AquariumSystem(this.scene, this.textures, this.collisionWorld);
     this.shopSystem = new ShopSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
+    this.trainSystem = new SafariTrainSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
     this.populateAllZooHabitats();
-    this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem);
+    this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem, this.trainSystem);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
 
@@ -125,6 +127,13 @@ class ZooTycoonApp {
       spots.push({
         x: shop.collectSpot.x,
         z: shop.collectSpot.z,
+        color: '#f5b942'
+      });
+    }
+    for (const st of this.trainSystem.stations) {
+      spots.push({
+        x: st.managerCollectPos.x,
+        z: st.managerCollectPos.z,
         color: '#f5b942'
       });
     }
@@ -259,6 +268,26 @@ class ZooTycoonApp {
             ? [{ label: `Collect Shop Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }]
             : [],
           primaryAction: waiting > 0 ? () => this.collectShopCash(shop) : null
+        };
+      }
+    }
+
+    // 1D. Separate Safari Train Station Ticket Counters (both stations!)
+    for (const st of this.trainSystem.stations) {
+      const tState = this.worldState.trainCounters[st.id];
+      if (!tState) continue;
+      const nearCollect = Math.hypot(mx - st.managerCollectPos.x, mz - st.managerCollectPos.z) < 3.8;
+      const nearBooth = Math.hypot(mx - st.boothPos.x, mz - st.boothPos.z) < 3.8;
+      if (nearCollect || nearBooth) {
+        const waiting = tState.cash;
+        const riders = this.trainSystem.getPassengerCount();
+        return {
+          key: `train_${st.id}_${waiting}_${riders}`,
+          meta: `${st.name} (Ticket ₹${tState.ticketPrice} • ${tState.ticketsSold} sold • ${riders}/36 riding): <b>₹${waiting.toLocaleString()}</b> waiting`,
+          buttons: waiting > 0
+            ? [{ label: `Collect Train Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectTrainCash(st) }]
+            : [],
+          primaryAction: waiting > 0 ? () => this.collectTrainCash(st) : null
         };
       }
     }
@@ -405,6 +434,15 @@ class ZooTycoonApp {
     this.showToast(`🏪 Collected ₹${amt.toLocaleString()} from ${sState.name}!`);
   }
 
+  collectTrainCash(station) {
+    const tState = this.worldState.trainCounters[station.id];
+    const amt = this.worldState.collectTrainCounter(station.id);
+    if (amt <= 0 || !tState) return;
+    this.manager.triggerAction('collect', station.boothPos.x, station.boothPos.z);
+    this.audio.playCashCollect();
+    this.showToast(`🚂 Collected ₹${amt.toLocaleString()} in Train Tickets from ${tState.name}!`);
+  }
+
   doBuyRabbit(rabbitSpec) {
     if (!rabbitSpec) return;
     const gCounts = this.animalSystem.getGenderCountsBySpecies('rabbit');
@@ -481,8 +519,9 @@ class ZooTycoonApp {
     const entryCash = this.worldState.ticketCounterCash;
     const viewCash = this.worldState.getTotalViewingCash();
     const shopCash = this.worldState.getTotalShopCash();
-    const counterCash = entryCash + viewCash + shopCash;
-    const uncollectedHtml = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()} • Shop ₹${shopCash.toLocaleString()})</small>`;
+    const trainCash = this.worldState.getTotalTrainCash();
+    const counterCash = entryCash + viewCash + shopCash + trainCash;
+    const uncollectedHtml = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()} • Shop ₹${shopCash.toLocaleString()} • Train ₹${trainCash.toLocaleString()})</small>`;
     if (c.uncollected !== uncollectedHtml) {
       c.uncollected = uncollectedHtml;
       document.getElementById('ui-uncollected').innerHTML = uncollectedHtml;
@@ -554,6 +593,7 @@ class ZooTycoonApp {
     if (simDt > 0) {
       this.animalSystem.update(simDt, this.worldState.timeOfDay);
       this.aquariumSystem.update(simDt);
+      this.trainSystem.update(simDt, this.manager, this.audio);
       this.visitorSystem.update(simDt, this.manager);
     }
 

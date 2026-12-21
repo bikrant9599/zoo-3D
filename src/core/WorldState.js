@@ -12,6 +12,9 @@ export class WorldState {
     // 3. Individual Shop Cashier Counters (keyed by shopId, completely separate from Entry & Viewing!)
     this.shopCounters = {};
 
+    // 3B. Separate Sightseeing Train Station Ticket Counters (never auto-transferred!)
+    this.trainCounters = {};
+
     // 4. Unlocked Species & Male/Female Population Tracking (only Rabbit unlocked initially: 2M + 2F = 4!)
     this.unlockedSpecies = new Set(['rabbit']);
     this.speciesCounts = { rabbit: 4 };
@@ -145,6 +148,49 @@ export class WorldState {
     return sum;
   }
 
+  // Separate Train Station Ticket Counters (strictly isolated from Entry, Viewing & Shop cash!)
+  registerTrainCounter(station) {
+    if (!station) return null;
+    if (!this.trainCounters[station.id]) {
+      this.trainCounters[station.id] = {
+        id: station.id,
+        name: station.name,
+        shortName: station.shortName,
+        ticketPrice: station.ticketPrice || 60,
+        cash: 0,
+        ticketsSold: 0
+      };
+    }
+    return this.trainCounters[station.id];
+  }
+
+  recordTrainTicketPayment(stationId) {
+    const tc = this.trainCounters[stationId];
+    if (!tc) return 0;
+    tc.cash += tc.ticketPrice;
+    tc.ticketsSold += 1;
+    this.emit('pendingCash', { source: `train_${stationId}`, amount: tc.ticketPrice });
+    return tc.ticketPrice;
+  }
+
+  collectTrainCounter(stationId) {
+    const tc = this.trainCounters[stationId];
+    if (!tc || tc.cash <= 0) return 0;
+    const amt = tc.cash;
+    tc.cash = 0;
+    this.cash += amt;
+    this.emit('collect', { source: `train_${stationId}`, amount: amt });
+    return amt;
+  }
+
+  getTotalTrainCash() {
+    let sum = 0;
+    for (const tc of Object.values(this.trainCounters)) {
+      sum += tc.cash;
+    }
+    return sum;
+  }
+
   getTotalViewingCash() {
     let sum = 0;
     for (const c of Object.values(this.enclosureCounters)) {
@@ -154,7 +200,7 @@ export class WorldState {
   }
 
   getCounterCash() {
-    return this.ticketCounterCash + this.getTotalViewingCash() + this.getTotalShopCash();
+    return this.ticketCounterCash + this.getTotalViewingCash() + this.getTotalShopCash() + this.getTotalTrainCash();
   }
 
   unlockSpecies(speciesId) {

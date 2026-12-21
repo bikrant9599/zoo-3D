@@ -11,6 +11,7 @@ import {
   nearestRoadPoint
 } from '../zoo/ZooLayout.js';
 import { VisitorFactory } from './VisitorFactory.js';
+import { findNearestVisibleEnclosure } from '../zoo/SafariTrainSystem.js';
 
 const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Daniel', 'Arjun', 'Leo', 'Sam'];
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
@@ -76,11 +77,12 @@ function damp(curr, target, lambda, dt) {
 }
 
 export class VisitorSystem {
-  constructor(scene, worldState, collisionWorld, shopSystem = null) {
+  constructor(scene, worldState, collisionWorld, shopSystem = null, trainSystem = null) {
     this.scene = scene;
     this.worldState = worldState;
     this.collisionWorld = collisionWorld;
     this.shopSystem = shopSystem;
+    this.trainSystem = trainSystem;
     this.nav = buildNavGraph();
     this.factory = new VisitorFactory();
     this.visitors = [];
@@ -89,6 +91,7 @@ export class VisitorSystem {
     this.spawnTimer = 0.7;
     this.maxVisitors = 200;
     this.nextSeed = 1;
+    this._seatPosTmp = new THREE.Vector3();
 
     this.seedInitialVisitors();
   }
@@ -111,6 +114,39 @@ export class VisitorSystem {
       const px = k % 2 === 0 ? -0.65 : 0.65;
       const pz = -100.5 - k * 1.45;
       this.spawnVisitor('parking', px, pz, 0);
+    }
+
+    // 2B. Seed 6 initial passengers riding each Safari Express train + 3 waiting at each station (still 200 total!)
+    if (this.trainSystem && this.trainSystem.trains.length > 0) {
+      for (let ti = 0; ti < this.trainSystem.trains.length; ti++) {
+        const tr = this.trainSystem.trains[ti];
+        const st = this.trainSystem.stations[ti] || this.trainSystem.stations[0];
+        for (let p = 0; p < 6; p++) {
+          const v = this.spawnVisitor('train_riding', st.platformCenter.x, st.platformCenter.z, 0);
+          const seatRef = this.trainSystem.claimEmptySeat(tr, v);
+          if (seatRef) {
+            v.trainRef = tr;
+            v.trainSeatRef = seatRef;
+            v.trainBoardedStationId = st.id;
+            v.hasPaidTrainTicket = true;
+            v.trainRideMode = 'calm';
+            v.trainReactTimer = 1.2 + Math.random() * 2.5;
+            v.targetStation = st;
+            v.skipDynamicCollision = true;
+            this.worldState.recordEntryPayment(this.worldState.ticketPrice);
+            this.worldState.recordTrainTicketPayment(st.id);
+          }
+        }
+        // 3 visitors queued at each station ticket booth (ready to pay & board!)
+        for (let q = 0; q < 3; q++) {
+          const slotIdx = Math.min(st.queueSlots.length - 1, q);
+          const sl = st.queueSlots[slotIdx];
+          const v = this.spawnVisitor('train_queue', sl.x, sl.z, 0);
+          v.targetStation = st;
+          v.trainSlotIdx = slotIdx;
+          this.worldState.recordEntryPayment(this.worldState.ticketPrice);
+        }
+      }
     }
 
     // 3. Populate remaining paid visitors cleanly across all interior zoo walkways & habitats (200 total!)
@@ -172,6 +208,18 @@ export class VisitorSystem {
       targetEnclosure: null,
       targetShop: null,
       shopSlotIdx: -1,
+      targetStation: null,
+      trainSlotIdx: -1,
+      trainWaitIdx: -1,
+      trainWaitSpot: null,
+      trainRef: null,
+      trainSeatRef: null,
+      trainBoardedStationId: null,
+      trainRideMode: 'calm',
+      trainReactTimer: 2.0,
+      trainWantsExit: false,
+      rideY: 0.76,
+      hasPaidTrainTicket: false,
       carriedProp: null,
       benchIdx: -1,
       talkPartner: null,
@@ -228,8 +276,29 @@ export class VisitorSystem {
     const shops = this.shopSystem ? this.shopSystem.shops : [];
     const r = Math.random();
 
-    // ~54% visit an active animal habitat, ~24% visit one of the 10 shops, ~12% sit on bench, ~10% explore lake/restrooms
-    if (r < 0.54 && unvisitedEnclosures.length > 0) {
+    // ~42% visit an animal habitat, ~20% ride Safari Express train, ~18% visit a shop, ~10% bench, ~10% explore lake/restrooms
+    if (r < 0.20 && this.trainSystem && this.trainSystem.stations.length > 0 && !v.hasPaidTrainTicket) {
+      // Pick closest station so guests head naturally to Central or East Wildlands Station
+      let bestSt = this.trainSystem.stations[0];
+      let bestD = Infinity;
+      for (const st of this.trainSystem.stations) {
+        const d = Math.hypot(st.platformCenter.x - v.x, st.platformCenter.z - v.z);
+        if (d < bestD) {
+          bestD = d;
+          bestSt = st;
+        }
+      }
+      const nearNode = this.findNearestNavNode(bestSt.entryNodeHint.x, bestSt.entryNodeHint.z);
+      v.targetEnclosure = null;
+      v.targetShop = null;
+      v.targetStation = bestSt;
+      v.route = bfsPath(this.nav.nodes, v.currNode, nearNode);
+      v.mode = 'train_walk';
+      v.isRunning = false;
+      return;
+    }
+
+    if (r < 0.62 && unvisitedEnclosures.length > 0) {
       const enc = unvisitedEnclosures[Math.floor(Math.random() * unvisitedEnclosures.length)];
       const destNode = enc.navNodes[Math.floor(Math.random() * enc.navNodes.length)];
       v.targetEnclosure = enc;
@@ -237,7 +306,7 @@ export class VisitorSystem {
       v.route = bfsPath(this.nav.nodes, v.currNode, destNode);
       v.mode = 'explore';
       v.isRunning = v.isChild && Math.random() < 0.35;
-    } else if (r < 0.78 && shops.length > 0) {
+    } else if (r < 0.80 && shops.length > 0) {
       const shop = shops[Math.floor(Math.random() * shops.length)];
       const nearNode = this.findNearestNavNode(shop.queueSlots[0].x, shop.queueSlots[0].z);
       v.targetEnclosure = null;
@@ -307,6 +376,7 @@ export class VisitorSystem {
 
   despawnVisitor(v) {
     if (v.benchIdx >= 0) this.occupiedBenches.delete(v.benchIdx);
+    if (v.trainSeatRef && this.trainSystem) this.trainSystem.releaseSeat(v.trainSeatRef);
     this.scene.remove(v.rig.root);
     const idx = this.visitors.indexOf(v);
     if (idx >= 0) this.visitors.splice(idx, 1);
@@ -370,6 +440,8 @@ export class VisitorSystem {
     const vcOccupied = {};
     const vcViewOccupied = {};
     const shopOccupied = {};
+    const trainQueueOcc = {};
+    const trainWaitOcc = {};
     for (const v of this.visitors) {
       if (v.mode === 'queue' || v.mode === 'paying') {
         occupiedSlots.add(v.queueSlotIdx);
@@ -385,13 +457,25 @@ export class VisitorSystem {
         const sid = v.targetShop.spec.id;
         if (!shopOccupied[sid]) shopOccupied[sid] = new Set();
         shopOccupied[sid].add(v.shopSlotIdx);
+      } else if ((v.mode === 'train_queue' || v.mode === 'train_paying') && v.targetStation) {
+        const tid = v.targetStation.id;
+        if (!trainQueueOcc[tid]) trainQueueOcc[tid] = new Set();
+        trainQueueOcc[tid].add(v.trainSlotIdx);
+      } else if (v.mode === 'train_wait_platform' && v.targetStation && v.trainWaitIdx >= 0) {
+        const tid = v.targetStation.id;
+        if (!trainWaitOcc[tid]) trainWaitOcc[tid] = new Set();
+        trainWaitOcc[tid].add(v.trainWaitIdx);
       }
     }
 
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
       let targetMoveSpeed = 0;
-      v.skipDynamicCollision = v.mode === 'sitting';
+      v.skipDynamicCollision =
+        v.mode === 'sitting' ||
+        v.mode === 'train_riding' ||
+        v.mode === 'train_boarding' ||
+        v.mode === 'train_exiting';
 
       if (v.mode === 'parking') {
         const rank = parkingRankMap.get(v) ?? 0;
@@ -471,6 +555,218 @@ export class VisitorSystem {
           v.currNode = this.nav.pois.gateExit;
           this.assignNextZooDestination(v);
           v.route.unshift(this.nav.pois.gateExit);
+        }
+      } else if (v.mode === 'train_walk') {
+        const st = v.targetStation;
+        if (!st || !this.trainSystem) {
+          this.assignNextZooDestination(v);
+        } else if (v.route.length > 0) {
+          targetMoveSpeed = v.baseSpeed;
+          this.followNavRoute(v, targetMoveSpeed, dt);
+        } else {
+          const entry = st.queueSlots[0];
+          const dist = Math.hypot(entry.x - v.x, entry.z - v.z);
+          if (dist > 0.85) {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, entry.x, entry.z, targetMoveSpeed, dt, true);
+          } else {
+            const occ = trainQueueOcc[st.id] || (trainQueueOcc[st.id] = new Set());
+            if (!occ.has(0)) {
+              v.mode = 'train_queue';
+              v.trainSlotIdx = 0;
+              occ.add(0);
+            } else {
+              this.assignNextZooDestination(v);
+            }
+          }
+        }
+      } else if (v.mode === 'train_queue') {
+        const st = v.targetStation;
+        if (!st) {
+          this.assignNextZooDestination(v);
+        } else {
+          const slot = st.queueSlots[Math.min(st.queueSlots.length - 1, Math.max(0, v.trainSlotIdx))];
+          const dist = Math.hypot(slot.x - v.x, slot.z - v.z);
+          if (dist > 0.3) {
+            targetMoveSpeed = v.baseSpeed * 1.15;
+            this.steerMove(v, slot.x, slot.z, targetMoveSpeed, dt, false);
+          } else {
+            const occ = trainQueueOcc[st.id] || (trainQueueOcc[st.id] = new Set());
+            if (v.trainSlotIdx < st.queueSlots.length - 1) {
+              if (!occ.has(v.trainSlotIdx + 1)) {
+                occ.delete(v.trainSlotIdx);
+                v.trainSlotIdx += 1;
+                occ.add(v.trainSlotIdx);
+              }
+            } else {
+              v.mode = 'train_paying';
+              v.payTimer = 0.55;
+            }
+          }
+        }
+      } else if (v.mode === 'train_paying') {
+        const st = v.targetStation;
+        if (!st) {
+          this.assignNextZooDestination(v);
+        } else {
+          const faceBooth = Math.atan2(st.boothPos.x - v.x, st.boothPos.z - v.z);
+          const diff = Math.atan2(Math.sin(faceBooth - v.yaw), Math.cos(faceBooth - v.yaw));
+          v.yaw += diff * Math.min(1, dt * 8);
+          v.payTimer -= dt;
+          if (v.payTimer <= 0) {
+            // Separate Train Ticket Counter cash ONLY (never mixed with Entry/Viewing/Shop!)
+            this.worldState.recordTrainTicketPayment(st.id);
+            v.hasPaidTrainTicket = true;
+            if (trainQueueOcc[st.id]) trainQueueOcc[st.id].delete(v.trainSlotIdx);
+            v.trainSlotIdx = -1;
+
+            const wOcc = trainWaitOcc[st.id] || (trainWaitOcc[st.id] = new Set());
+            let wIdx = st.waitSpots.findIndex((_, idx) => !wOcc.has(idx));
+            if (wIdx < 0) wIdx = Math.floor(Math.random() * st.waitSpots.length);
+            wOcc.add(wIdx);
+            v.trainWaitIdx = wIdx;
+            v.trainWaitSpot = st.waitSpots[wIdx];
+            v.mode = 'train_wait_platform';
+          }
+        }
+      } else if (v.mode === 'train_wait_platform') {
+        const st = v.targetStation;
+        if (!st || !this.trainSystem) {
+          this.assignNextZooDestination(v);
+        } else {
+          const wp = v.trainWaitSpot || st.platformCenter;
+          const dist = Math.hypot(wp.x - v.x, wp.z - v.z);
+          if (dist > 0.35) {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, wp.x, wp.z, targetMoveSpeed, dt, false);
+          } else {
+            // Face the railway track waiting calmly for train arrival
+            const faceTrack = Math.atan2(st.trackPos.x - v.x, st.trackPos.z - v.z);
+            const diff = Math.atan2(Math.sin(faceTrack - v.yaw), Math.cos(faceTrack - v.yaw));
+            v.yaw += diff * Math.min(1, dt * 6);
+
+            // Board ONLY when a train is completely stopped at THIS station with doors open & seats free!
+            const train = this.trainSystem.getBoardingTrainAtStation(st.id);
+            if (train) {
+              const seatRef = this.trainSystem.claimEmptySeat(train, v);
+              if (seatRef) {
+                if (trainWaitOcc[st.id] && v.trainWaitIdx >= 0) trainWaitOcc[st.id].delete(v.trainWaitIdx);
+                v.trainWaitIdx = -1;
+                v.trainRef = train;
+                v.trainSeatRef = seatRef;
+                v.trainBoardedStationId = st.id;
+                v.trainWantsExit = false;
+                v.mode = 'train_boarding';
+              }
+            }
+          }
+        }
+      } else if (v.mode === 'train_boarding') {
+        const st = v.targetStation;
+        const train = v.trainRef;
+        if (!st || !train || !v.trainSeatRef || train.state !== 'boarding') {
+          // Never enter a moving train! Step back safely onto platform and keep waiting.
+          if (v.trainSeatRef && this.trainSystem) this.trainSystem.releaseSeat(v.trainSeatRef);
+          v.trainSeatRef = null;
+          v.trainRef = null;
+          v.mode = 'train_wait_platform';
+        } else {
+          const door = this.trainSystem.getDoorWorldPos(train, v.trainSeatRef.coachIdx, st);
+          const dist = Math.hypot(door.x - v.x, door.z - v.z);
+          if (dist < 0.72) {
+            v.mode = 'train_riding';
+            v.trainRideMode = 'calm';
+            v.trainReactTimer = 1.0 + Math.random() * 2.0;
+            v.happiness = Math.min(100, v.happiness + 8);
+          } else {
+            targetMoveSpeed = v.baseSpeed * 1.1;
+            const dx = door.x - v.x;
+            const dz = door.z - v.z;
+            const dl = Math.hypot(dx, dz) || 1;
+            v.yaw = Math.atan2(dx, dz);
+            v.x += (dx / dl) * Math.min(dist, targetMoveSpeed * dt);
+            v.z += (dz / dl) * Math.min(dist, targetMoveSpeed * dt);
+          }
+        }
+      } else if (v.mode === 'train_riding') {
+        const train = v.trainRef;
+        const seatRef = v.trainSeatRef;
+        if (!train || !seatRef || !this.trainSystem) {
+          v.mode = 'explore_poi';
+          this.assignNextZooDestination(v);
+        } else {
+          const stTransform = this.trainSystem.getSeatWorldTransform(seatRef, this._seatPosTmp);
+          v.x = stTransform.x;
+          v.rideY = stTransform.y;
+          v.z = stTransform.z;
+
+          // Exit naturally when train stops at a different station with doors open!
+          if (
+            train.state === 'boarding' &&
+            train.doorOpen > 0.72 &&
+            train.currentStation &&
+            train.currentStation.id !== v.trainBoardedStationId
+          ) {
+            const exitSt = train.currentStation;
+            const door = this.trainSystem.getDoorWorldPos(train, seatRef.coachIdx, exitSt);
+            this.trainSystem.releaseSeat(seatRef);
+            v.trainSeatRef = null;
+            v.trainRef = null;
+            v.targetStation = exitSt;
+            v.x = door.x;
+            v.z = door.z;
+            v.rideY = 0.42;
+            v.mode = 'train_exiting';
+            continue;
+          }
+
+          // Look toward the closest visible animal enclosure & react realistically while seated!
+          const nearEnc = findNearestVisibleEnclosure(v.x, v.z, 54);
+          let desiredYaw = stTransform.coachYaw + (stTransform.side > 0 ? Math.PI * 0.48 : -Math.PI * 0.48);
+          if (nearEnc) {
+            desiredYaw = Math.atan2(nearEnc.center.x - v.x, nearEnc.center.z - v.z);
+          }
+          const dy = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
+          v.yaw += dy * Math.min(1, dt * 4.5);
+
+          v.trainReactTimer -= dt;
+          if (v.trainReactTimer <= 0) {
+            if (nearEnc) {
+              const rr = Math.random();
+              if (v.isChild && rr < 0.55) v.trainRideMode = 'happy_child';
+              else if (!v.isChild && rr < 0.34) {
+                v.trainRideMode = 'photo';
+                v.photosTaken += 1;
+                v.rig.flashMat.opacity = 1.0;
+              } else if (rr < 0.62) v.trainRideMode = 'pointing';
+              else if (rr < 0.8) v.trainRideMode = 'talking';
+              else v.trainRideMode = 'calm';
+            } else {
+              v.trainRideMode = Math.random() < 0.35 ? 'talking' : 'calm';
+            }
+            v.trainReactTimer = 1.8 + Math.random() * 2.2;
+          }
+          v.rig.flashMat.opacity = Math.max(0, v.rig.flashMat.opacity - dt * 4.0);
+        }
+      } else if (v.mode === 'train_exiting') {
+        const st = v.targetStation;
+        if (!st) {
+          this.assignNextZooDestination(v);
+        } else {
+          const dist = Math.hypot(st.exitSpot.x - v.x, st.exitSpot.z - v.z);
+          if (dist < 1.1) {
+            v.currNode = this.findNearestNavNode(st.entryNodeHint.x, st.entryNodeHint.z);
+            v.targetStation = null;
+            this.assignNextZooDestination(v);
+          } else {
+            targetMoveSpeed = v.baseSpeed;
+            const dx = st.exitSpot.x - v.x;
+            const dz = st.exitSpot.z - v.z;
+            const dl = Math.hypot(dx, dz) || 1;
+            v.yaw = Math.atan2(dx, dz);
+            v.x += (dx / dl) * Math.min(dist, targetMoveSpeed * dt);
+            v.z += (dz / dl) * Math.min(dist, targetMoveSpeed * dt);
+          }
         }
       } else if (v.mode === 'shop_walk') {
         const shop = v.targetShop;
@@ -822,7 +1118,14 @@ export class VisitorSystem {
     // Final static collider clamp + smooth skeletal pose update
     for (let i = 0; i < this.visitors.length; i++) {
       const v = this.visitors[i];
-      if (v.mode !== 'sitting') {
+      const onTrainFlow =
+        v.mode === 'train_riding' ||
+        v.mode === 'train_boarding' ||
+        v.mode === 'train_exiting' ||
+        v.mode === 'train_wait_platform' ||
+        v.mode === 'train_queue' ||
+        v.mode === 'train_paying';
+      if (v.mode !== 'sitting' && !onTrainFlow) {
         const res = this.collisionWorld.resolveStatic(v.x, v.z, v.colliderRadius, {
           ignoreQueueRails: v.mode === 'vc_queue' || v.mode === 'vc_paying',
           ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
@@ -1015,15 +1318,16 @@ export class VisitorSystem {
     const r = v.rig;
 
     // Update smooth pose blend weights (zero abrupt snaps!)
-    const isMoving = v.currentSpeed > 0.12;
+    const isRiding = v.mode === 'train_riding';
+    const isMoving = !isRiding && v.currentSpeed > 0.12;
     v.moveBlend = damp(v.moveBlend, isMoving ? Math.min(1, v.currentSpeed / v.baseSpeed) : 0, 10, dt);
     v.runBlend = damp(v.runBlend, isMoving && v.isRunning ? 1 : 0, 8, dt);
-    v.sitBlend = damp(v.sitBlend, v.mode === 'sitting' ? 1 : 0, 6, dt);
+    v.sitBlend = damp(v.sitBlend, v.mode === 'sitting' || isRiding ? 1 : 0, isRiding ? 14 : 6, dt);
     v.phoneBlend = damp(v.phoneBlend, v.mode === 'phone' || (v.mode === 'queue' && v.phoneBlend > 0.2) ? 1 : 0, 6, dt);
-    v.photoBlend = damp(v.photoBlend, v.mode === 'photo' ? 1 : 0, 9, dt);
-    v.pointBlend = damp(v.pointBlend, v.mode === 'pointing' ? 1 : 0, 8, dt);
-    v.talkBlend = damp(v.talkBlend, v.mode === 'talking' ? 1 : 0, 7, dt);
-    v.happyBlend = damp(v.happyBlend, v.mode === 'happy_child' ? 1 : 0, 9, dt);
+    v.photoBlend = damp(v.photoBlend, v.mode === 'photo' || (isRiding && v.trainRideMode === 'photo') ? 1 : 0, 9, dt);
+    v.pointBlend = damp(v.pointBlend, v.mode === 'pointing' || (isRiding && v.trainRideMode === 'pointing') ? 1 : 0, 8, dt);
+    v.talkBlend = damp(v.talkBlend, v.mode === 'talking' || (isRiding && v.trainRideMode === 'talking') ? 1 : 0, 7, dt);
+    v.happyBlend = damp(v.happyBlend, v.mode === 'happy_child' || (isRiding && v.trainRideMode === 'happy_child') ? 1 : 0, 9, dt);
 
     // Handheld & Purchased Shop Props Visibility
     r.phone.visible = v.phoneBlend > 0.25;
@@ -1034,8 +1338,12 @@ export class VisitorSystem {
     r.carryCone.visible = !hideProp && v.carriedProp === 'icecream';
     r.carrySnack.visible = !hideProp && v.carriedProp === 'snack';
 
-    // Ground height calibration (stone walkways sit around +0.05)
-    const groundY = Math.max(0.05, getTerrainHeight(v.x, v.z));
+    // Ground height calibration (stone walkways sit around +0.05; seated train passengers match coach deck!)
+    const groundY = isRiding
+      ? v.rideY
+      : v.mode === 'train_wait_platform'
+        ? 0.46
+        : Math.max(0.05, getTerrainHeight(v.x, v.z));
     r.root.position.set(v.x, groundY, v.z);
     r.root.rotation.y = v.yaw;
 
@@ -1131,16 +1439,20 @@ export class VisitorSystem {
       spineY = THREE.MathUtils.lerp(spineY, g * 0.06, v.talkBlend);
     }
 
-    // Children jumping & showing excitement at the rabbit fence!
+    // Children jumping & showing excitement (stays cleanly seated inside moving train coaches!)
     if (v.happyBlend > 0.01) {
       const jt = now * 0.009 + v.idlePhase;
       const jumpArc = Math.abs(Math.sin(jt));
-      pelvisY += jumpArc * 0.22 * v.happyBlend;
-      const kneeCrouch = (1 - jumpArc) * 0.45;
-      hipLX = THREE.MathUtils.lerp(hipLX, -kneeCrouch, v.happyBlend);
-      hipRX = THREE.MathUtils.lerp(hipRX, -kneeCrouch, v.happyBlend);
-      kneeLX = THREE.MathUtils.lerp(kneeLX, kneeCrouch * 1.6, v.happyBlend);
-      kneeRX = THREE.MathUtils.lerp(kneeRX, kneeCrouch * 1.6, v.happyBlend);
+      if (!isRiding) {
+        pelvisY += jumpArc * 0.22 * v.happyBlend;
+        const kneeCrouch = (1 - jumpArc) * 0.45;
+        hipLX = THREE.MathUtils.lerp(hipLX, -kneeCrouch, v.happyBlend);
+        hipRX = THREE.MathUtils.lerp(hipRX, -kneeCrouch, v.happyBlend);
+        kneeLX = THREE.MathUtils.lerp(kneeLX, kneeCrouch * 1.6, v.happyBlend);
+        kneeRX = THREE.MathUtils.lerp(kneeRX, kneeCrouch * 1.6, v.happyBlend);
+      } else {
+        pelvisY += jumpArc * 0.05 * v.happyBlend;
+      }
       armLX = THREE.MathUtils.lerp(armLX, -2.35 + Math.sin(jt * 1.4) * 0.35, v.happyBlend);
       armRX = THREE.MathUtils.lerp(armRX, -2.35 - Math.sin(jt * 1.4) * 0.35, v.happyBlend);
       elbowLX = THREE.MathUtils.lerp(elbowLX, -0.35, v.happyBlend);

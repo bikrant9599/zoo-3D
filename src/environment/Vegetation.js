@@ -14,6 +14,7 @@ import {
   getTerrainHeight
 } from '../zoo/ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
+import { distToTrainTrack, isNearTrainStation } from '../zoo/TrainLayout.js';
 
 // Exact clearance helper across all curved roads, plazas & paved shop/counter aprons
 function distToPath(x, z) {
@@ -21,6 +22,8 @@ function distToPath(x, z) {
 }
 
 function isInsideZooClearZone(x, z) {
+  // Keep dedicated Sightseeing Railway tracks & Safari Train Stations 100% clear of vegetation!
+  if (distToTrainTrack(x, z) < 2.6 || isNearTrainStation(x, z, 0.5)) return true;
   // Parking lot asphalt zone
   if (Math.abs(x) < 36 && z > -145 && z < -104) return true;
   // Entrance paved forecourt, queue, lodge wings & exit walkway
@@ -104,6 +107,7 @@ const LANDSCAPE_AVOID_POINTS = (() => {
 
 function isClearForLandscaping(x, z, radius = 0.7) {
   if (Math.abs(x) > 116 || z < -105 || z > 98) return false;
+  if (distToTrainTrack(x, z) < radius + 2.5 || isNearTrainStation(x, z, 1.0)) return false;
   if (distToPath(x, z) < radius + 0.92) return false;
   if (isInsideZooClearZone(x, z)) return false;
   if (isInsideAnyEnclosure(x, z, radius + 0.8)) return false;
@@ -375,6 +379,7 @@ export class VegetationSystem {
 
     // Add scenic pines inside Deer meadow & Tiger jungle & Zoo gardens (synced to ZooLayout.PINE_GARDEN_SPOTS)
     for (const [gx, gz] of PINE_GARDEN_SPOTS) {
+      if (distToTrainTrack(gx, gz) < 3.0 || isNearTrainStation(gx, gz, 0.8)) continue;
       const y = getTerrainHeight(gx, gz);
       const s = 0.85 + Math.random() * 0.35;
       dummy.position.set(gx, y, gz);

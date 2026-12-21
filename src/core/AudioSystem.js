@@ -17,6 +17,9 @@ export class AudioSystem {
     this.childLaughTimer = 6.0;
     this.rabbitSoundTimer = 2.4;
     this.bubbleTimer = 1.8;
+    this.trainChugTimer = 0.25;
+    this.trainClackTimer = 0.55;
+    this.trainChatterTimer = 2.8;
   }
 
   init() {
@@ -375,6 +378,159 @@ export class AudioSystem {
       gain.connect(this.masterGain);
       osc.start(t);
       osc.stop(t + 0.22);
+    });
+  }
+
+  // --- 3D Spatial Safari Train Audio ---
+  _trainAtten(dist, maxDist = 78) {
+    if (!this.initialized || this.muted || !this.ctx || this.ctx.state !== 'running') return 0;
+    if (dist >= maxDist) return 0;
+    const t = 1 - dist / maxDist;
+    return t * t;
+  }
+
+  updateTrainAudio(dt, { dist = 999, speed = 0, onboard = 0 } = {}) {
+    const atten = this._trainAtten(dist, 72);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Rhythmic steam/diesel heritage locomotive chug synced to speed!
+    if (speed > 0.35 && this.noiseBuffer) {
+      this.trainChugTimer -= dt;
+      if (this.trainChugTimer <= 0) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.value = 180 + speed * 26;
+        filt.Q.value = 1.6;
+        const g = this.ctx.createGain();
+        const amp = (0.045 + Math.min(0.07, speed * 0.007)) * atten;
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(amp, now + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        src.connect(filt);
+        filt.connect(g);
+        g.connect(this.masterGain);
+        src.start(now);
+        src.stop(now + 0.16);
+        this.trainChugTimer = Math.max(0.14, 0.42 - speed * 0.025);
+      }
+
+      // 2. Classic double rail-joint click-clack
+      this.trainClackTimer -= dt;
+      if (this.trainClackTimer <= 0) {
+        for (const off of [0, 0.11]) {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(210, now + off);
+          osc.frequency.exponentialRampToValueAtTime(68, now + off + 0.04);
+          g.gain.setValueAtTime(0.04 * atten, now + off);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.045);
+          osc.connect(g);
+          g.connect(this.masterGain);
+          osc.start(now + off);
+          osc.stop(now + off + 0.05);
+        }
+        this.trainClackTimer = Math.max(0.42, 1.35 - speed * 0.085);
+      }
+    }
+
+    // 3. Soft onboard passenger excitement murmur
+    if (onboard > 0 && dist < 24) {
+      this.trainChatterTimer -= dt;
+      if (this.trainChatterTimer <= 0) {
+        this.playSoftTalkCadence(Math.min(1, onboard / 10) * atten * 0.9);
+        this.trainChatterTimer = 2.6 + Math.random() * 2.2;
+      }
+    }
+  }
+
+  playTrainHorn(dist = 10) {
+    const atten = this._trainAtten(dist, 95);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    // Warm classic two-tone locomotive whistle chord
+    for (const [f1, f2, start, dur] of [
+      [392, 494, 0, 0.42],
+      [392, 494, 0.52, 0.62]
+    ]) {
+      for (const f of [f1, f2]) {
+        const osc = this.ctx.createOscillator();
+        const filt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now + start);
+        filt.type = 'lowpass';
+        filt.frequency.value = 1150;
+        g.gain.setValueAtTime(0.001, now + start);
+        g.gain.linearRampToValueAtTime(0.055 * atten, now + start + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+        osc.connect(filt);
+        filt.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now + start);
+        osc.stop(now + start + dur + 0.03);
+      }
+    }
+  }
+
+  playTrainBrake(dist = 10) {
+    const atten = this._trainAtten(dist, 65);
+    if (atten <= 0.01 || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'highpass';
+    filt.frequency.value = 1800;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.05 * atten, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.9);
+  }
+
+  playTrainDoors(dist = 10, opening = true) {
+    const atten = this._trainAtten(dist, 48);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const freqs = opening ? [587.3, 784.0] : [784.0, 523.3];
+    freqs.forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.14);
+      g.gain.setValueAtTime(0.05 * atten, now + i * 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.14 + 0.2);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.22);
+    });
+  }
+
+  playStationChime(dist = 10) {
+    const atten = this._trainAtten(dist, 68);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const t = now + i * 0.18;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.065 * atten, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.45);
     });
   }
 }

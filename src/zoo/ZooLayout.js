@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
+import { distToTrainTrack, isNearTrainStation } from './TrainLayout.js';
 
 // Master Zoo Layout, Terrain Height Function, Enclosure Specs, and Visitor Path Network
 
@@ -924,6 +925,25 @@ export const PATH_ROUTES = [
       [128.0, 113.0],
       [128.0, 184.0]
     ]
+  },
+  // Dedicated stone walkways connecting both Safari Train Stations to the main visitor road network
+  {
+    id: 'central_station_spur',
+    width: 3.8,
+    points: [
+      [-32.0, 77.5],
+      [-31.6, 86.5],
+      [-26.0, 91.5]
+    ]
+  },
+  {
+    id: 'east_station_spur',
+    width: 3.6,
+    points: [
+      [77.5, -12.0],
+      [74.5, -16.8],
+      [66.0, -16.8]
+    ]
   }
 ];
 
@@ -1186,6 +1206,8 @@ export const PINE_GARDEN_SPOTS = [
 
 function isPropSpotClear(x, z, radius, encMargin = 1.3) {
   if (Math.abs(x) > 172 || z < -72 || z > 196) return false;
+  // Clear of dedicated Sightseeing Railway tracks & both Safari Train Stations!
+  if (distToTrainTrack(x, z) < radius + 2.6 || isNearTrainStation(x, z, 0.5)) return false;
   // Clear of Entrance Lodge & Queue Forecourt
   if (Math.abs(x) < 14.5 && z < -68) return false;
   // Clear of Washrooms & apron

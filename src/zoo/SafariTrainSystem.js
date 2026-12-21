@@ -1,0 +1,1392 @@
+import * as THREE from 'three';
+import {
+  PATH_ROUTES,
+  ENCLOSURE_SPECS,
+  ellipseDist,
+  getTerrainHeight,
+  registerPavedApron
+} from './ZooLayout.js';
+import {
+  TRAIN_GAUGE,
+  TRAIN_LENGTH,
+  TRAIN_RAIL_TOP_Y,
+  TRAIN_STATIONS,
+  findTrackRoadCrossings,
+  sampleTrackAtDist,
+  wrapTrackS
+} from './TrainLayout.js';
+
+function makeCanvasSign(title, subtitle, bg = '#163829', border = '#d9a441', w = 512, h = 148) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+  ctx.fillStyle = '#faf4e6';
+  ctx.font = 'bold 34px Outfit, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(title, w / 2, h * 0.44);
+  ctx.fillStyle = border;
+  ctx.font = 'bold 23px Inter, sans-serif';
+  ctx.fillText(subtitle, w / 2, h * 0.77);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeGravelBallastTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#736f68';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1600; i++) {
+    const x = Math.random() * 128;
+    const y = Math.random() * 128;
+    const shade = 75 + Math.floor(Math.random() * 75);
+    ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade - 10})`;
+    ctx.fillRect(x, y, 2.2, 2.2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 220);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCrossbuckTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f8f8f5';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.strokeStyle = '#1f2326';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 58);
+  ctx.fillStyle = '#14171a';
+  ctx.font = 'bold 28px Outfit, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('RAIL CROSSING', 128, 42);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildTrackRibbon(samples, halfW0, halfW1, y0, y1, uRepeatScale = 1, closed = true) {
+  // Cross section: left outer (y0), left top (y1), right top (y1), right outer (y0)
+  const count = samples.length;
+  const ringVerts = 4;
+  const verts = new Float32Array(count * ringVerts * 3);
+  const uvs = new Float32Array(count * ringVerts * 2);
+  const indices = [];
+
+  for (let i = 0; i < count; i++) {
+    const s = samples[i];
+    const base = i * ringVerts;
+    const vCoord = s.dist * uRepeatScale;
+
+    const pts = [
+      [s.x - s.nx * halfW0, y0, s.z - s.nz * halfW0, 0],
+      [s.x - s.nx * halfW1, y1, s.z - s.nz * halfW1, 0.25],
+      [s.x + s.nx * halfW1, y1, s.z + s.nz * halfW1, 0.75],
+      [s.x + s.nx * halfW0, y0, s.z + s.nz * halfW0, 1.0]
+    ];
+    for (let k = 0; k < 4; k++) {
+      const vi = (base + k) * 3;
+      verts[vi] = pts[k][0];
+      verts[vi + 1] = pts[k][1];
+      verts[vi + 2] = pts[k][2];
+      const ui = (base + k) * 2;
+      uvs[ui] = pts[k][3];
+      uvs[ui + 1] = vCoord;
+    }
+
+    if (i < count - 1 || closed) {
+      const next = (i + 1) % count;
+      const nb = next * ringVerts;
+      for (let k = 0; k < 3; k++) {
+        indices.push(base + k, base + k + 1, nb + k);
+        indices.push(base + k + 1, nb + k + 1, nb + k);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildRailOffsetRibbon(samples, offsetX, halfRailW, yBottom, yTop) {
+  const count = samples.length;
+  const ringVerts = 4;
+  const verts = new Float32Array(count * ringVerts * 3);
+  const indices = [];
+
+  for (let i = 0; i < count; i++) {
+    const s = samples[i];
+    const cx = s.x + s.nx * offsetX;
+    const cz = s.z + s.nz * offsetX;
+    const base = i * ringVerts;
+    const pts = [
+      [cx - s.nx * halfRailW, yBottom, cz - s.nz * halfRailW],
+      [cx - s.nx * (halfRailW * 0.8), yTop, cz - s.nz * (halfRailW * 0.8)],
+      [cx + s.nx * (halfRailW * 0.8), yTop, cz + s.nz * (halfRailW * 0.8)],
+      [cx + s.nx * halfRailW, yBottom, cz + s.nz * halfRailW]
+    ];
+    for (let k = 0; k < 4; k++) {
+      const vi = (base + k) * 3;
+      verts[vi] = pts[k][0];
+      verts[vi + 1] = pts[k][1];
+      verts[vi + 2] = pts[k][2];
+    }
+    const next = (i + 1) % count;
+    const nb = next * ringVerts;
+    for (let k = 0; k < 3; k++) {
+      indices.push(base + k, base + k + 1, nb + k);
+      indices.push(base + k + 1, nb + k + 1, nb + k);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Find closest animal enclosure from a given world position so seated passengers look & point toward animals!
+export function findNearestVisibleEnclosure(x, z, maxDist = 52) {
+  let best = null;
+  let bestD = maxDist;
+  for (let i = 0; i < ENCLOSURE_SPECS.length; i++) {
+    const enc = ENCLOSURE_SPECS[i];
+    const ed = ellipseDist(x, z, enc.center.x, enc.center.z, enc.rx, enc.rz);
+    const d = Math.max(0, (ed - 1.0) * Math.min(enc.rx, enc.rz));
+    if (d < bestD) {
+      bestD = d;
+      best = enc;
+    }
+  }
+  return best;
+}
+
+export class SafariTrainSystem {
+  constructor(scene, textures, worldState, collisionWorld) {
+    this.scene = scene;
+    this.textures = textures;
+    this.worldState = worldState;
+    this.collisionWorld = collisionWorld;
+
+    this.stations = TRAIN_STATIONS;
+    this.stationVisuals = new Map();
+    this.crossings = [];
+    this.trains = [];
+    this.steamParticles = [];
+    this.simTime = 0;
+    this._tmpSamp = {};
+    this._tmpFront = {};
+    this._tmpRear = {};
+
+    // Shared high-craft railway livery materials
+    this.mats = {
+      emerald: new THREE.MeshStandardMaterial({ color: '#1b4b36', roughness: 0.42, metalness: 0.18 }),
+      emeraldDark: new THREE.MeshStandardMaterial({ color: '#113022', roughness: 0.48, metalness: 0.25 }),
+      cream: new THREE.MeshStandardMaterial({ color: '#efe5cd', roughness: 0.56, metalness: 0.05 }),
+      mahogany: new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b3e24', roughness: 0.72 }),
+      brass: new THREE.MeshStandardMaterial({ color: '#d4a23e', roughness: 0.28, metalness: 0.85 }),
+      iron: new THREE.MeshStandardMaterial({ color: '#22262b', roughness: 0.55, metalness: 0.7 }),
+      wheelRim: new THREE.MeshStandardMaterial({ color: '#c4cdd4', roughness: 0.25, metalness: 0.9 }),
+      hubRed: new THREE.MeshStandardMaterial({ color: '#9c2c24', roughness: 0.45, metalness: 0.3 }),
+      glass: new THREE.MeshStandardMaterial({
+        color: '#a8d5e5',
+        transparent: true,
+        opacity: 0.36,
+        roughness: 0.08,
+        metalness: 0.12
+      }),
+      cushion: new THREE.MeshStandardMaterial({ color: '#7d3a2c', roughness: 0.82 }),
+      rubber: new THREE.MeshStandardMaterial({ color: '#1c1e21', roughness: 0.9 }),
+      headlight: new THREE.MeshStandardMaterial({
+        color: '#fff6cc',
+        emissive: '#ffdf8e',
+        emissiveIntensity: 1.6,
+        roughness: 0.2
+      }),
+      steam: new THREE.MeshBasicMaterial({
+        color: '#f2f5f8',
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false
+      })
+    };
+
+    this.buildRailwayTrack();
+    this.buildLevelCrossings();
+    this.buildStations();
+    this.buildTrains();
+  }
+
+  buildRailwayTrack() {
+    const sampleCount = 720;
+    const samples = [];
+    for (let i = 0; i < sampleCount; i++) {
+      const dist = (i / sampleCount) * TRAIN_LENGTH;
+      const s = sampleTrackAtDist(dist, {});
+      s.dist = dist;
+      samples.push(s);
+    }
+
+    // 1. Crushed granite gravel ballast embankment
+    const ballastTex = makeGravelBallastTexture();
+    const ballastGeo = buildTrackRibbon(samples, 1.55, 1.08, 0.015, 0.115, 0.18, true);
+    const ballastMat = new THREE.MeshStandardMaterial({
+      map: ballastTex,
+      roughness: 0.95,
+      metalness: 0.02
+    });
+    const ballast = new THREE.Mesh(ballastGeo, ballastMat);
+    ballast.receiveShadow = true;
+    ballast.name = 'train_ballast';
+    this.scene.add(ballast);
+
+    // 2. Instanced hardwood timber sleepers (ties) spaced every ~1.12m
+    const tieSpacing = 1.12;
+    const tieCount = Math.floor(TRAIN_LENGTH / tieSpacing);
+    const tieGeo = new THREE.BoxGeometry(2.15, 0.09, 0.24);
+    const tieMat = new THREE.MeshStandardMaterial({
+      map: this.textures.wood,
+      color: '#4f3a2a',
+      roughness: 0.92
+    });
+    const tieInst = new THREE.InstancedMesh(tieGeo, tieMat, tieCount);
+    tieInst.receiveShadow = true;
+
+    const plateGeo = new THREE.BoxGeometry(0.18, 0.03, 0.28);
+    const plateInst = new THREE.InstancedMesh(plateGeo, this.mats.iron, tieCount * 2);
+
+    const dummy = new THREE.Object3D();
+    const halfGauge = TRAIN_GAUGE * 0.5;
+    let pIdx = 0;
+    for (let i = 0; i < tieCount; i++) {
+      const s = sampleTrackAtDist(i * tieSpacing, this._tmpSamp);
+      dummy.position.set(s.x, 0.13, s.z);
+      dummy.rotation.set(0, s.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      tieInst.setMatrixAt(i, dummy.matrix);
+
+      for (const side of [-1, 1]) {
+        dummy.position.set(s.x + s.nx * halfGauge * side, 0.17, s.z + s.nz * halfGauge * side);
+        dummy.rotation.set(0, s.yaw, 0);
+        dummy.updateMatrix();
+        plateInst.setMatrixAt(pIdx++, dummy.matrix);
+      }
+    }
+    tieInst.instanceMatrix.needsUpdate = true;
+    plateInst.instanceMatrix.needsUpdate = true;
+    this.scene.add(tieInst, plateInst);
+
+    // 3. Twin swept steel rails (metallic glint, continuous closed seam!)
+    const railMat = new THREE.MeshStandardMaterial({
+      color: '#adb7c2',
+      roughness: 0.28,
+      metalness: 0.88
+    });
+    const leftRail = new THREE.Mesh(
+      buildRailOffsetRibbon(samples, -halfGauge, 0.048, 0.16, TRAIN_RAIL_TOP_Y),
+      railMat
+    );
+    const rightRail = new THREE.Mesh(
+      buildRailOffsetRibbon(samples, halfGauge, 0.048, 0.16, TRAIN_RAIL_TOP_Y),
+      railMat
+    );
+    leftRail.castShadow = false;
+    rightRail.castShadow = false;
+    leftRail.receiveShadow = true;
+    rightRail.receiveShadow = true;
+    this.scene.add(leftRail, rightRail);
+  }
+
+  buildLevelCrossings() {
+    const crossings = findTrackRoadCrossings(PATH_ROUTES);
+    const deckMat = new THREE.MeshStandardMaterial({
+      map: this.textures.wood,
+      color: '#4a433d',
+      roughness: 0.88
+    });
+    const yellowMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.65 });
+    const postMat = new THREE.MeshStandardMaterial({ color: '#cfd4da', metalness: 0.6, roughness: 0.35 });
+    const crossTex = makeCrossbuckTexture();
+    const crossMat = new THREE.MeshStandardMaterial({ map: crossTex, roughness: 0.45 });
+
+    for (const c of crossings) {
+      const grp = new THREE.Group();
+      grp.position.set(c.x, getTerrainHeight(c.x, c.z), c.z);
+      grp.rotation.y = c.yaw;
+
+      // Flush rubber/timber plank crossing apron across tracks (pedestrians walk straight over!)
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.12, c.width), deckMat);
+      deck.position.y = 0.14;
+      deck.receiveShadow = true;
+      grp.add(deck);
+
+      // Yellow tactile warning borders on both pedestrian sides
+      for (const side of [-1.42, 1.42]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, c.width), yellowMat);
+        stripe.position.set(side, 0.19, 0);
+        grp.add(stripe);
+      }
+
+      // Crossbuck warning posts with alternating blinking red lamps
+      const lamps = [];
+      for (const sideX of [-2.05, 2.05]) {
+        const sideZ = sideX < 0 ? c.width * 0.5 + 0.35 : -c.width * 0.5 - 0.35;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 3.1, 8), postMat);
+        post.position.set(sideX, 1.55, sideZ);
+        post.castShadow = true;
+        grp.add(post);
+
+        const bar1 = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.05), crossMat);
+        bar1.position.set(sideX, 2.65, sideZ);
+        bar1.rotation.z = 0.52;
+        grp.add(bar1);
+        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.05), crossMat);
+        bar2.position.set(sideX, 2.65, sideZ);
+        bar2.rotation.z = -0.52;
+        grp.add(bar2);
+
+        const signalBar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.08), this.mats.iron);
+        signalBar.position.set(sideX, 2.05, sideZ);
+        grp.add(signalBar);
+
+        for (const lx of [-0.28, 0.28]) {
+          const lMat = new THREE.MeshStandardMaterial({
+            color: '#451212',
+            emissive: '#ef4444',
+            emissiveIntensity: 0.05,
+            roughness: 0.25
+          });
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), lMat);
+          lamp.position.set(sideX + lx, 2.05, sideZ + 0.05);
+          grp.add(lamp);
+          lamps.push({ mat: lMat, phase: lx < 0 ? 0 : Math.PI });
+        }
+      }
+
+      this.scene.add(grp);
+      this.crossings.push({ ...c, lamps, active: false });
+    }
+  }
+
+  buildStations() {
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: this.textures.pathColor,
+      color: '#d4d0c5',
+      roughness: 0.84
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      map: this.textures.shingles,
+      color: '#2c4237',
+      roughness: 0.78
+    });
+    const yellowMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.65 });
+    const postMat = new THREE.MeshStandardMaterial({ color: '#1b5f73', metalness: 0.6, roughness: 0.35 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: '#d9a441', roughness: 0.5 });
+
+    for (const st of this.stations) {
+      this.worldState.registerTrainCounter(st);
+      const grp = new THREE.Group();
+      const yBase = getTerrainHeight(st.platformCenter.x, st.platformCenter.z);
+
+      // Register wide paved apron so visitors walk cleanly onto station platform & queue!
+      registerPavedApron(st.platformCenter.x, st.platformCenter.z, 12.2, 6.8, st.rotY);
+
+      // Build station group aligned with track tangent (+Z = along track forward, +X = outward toward platform or opposite)
+      // Easier: compute world angle from platformNormal (+X local = toward track? Use exact basis matrix!)
+      const platGrp = new THREE.Group();
+      platGrp.position.set(st.platformCenter.x, yBase, st.platformCenter.z);
+      // Right-handed basis: +Z = forward along track, +Y = up, +X = up × forward = LEFT normal
+      platGrp.rotation.y = Math.atan2(st.trackTan.x, st.trackTan.z);
+      const trackSideSign = st.platformSide; // +X is LEFT, -X is RIGHT -> track lies toward +platformSide!
+      const backSideSign = -trackSideSign;
+
+      // 1. Elevated Safari Boarding Platform (flush edge right beside coaches!)
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(st.platformWidth, 0.42, st.platformLength),
+        stoneMat
+      );
+      deck.position.y = 0.21;
+      deck.receiveShadow = true;
+      deck.castShadow = true;
+      platGrp.add(deck);
+
+      // Yellow tactile safety stripe along train-facing edge
+      const safety = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.03, st.platformLength - 0.2),
+        yellowMat
+      );
+      safety.position.set(trackSideSign * (st.platformWidth * 0.5 - 0.22), 0.43, 0);
+      platGrp.add(safety);
+
+      // Back wooden access ramps so visitors walk seamlessly onto platform
+      for (const rz of [-5.2, 5.2]) {
+        const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.36, 4.2), this.mats.mahogany);
+        ramp.position.set(backSideSign * (st.platformWidth * 0.5 + 1.15), 0.14, rz);
+        ramp.rotation.z = backSideSign * -0.14;
+        ramp.receiveShadow = true;
+        platGrp.add(ramp);
+      }
+
+      // 2. Heritage Timber Pavilion Canopy Roof + Support Pillars
+      const canopyLen = st.platformLength - 1.4;
+      for (const pz of [-canopyLen * 0.45, -canopyLen * 0.15, canopyLen * 0.15, canopyLen * 0.45]) {
+        for (const px of [backSideSign * st.platformWidth * 0.38, trackSideSign * st.platformWidth * 0.28]) {
+          const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.6, 0.22), this.mats.mahogany);
+          col.position.set(px, 2.2, pz);
+          col.castShadow = true;
+          platGrp.add(col);
+        }
+      }
+      // Sloped gable roof
+      const roofGeo = new THREE.CylinderGeometry(0.1, 3.8, canopyLen + 1.4, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      roofGeo.rotateX(Math.PI / 2);
+      roofGeo.scale(1.05, 0.45, 1.0);
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.position.set(backSideSign * 0.2, 4.35, 0);
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      platGrp.add(roof);
+
+      // Gold roof ridge beam + hanging station nameboard (both sides readable!)
+      const signTex = makeCanvasSign(
+        st.name.toUpperCase(),
+        `SAFARI EXPRESS • TICKET ₹${st.ticketPrice} (SEPARATE COUNTER)`,
+        '#173d2c',
+        '#e0aa3e',
+        512,
+        148
+      );
+      const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+      const signBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.25, 6.2), [
+        signMat, signMat, this.mats.mahogany, this.mats.mahogany, this.mats.mahogany, this.mats.mahogany
+      ]);
+      signBox.position.set(trackSideSign * st.platformWidth * 0.42, 3.55, 0);
+      platGrp.add(signBox);
+
+      // Station clock globe & waiting benches
+      const clockFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.14, 16), this.mats.brass);
+      clockFrame.rotation.x = Math.PI / 2;
+      clockFrame.position.set(backSideSign * 0.2, 3.7, canopyLen * 0.46);
+      platGrp.add(clockFrame);
+
+      for (const bz of [-3.4, 3.4]) {
+        const bSeat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 2.1), this.mats.mahogany);
+        bSeat.position.set(backSideSign * st.platformWidth * 0.25, 0.85, bz);
+        platGrp.add(bSeat);
+        const bBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 2.1), this.mats.mahogany);
+        bBack.position.set(backSideSign * (st.platformWidth * 0.25 + 0.24), 1.12, bz);
+        platGrp.add(bBack);
+      }
+
+      grp.add(platGrp);
+
+      // 3. Separate Train Ticket Payment Counter Booth (clear behind platform!)
+      const booth = new THREE.Group();
+      booth.position.set(st.boothPos.x, yBase, st.boothPos.z);
+      booth.rotation.y = Math.atan2(st.platformNormal.x, st.platformNormal.z);
+
+      const bBase = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 1.35), this.mats.emerald);
+      bBase.position.y = 0.58;
+      bBase.castShadow = true;
+      bBase.receiveShadow = true;
+      booth.add(bBase);
+
+      const bGlass = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.1, 1.24), this.mats.glass);
+      bGlass.position.y = 1.68;
+      booth.add(bGlass);
+
+      for (const cx of [-0.86, 0.86]) {
+        for (const cz of [-0.58, 0.58]) {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.2, 0.11), this.mats.mahogany);
+          p.position.set(cx, 1.72, cz);
+          booth.add(p);
+        }
+      }
+
+      const ledge = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.1, 0.48), this.mats.cream);
+      ledge.position.set(0, 1.16, 0.72);
+      booth.add(ledge);
+
+      const bRoof = new THREE.Mesh(new THREE.ConeGeometry(1.65, 0.9, 4), roofMat);
+      bRoof.rotation.y = Math.PI / 4;
+      bRoof.position.y = 2.65;
+      bRoof.castShadow = true;
+      booth.add(bRoof);
+
+      const cashSignMat = new THREE.MeshBasicMaterial({
+        map: makeCanvasSign(`${st.shortName.toUpperCase()} TICKET`, `₹${st.ticketPrice} • COLLECT: ₹0`, '#173d2c', '#34d399', 512, 148)
+      });
+      const signCanvas = cashSignMat.map.image;
+      const signCtx = signCanvas.getContext('2d');
+      const bSign = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.72, 0.1), cashSignMat);
+      bSign.position.set(0, 2.38, 0.86);
+      booth.add(bSign);
+
+      // Visible stacked cash bundle on the booth ledge showing uncollected train ticket money!
+      const cashGroup = new THREE.Group();
+      cashGroup.position.set(0.45, 1.25, 0.72);
+      const billMat = new THREE.MeshStandardMaterial({ color: '#45a858', roughness: 0.6 });
+      for (let b = 0; b < 6; b++) {
+        const stack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.18), billMat);
+        stack.position.y = b * 0.058;
+        stack.rotation.y = (b % 2) * 0.14;
+        stack.visible = false;
+        cashGroup.add(stack);
+      }
+      booth.add(cashGroup);
+      grp.add(booth);
+
+      // Register Booth AABB so visitors/manager cannot walk through ticket booth
+      if (this.collisionWorld) {
+        this.collisionWorld.extraAABBs.push({
+          id: `train_booth_${st.id}`,
+          cx: st.boothPos.x,
+          cz: st.boothPos.z,
+          hw: 1.15,
+          hd: 0.95
+        });
+      }
+
+      // Queue Stanchion Guide Rails behind queue slots
+      for (let i = 0; i < st.queueSlots.length; i++) {
+        const sl = st.queueSlots[i];
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.9, 6), postMat);
+        const sideX = st.platformNormal.x * 0.65;
+        const sideZ = st.platformNormal.z * 0.65;
+        post.position.set(sl.x + sideX, yBase + 0.45, sl.z + sideZ);
+        grp.add(post);
+        if (i < st.queueSlots.length - 1) {
+          const sl2 = st.queueSlots[i + 1];
+          const midX = (sl.x + sl2.x) * 0.5 + sideX;
+          const midZ = (sl.z + sl2.z) * 0.5 + sideZ;
+          const len = Math.hypot(sl2.x - sl.x, sl2.z - sl.z);
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.05), ropeMat);
+          rail.position.set(midX, yBase + 0.82, midZ);
+          rail.rotation.y = -Math.atan2(sl2.z - sl.z, sl2.x - sl.x);
+          grp.add(rail);
+        }
+      }
+
+      // Decorative paving pad linking station back to nearest road approach
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.07, 4.6), stoneMat);
+      pad.position.set(
+        (st.boothPos.x + st.exitSpot.x) * 0.5,
+        yBase + 0.035,
+        (st.boothPos.z + st.exitSpot.z) * 0.5
+      );
+      pad.rotation.y = st.rotY;
+      pad.receiveShadow = true;
+      grp.add(pad);
+
+      this.scene.add(grp);
+      this.stationVisuals.set(st.id, {
+        st,
+        cashGroup,
+        signTex: cashSignMat.map,
+        signCtx,
+        signCanvas,
+        lastCash: -1
+      });
+    }
+  }
+
+  createLocomotiveMesh(trainNum) {
+    const grp = new THREE.Group();
+    const wheels = [];
+    const rods = [];
+
+    // Steel chassis frame & underbody
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.34, 5.75), this.mats.iron);
+    chassis.position.set(0, 0.72, 0);
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    grp.add(chassis);
+
+    // Front angled slatted steel cowcatcher pilot
+    const pilotBase = new THREE.Mesh(new THREE.ConeGeometry(1.12, 1.05, 4), this.mats.iron);
+    pilotBase.rotation.x = Math.PI / 2;
+    pilotBase.rotation.z = Math.PI / 4;
+    pilotBase.scale.set(0.95, 0.52, 1.0);
+    pilotBase.position.set(0, 0.52, 3.12);
+    pilotBase.castShadow = true;
+    grp.add(pilotBase);
+
+    // Rear bumper & drawbar coupler
+    const rearCoupler = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.58), this.mats.iron);
+    rearCoupler.position.set(0, 0.68, -3.05);
+    grp.add(rearCoupler);
+
+    // Cylindrical emerald heritage boiler + matte iron front smokebox
+    const boiler = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 3.15, 18), this.mats.emerald);
+    boiler.rotation.x = Math.PI / 2;
+    boiler.position.set(0, 1.62, 0.78);
+    boiler.castShadow = true;
+    grp.add(boiler);
+
+    const smokebox = new THREE.Mesh(new THREE.CylinderGeometry(0.79, 0.79, 0.92, 18), this.mats.iron);
+    smokebox.rotation.x = Math.PI / 2;
+    smokebox.position.set(0, 1.62, 2.38);
+    smokebox.castShadow = true;
+    grp.add(smokebox);
+
+    // Front circular boiler door + brass star emblem
+    const doorDisc = new THREE.Mesh(new THREE.SphereGeometry(0.72, 14, 10, 0, Math.PI * 2, 0, 0.55), this.mats.iron);
+    doorDisc.rotation.x = Math.PI / 2;
+    doorDisc.position.set(0, 1.62, 2.52);
+    grp.add(doorDisc);
+
+    // 4 gleaming brass boiler bands
+    for (const bz of [-0.55, 0.25, 1.05, 1.85]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.77, 0.028, 8, 22), this.mats.brass);
+      band.position.set(0, 1.62, bz);
+      grp.add(band);
+    }
+
+    // Flared brass-rimmed smokestack
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.92, 14), this.mats.iron);
+    stack.position.set(0, 2.56, 2.38);
+    stack.castShadow = true;
+    grp.add(stack);
+    const stackRim = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.036, 8, 16), this.mats.brass);
+    stackRim.rotation.x = Math.PI / 2;
+    stackRim.position.set(0, 3.01, 2.38);
+    grp.add(stackRim);
+
+    // Brass steam dome & sand dome + safety bell
+    const steamDome = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.24, 6, 12), this.mats.brass);
+    steamDome.position.set(0, 2.45, 1.2);
+    grp.add(steamDome);
+
+    const sandDome = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.22, 6, 12), this.mats.emeraldDark);
+    sandDome.position.set(0, 2.42, 0.25);
+    grp.add(sandDome);
+
+    const bell = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.18, 10), this.mats.brass);
+    bell.position.set(0, 2.52, 1.82);
+    grp.add(bell);
+
+    // Headlamp housing + bright lens
+    const lampBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.34), this.mats.brass);
+    lampBody.position.set(0, 2.38, 2.86);
+    grp.add(lampBody);
+    const lampLens = new THREE.Mesh(new THREE.CircleGeometry(0.15, 14), this.mats.headlight);
+    lampLens.position.set(0, 2.38, 3.04);
+    grp.add(lampLens);
+
+    // Running boards & brass handrails on both sides
+    for (const side of [-1, 1]) {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 3.45), this.mats.mahogany);
+      board.position.set(side * 0.94, 1.12, 0.85);
+      grp.add(board);
+
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 3.1, 8), this.mats.brass);
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(side * 0.82, 1.72, 0.85);
+      grp.add(rail);
+    }
+
+    // Enclosed Heritage Engineer Cab
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.04, 1.88, 1.98), this.mats.emerald);
+    cab.position.set(0, 1.82, -1.78);
+    cab.castShadow = true;
+    grp.add(cab);
+
+    // Framed panoramic cab windows (front, back, sides)
+    for (const sx of [-1.03, 1.03]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.72), this.mats.glass);
+      win.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      win.position.set(sx, 2.12, -1.78);
+      grp.add(win);
+
+      // Gold number plate on cab sides
+      const plateMat = new THREE.MeshBasicMaterial({
+        map: makeCanvasSign(`WILDHORIZON`, `EXPRESS #${trainNum}`, '#1b4b36', '#e0aa3e', 256, 96)
+      });
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 0.42), plateMat);
+      plate.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      plate.position.set(sx * 1.005, 1.32, -1.78);
+      grp.add(plate);
+    }
+
+    // Curved cream & mahogany cab roof overhanging cab
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 2.38, 16, 1, false, 0, Math.PI), this.mats.cream);
+    roof.rotation.z = Math.PI / 2;
+    roof.rotation.y = Math.PI / 2;
+    roof.scale.set(1.0, 0.34, 0.98);
+    roof.position.set(0, 2.75, -1.82);
+    roof.castShadow = true;
+    grp.add(roof);
+
+    // 6 Rotating Driving Wheels (red centers + silver steel rims) + Oscillating Side Rods!
+    const wheelZ = [-1.45, 0.15, 1.55];
+    const wheelRadius = 0.42;
+    for (const side of [-1, 1]) {
+      const rodBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 3.12), this.mats.wheelRim);
+      rodBar.position.set(side * 1.04, wheelRadius + 0.1, 0.05);
+      grp.add(rodBar);
+      rods.push({ mesh: rodBar, side, baseX: side * 1.04, baseY: wheelRadius });
+
+      for (const wz of wheelZ) {
+        const wGrp = new THREE.Group();
+        wGrp.position.set(side * 0.86, wheelRadius + TRAIN_RAIL_TOP_Y - 0.16, wz);
+
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.11, 16), this.mats.wheelRim);
+        rim.rotation.z = Math.PI / 2;
+        rim.castShadow = true;
+        wGrp.add(rim);
+
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius * 0.72, wheelRadius * 0.72, 0.13, 12), this.mats.hubRed);
+        hub.rotation.z = Math.PI / 2;
+        wGrp.add(hub);
+
+        // Counterweight bar makes rotation vividly readable!
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.15, wheelRadius * 0.75, 0.12), this.mats.brass);
+        spoke.position.y = wheelRadius * 0.28;
+        wGrp.add(spoke);
+
+        grp.add(wGrp);
+        wheels.push({ mesh: wGrp, radius: wheelRadius });
+      }
+    }
+
+    // Small steam stack anchor for world-space rising steam puffs
+    const stackTip = new THREE.Object3D();
+    stackTip.position.set(0, 3.08, 2.38);
+    grp.add(stackTip);
+
+    // Pre-allocate lightweight steam puff meshes for this locomotive
+    const steamPuffs = [];
+    const puffGeo = new THREE.SphereGeometry(0.28, 7, 6);
+    for (let i = 0; i < 12; i++) {
+      const mat = this.mats.steam.clone();
+      const mesh = new THREE.Mesh(puffGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      steamPuffs.push({ mesh, mat, age: i * 0.25, maxAge: 2.6, active: false, vx: 0, vy: 0, vz: 0 });
+    }
+
+    return { grp, wheels, rods, stackTip, steamPuffs, wheelAngle: 0, steamTimer: 0 };
+  }
+
+  createCoachMesh(carIdx, trainNum) {
+    const grp = new THREE.Group();
+    const wheels = [];
+    const leftDoors = [];
+    const rightDoors = [];
+    const seats = [];
+
+    const coachLen = 5.2;
+    const halfW = 1.02;
+
+    // Steel underframe & low wooden passenger deck
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.24, coachLen), this.mats.iron);
+    frame.position.set(0, 0.56, 0);
+    frame.castShadow = true;
+    grp.add(frame);
+
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 - 0.08, 0.08, coachLen - 0.16), this.mats.mahogany);
+    floor.position.set(0, 0.72, 0);
+    floor.receiveShadow = true;
+    grp.add(floor);
+
+    // Front & rear rubber accordion gangways + drawbar couplers
+    for (const endZ of [-coachLen * 0.5 - 0.24, coachLen * 0.5 + 0.24]) {
+      const gangway = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.55, 0.44), this.mats.rubber);
+      gangway.position.set(0, 1.55, endZ);
+      grp.add(gangway);
+    }
+
+    // Solid waist-high lower body panels (front/rear + sides leaving wide center doorway opening!)
+    for (const endZ of [-coachLen * 0.5 + 0.1, coachLen * 0.5 - 0.1]) {
+      const bulkhead = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 1.82, 0.16), this.mats.emerald);
+      bulkhead.position.set(0, 1.66, endZ);
+      bulkhead.castShadow = true;
+      grp.add(bulkhead);
+      const endWin = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.65), this.mats.glass);
+      endWin.position.set(0, 2.08, endZ > 0 ? endZ + 0.09 : endZ - 0.09);
+      endWin.rotation.y = endZ > 0 ? 0 : Math.PI;
+      grp.add(endWin);
+    }
+
+    // Side walls (open-sided panoramic safari viewing windows + doorway cutout in center!)
+    const liveryTex = makeCanvasSign(`WILDHORIZON SAFARI`, `EXPRESS #${trainNum} • CAR ${carIdx + 1}`, '#1b4b36', '#e0aa3e', 256, 72);
+    const liveryMat = new THREE.MeshBasicMaterial({ map: liveryTex });
+
+    for (const side of [-1, 1]) {
+      // Lower wainscot panels fore & aft of doorway (-0.52..+0.52 doorway gap)
+      for (const segZ of [-1.52, 1.52]) {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 1.98), this.mats.emerald);
+        panel.position.set(side * (halfW - 0.06), 1.12, segZ);
+        panel.castShadow = true;
+        grp.add(panel);
+
+        // Cream beltline + gold trim strip
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.11, 2.0), this.mats.cream);
+        trim.position.set(side * (halfW - 0.05), 1.48, segZ);
+        grp.add(trim);
+
+        // Clear panoramic viewing window glass
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 0.88), this.mats.glass);
+        glass.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+        glass.position.set(side * (halfW - 0.02), 2.0, segZ);
+        grp.add(glass);
+
+        // Brass safety viewing handrail across open window waist
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.9, 6), this.mats.brass);
+        rail.rotation.x = Math.PI / 2;
+        rail.position.set(side * (halfW + 0.03), 1.62, segZ);
+        grp.add(rail);
+      }
+
+      // Exterior zoo emblem plaque
+      const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.34), liveryMat);
+      plaque.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      plaque.position.set(side * (halfW + 0.01), 1.12, 1.52);
+      grp.add(plaque);
+
+      // Vertical mahogany & brass stanchion pillars
+      for (const pz of [-2.48, -0.56, 0.56, 2.48]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.85, 0.11), this.mats.mahogany);
+        pillar.position.set(side * (halfW - 0.06), 1.72, pz);
+        pillar.castShadow = true;
+        grp.add(pillar);
+      }
+
+      // Animated bi-parting sliding doors (+X = LEFT of travel, -X = RIGHT of travel!)
+      const doorArr = side > 0 ? leftDoors : rightDoors;
+      for (const dSide of [-1, 1]) {
+        const doorLeaf = new THREE.Group();
+        const baseZ = dSide * 0.26;
+        doorLeaf.position.set(side * (halfW - 0.02), 1.6, baseZ);
+
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.88, 0.48), this.mats.cream);
+        lower.position.y = -0.36;
+        doorLeaf.add(lower);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.78, 0.44), this.mats.glass);
+        upper.position.y = 0.48;
+        doorLeaf.add(upper);
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.5), this.mats.brass);
+        topBar.position.y = 0.88;
+        doorLeaf.add(topBar);
+
+        grp.add(doorLeaf);
+        doorArr.push({ mesh: doorLeaf, baseZ, slideDir: dSide });
+      }
+    }
+
+    // Ribbed curved safari canopy roof + raised clerestory skylight
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(halfW + 0.12, halfW + 0.12, coachLen + 0.16, 16, 1, false, 0, Math.PI), this.mats.cream);
+    roof.rotation.z = Math.PI / 2;
+    roof.rotation.y = Math.PI / 2;
+    roof.scale.set(1.0, 0.34, 1.0);
+    roof.position.set(0, 2.6, 0);
+    roof.castShadow = true;
+    grp.add(roof);
+
+    const skylight = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.18, coachLen - 0.8), this.mats.emerald);
+    skylight.position.set(0, 2.94, 0);
+    grp.add(skylight);
+
+    // 6 Cushioned Safari Bench Seats (3 rows × 2 sides; passengers face slightly toward windows!)
+    const seatRows = [-1.75, -0.95, 1.35];
+    for (const rz of seatRows) {
+      for (const side of [-1, 1]) {
+        const seatX = side * 0.48;
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.09, 0.54), this.mats.mahogany);
+        base.position.set(seatX, 1.12, rz);
+        grp.add(base);
+
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 0.46), this.mats.cushion);
+        pad.position.set(seatX, 1.19, rz);
+        grp.add(pad);
+
+        const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.08), this.mats.cushion);
+        back.position.set(seatX, 1.42, rz - 0.24);
+        grp.add(back);
+
+        seats.push({
+          localPos: new THREE.Vector3(seatX, 0.76, rz), // Feet rest cleanly on coach deck!
+          side,
+          occupant: null
+        });
+      }
+    }
+
+    // 4 Rotating Steel Bogie Wheelsets (front & rear bogies)
+    const wheelRadius = 0.31;
+    for (const bogieZ of [-1.65, 1.65]) {
+      const bogie = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.16, 0.92), this.mats.iron);
+      bogie.position.set(0, 0.38, bogieZ);
+      grp.add(bogie);
+      for (const side of [-1, 1]) {
+        const wGrp = new THREE.Group();
+        wGrp.position.set(side * 0.78, wheelRadius + TRAIN_RAIL_TOP_Y - 0.16, bogieZ);
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.09, 14), this.mats.wheelRim);
+        rim.rotation.z = Math.PI / 2;
+        wGrp.add(rim);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius * 0.65, wheelRadius * 0.65, 0.11, 10), this.mats.iron);
+        hub.rotation.z = Math.PI / 2;
+        wGrp.add(hub);
+        const mark = new THREE.Mesh(new THREE.BoxGeometry(0.12, wheelRadius * 0.6, 0.08), this.mats.brass);
+        mark.position.y = wheelRadius * 0.25;
+        wGrp.add(mark);
+        grp.add(wGrp);
+        wheels.push({ mesh: wGrp, radius: wheelRadius });
+      }
+    }
+
+    return { grp, wheels, leftDoors, rightDoors, seats, coachLen };
+  }
+
+  buildTrains() {
+    // EXACTLY TWO identical-quality Safari Express trains separated by HALF A ROUTE (~50%)!
+    const startStation0 = this.stations[0];
+    const startStation1 = this.stations[1];
+
+    const trainConfigs = [
+      { id: 'train_1', name: 'Savanna Express #1', num: 1, startS: wrapTrackS(startStation0.stopS + 11.2), startStation: startStation0 },
+      { id: 'train_2', name: 'Wildlands Explorer #2', num: 2, startS: wrapTrackS(startStation1.stopS + 11.2), startStation: startStation1 }
+    ];
+
+    for (const cfg of trainConfigs) {
+      const loco = this.createLocomotiveMesh(cfg.num);
+      this.scene.add(loco.grp);
+
+      const coaches = [];
+      for (let c = 0; c < 3; c++) {
+        const coach = this.createCoachMesh(c, cfg.num);
+        this.scene.add(coach.grp);
+        coaches.push(coach);
+      }
+
+      const train = {
+        id: cfg.id,
+        name: cfg.name,
+        num: cfg.num,
+        s: cfg.startS,
+        speed: 0,
+        cruiseSpeed: 9.2,      // Relaxed ~33 km/h wildlife sightseeing pace
+        state: 'boarding',     // 'moving' | 'braking' | 'boarding' | 'doors_closing'
+        currentStation: cfg.startStation,
+        approachStation: null,
+        lastStoppedStationId: cfg.startStation.id,
+        dwellTimer: 7.5 + (cfg.num === 2 ? 1.5 : 0),
+        doorOpen: 1.0,
+        wheelAngle: 0,
+        loco,
+        coaches,
+        carOffsets: [0, -5.85, -11.55, -17.25], // Loco + 3 articulated coaches tightly coupled
+        seatsFlat: coaches.flatMap((c, ci) => c.seats.map((st, si) => ({ coach: c, coachIdx: ci, seatIdx: si, seat: st }))),
+        brakingSounded: false,
+        lastChugPhase: 0,
+        lastClackDist: 0,
+        hornCooldown: 0
+      };
+
+      this.trains.push(train);
+      this.applyTrainTransform(train, 0);
+    }
+  }
+
+  getTotalCapacity() {
+    return this.trains.reduce((sum, t) => sum + t.seatsFlat.length, 0);
+  }
+
+  getPassengerCount() {
+    let c = 0;
+    for (const t of this.trains) {
+      for (const sf of t.seatsFlat) {
+        if (sf.seat.occupant) c++;
+      }
+    }
+    return c;
+  }
+
+  getBoardingTrainAtStation(stationId) {
+    for (const t of this.trains) {
+      if (t.state === 'boarding' && t.doorOpen > 0.72 && t.currentStation?.id === stationId) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  claimEmptySeat(train, visitor) {
+    if (!train) return null;
+    for (const sf of train.seatsFlat) {
+      if (!sf.seat.occupant) {
+        sf.seat.occupant = visitor;
+        return sf;
+      }
+    }
+    return null;
+  }
+
+  releaseSeat(seatRef) {
+    if (seatRef && seatRef.seat) {
+      seatRef.seat.occupant = null;
+    }
+  }
+
+  // World position of a train's boarding doorway facing the station platform
+  getDoorWorldPos(train, coachIdx, station) {
+    const coach = train.coaches[coachIdx];
+    if (!coach || !station) return { x: train.loco.grp.position.x, z: train.loco.grp.position.z };
+    coach.grp.updateMatrixWorld(true);
+    // Right-handed coach frame: +X = LEFT (-1 side), -X = RIGHT (+1 side)
+    const localDoor = new THREE.Vector3(-station.platformSide * 1.15, 0.42, 0);
+    coach.grp.localToWorld(localDoor);
+    return { x: localDoor.x, z: localDoor.z };
+  }
+
+  // Compute exact seat world transform (position & outward-facing yaw) so passengers remain glued to moving coaches!
+  getSeatWorldTransform(seatRef, outPos) {
+    const { coach, seat } = seatRef;
+    coach.grp.updateMatrixWorld(true);
+    outPos.copy(seat.localPos);
+    coach.grp.localToWorld(outPos);
+    return {
+      x: outPos.x,
+      y: outPos.y,
+      z: outPos.z,
+      coachYaw: coach.grp.rotation.y,
+      side: seat.side
+    };
+  }
+
+  update(dt, manager = null, audio = null) {
+    this.simTime += dt;
+    const halfLoop = TRAIN_LENGTH * 0.5;
+    const minSafeGap = 95.0; // Physically impossible for Train 1 & Train 2 to ever collide!
+
+    for (let ti = 0; ti < this.trains.length; ti++) {
+      const t = this.trains[ti];
+      const other = this.trains[(ti + 1) % this.trains.length];
+      const gapAhead = wrapTrackS(other.s - t.s);
+      if (t.hornCooldown > 0) t.hornCooldown -= dt;
+
+      if (t.state === 'boarding') {
+        t.speed = 0;
+        t.doorOpen = Math.min(1, t.doorOpen + dt * 1.6);
+        t.dwellTimer -= dt;
+        if (t.dwellTimer <= 0) {
+          t.state = 'doors_closing';
+          if (audio && manager) {
+            const d = Math.hypot(t.loco.grp.position.x - manager.x, t.loco.grp.position.z - manager.z);
+            audio.playTrainDoors?.(d, false);
+          }
+        }
+      } else if (t.state === 'doors_closing') {
+        t.speed = 0;
+        t.doorOpen = Math.max(0, t.doorOpen - dt * 1.8);
+        if (t.doorOpen <= 0.01) {
+          t.doorOpen = 0;
+          t.state = 'moving';
+          t.lastStoppedStationId = t.currentStation?.id || null;
+          t.currentStation = null;
+          t.approachStation = null;
+          t.brakingSounded = false;
+          if (audio && manager && t.hornCooldown <= 0) {
+            const d = Math.hypot(t.loco.grp.position.x - manager.x, t.loco.grp.position.z - manager.z);
+            audio.playTrainHorn?.(d);
+            t.hornCooldown = 14;
+          }
+        }
+      } else {
+        // Compute distance to next station ahead (skip the station we just departed until >25m away!)
+        let nextSt = t.approachStation;
+        let nextStDist = Infinity;
+        if (!nextSt) {
+          for (const st of this.stations) {
+            const targetS = wrapTrackS(st.stopS + 11.2);
+            if (st.id === t.lastStoppedStationId && wrapTrackS(t.s - targetS) < 35) continue;
+            const d = wrapTrackS(targetS - t.s);
+            if (d > 0.1 && d < nextStDist) {
+              nextStDist = d;
+              nextSt = st;
+            }
+          }
+        } else {
+          nextStDist = wrapTrackS(wrapTrackS(nextSt.stopS + 11.2) - t.s);
+        }
+
+        // Half-route spacing governor gently keeps gapAhead close to TRAIN_LENGTH / 2
+        const spacingError = gapAhead - halfLoop; // positive = plenty of room ahead, can go slightly faster
+        const targetCruise = THREE.MathUtils.clamp(
+          t.cruiseSpeed + spacingError * 0.025,
+          t.cruiseSpeed * 0.72,
+          t.cruiseSpeed * 1.18
+        );
+
+        let desiredSpeed = targetCruise;
+        if (gapAhead < minSafeGap) {
+          desiredSpeed = 0; // Hard safety stop!
+        } else if (gapAhead < minSafeGap + 55) {
+          desiredSpeed = Math.min(desiredSpeed, ((gapAhead - minSafeGap) / 55) * targetCruise);
+        }
+
+        // Natural air-brake approach into upcoming station!
+        const brakeZone = 26.0;
+        if (nextSt && (nextStDist < brakeZone || t.approachStation)) {
+          t.approachStation = nextSt;
+          const brakeSpeed = nextStDist > TRAIN_LENGTH * 0.5
+            ? 0
+            : Math.sqrt(Math.max(0, 2 * 1.95 * Math.max(0, nextStDist - 0.1)));
+          desiredSpeed = Math.min(desiredSpeed, brakeSpeed);
+          t.state = 'braking';
+          if (!t.brakingSounded && audio && manager && t.speed > 2.5) {
+            const d = Math.hypot(t.loco.grp.position.x - manager.x, t.loco.grp.position.z - manager.z);
+            audio.playTrainBrake?.(d);
+            t.brakingSounded = true;
+          }
+        } else {
+          t.state = 'moving';
+        }
+
+        // Smooth acceleration & natural braking deceleration
+        const maxAccel = 2.2;
+        const maxBrake = 2.9;
+        if (t.speed < desiredSpeed) {
+          t.speed = Math.min(desiredSpeed, t.speed + maxAccel * dt);
+        } else {
+          t.speed = Math.max(desiredSpeed, t.speed - maxBrake * dt);
+        }
+
+        const prevS = t.s;
+        const ds = t.speed * dt;
+        t.s = wrapTrackS(t.s + ds);
+        t.wheelAngle += ds / 0.42;
+
+        // Check clean station stop arrival (coaches centered along 21m platform at stopS + 11.2!)
+        if (t.approachStation) {
+          const st = t.approachStation;
+          const targetS = wrapTrackS(st.stopS + 11.2);
+          const remBefore = wrapTrackS(targetS - prevS);
+          const remAfter = wrapTrackS(targetS - t.s);
+          const crossed = remBefore <= ds + 0.5 && remAfter > TRAIN_LENGTH * 0.5;
+          if (crossed || remAfter < 0.75 || (remBefore < 2.2 && t.speed < 0.8)) {
+            t.s = targetS;
+            t.speed = 0;
+            t.state = 'boarding';
+            t.currentStation = st;
+            t.approachStation = null;
+            t.lastStoppedStationId = st.id;
+            t.dwellTimer = 10.5;
+            if (audio && manager) {
+              const d = Math.hypot(t.loco.grp.position.x - manager.x, t.loco.grp.position.z - manager.z);
+              audio.playStationChime?.(d);
+              audio.playTrainDoors?.(d, true);
+            }
+          }
+        }
+
+        // Crossing approach horn trigger
+        if (t.speed > 4.0 && t.hornCooldown <= 0 && audio && manager) {
+          for (const cr of this.crossings) {
+            const dToC = wrapTrackS(cr.s - t.s);
+            if (dToC > 12 && dToC < 20) {
+              const distMgr = Math.hypot(cr.x - manager.x, cr.z - manager.z);
+              if (distMgr < 42) {
+                audio.playTrainHorn?.(distMgr);
+                t.hornCooldown = 18;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      this.applyTrainTransform(t, dt);
+      this.updateSteamPuffs(t, dt);
+    }
+
+    // Update level crossing alternating crimson lights whenever a train is within 45m!
+    for (const cr of this.crossings) {
+      let approaching = false;
+      for (const t of this.trains) {
+        const dAhead = wrapTrackS(cr.s - t.s);
+        const dBehind = wrapTrackS(t.s - cr.s);
+        if (dAhead < 42 || dBehind < 28) {
+          approaching = true;
+          break;
+        }
+      }
+      cr.active = approaching;
+      for (const l of cr.lamps) {
+        l.mat.emissiveIntensity = approaching
+          ? (Math.sin(this.simTime * 7.5 + l.phase) > 0 ? 2.4 : 0.1)
+          : 0.05;
+      }
+    }
+
+    // Update separate train station ticket cash stacks & sign text
+    this.updateStationVisuals();
+
+    // Update continuous 3D spatial locomotive chug & track clack audio
+    if (audio && manager) {
+      let bestTrain = null;
+      let bestDist = Infinity;
+      for (const t of this.trains) {
+        const d = Math.hypot(t.loco.grp.position.x - manager.x, t.loco.grp.position.z - manager.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTrain = t;
+        }
+      }
+      if (bestTrain) {
+        const onboard = bestTrain.seatsFlat.reduce((s, sf) => s + (sf.seat.occupant ? 1 : 0), 0);
+        audio.updateTrainAudio?.(dt, {
+          dist: bestDist,
+          speed: bestTrain.speed,
+          onboard
+        });
+      }
+    }
+  }
+
+  applyTrainTransform(train, dt) {
+    const cars = [
+      { obj: train.loco.grp, offset: train.carOffsets[0], halfBogie: 1.55, isLoco: true },
+      ...train.coaches.map((c, idx) => ({
+        obj: c.grp,
+        offset: train.carOffsets[idx + 1],
+        halfBogie: 1.65,
+        coach: c
+      }))
+    ];
+
+    for (const car of cars) {
+      const carS = wrapTrackS(train.s + car.offset);
+      const front = sampleTrackAtDist(carS + car.halfBogie, this._tmpFront);
+      const rear = sampleTrackAtDist(carS - car.halfBogie, this._tmpRear);
+      const mid = sampleTrackAtDist(carS, this._tmpSamp);
+
+      const mx = (front.x + rear.x) * 0.5;
+      const mz = (front.z + rear.z) * 0.5;
+      const yaw = Math.atan2(front.x - rear.x, front.z - rear.z);
+      const baseY = getTerrainHeight(mx, mz);
+      // Subtle realistic vertical suspension heave synced to rail joints while moving
+      const heave = train.speed > 0.2
+        ? Math.sin(train.s * 0.95 + car.offset * 0.5) * 0.012 * Math.min(1, train.speed / 6)
+        : 0;
+      const roll = THREE.MathUtils.clamp(-mid.curvature * train.speed * train.speed * 0.018, -0.055, 0.055);
+
+      car.obj.position.set(mx, baseY + 0.16 + heave, mz);
+      car.obj.rotation.set(0, yaw, roll);
+
+      if (car.isLoco) {
+        // Rotate locomotive driving wheels & oscillate side connecting piston rods!
+        for (const w of train.loco.wheels) {
+          w.mesh.rotation.x = train.wheelAngle;
+        }
+        for (const rod of train.loco.rods) {
+          const crankR = 0.16;
+          rod.mesh.position.y = rod.baseY + TRAIN_RAIL_TOP_Y - 0.16 + Math.sin(train.wheelAngle) * crankR;
+          rod.mesh.position.z = 0.05 + Math.cos(train.wheelAngle) * crankR;
+        }
+      } else if (car.coach) {
+        // Rotate coach bogie wheels strictly proportional to rail travel distance
+        const cAngle = train.wheelAngle * (0.42 / 0.31);
+        for (const w of car.coach.wheels) {
+          w.mesh.rotation.x = cAngle;
+        }
+        // Smoothly open ONLY the platform-side doors when stopped at a station!
+        const openLeft = train.currentStation?.platformSide === -1 ? train.doorOpen : 0;
+        const openRight = train.currentStation?.platformSide === 1 ? train.doorOpen : 0;
+        for (const d of car.coach.leftDoors) {
+          d.mesh.position.z = d.baseZ + d.slideDir * openLeft * 0.44;
+        }
+        for (const d of car.coach.rightDoors) {
+          d.mesh.position.z = d.baseZ + d.slideDir * openRight * 0.44;
+        }
+      }
+    }
+  }
+
+  updateSteamPuffs(train, dt) {
+    const loco = train.loco;
+    loco.steamTimer -= dt;
+    const emitInterval = train.speed > 1.0 ? 0.18 : 0.42;
+    if (loco.steamTimer <= 0) {
+      loco.steamTimer = emitInterval;
+      const puff = loco.steamPuffs.find((p) => !p.active);
+      if (puff) {
+        const wp = new THREE.Vector3();
+        loco.stackTip.getWorldPosition(wp);
+        puff.mesh.position.copy(wp);
+        puff.mesh.scale.setScalar(0.55);
+        puff.mesh.visible = true;
+        puff.age = 0;
+        puff.active = true;
+        puff.vx = (Math.random() - 0.5) * 0.45 + 0.35;
+        puff.vy = 1.9 + Math.random() * 0.7;
+        puff.vz = (Math.random() - 0.5) * 0.45;
+      }
+    }
+    for (const p of loco.steamPuffs) {
+      if (!p.active) continue;
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        p.active = false;
+        p.mesh.visible = false;
+        continue;
+      }
+      const k = p.age / p.maxAge;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * (1 - k * 0.45) * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.scale.setScalar(0.55 + k * 2.1);
+      p.mat.opacity = 0.42 * (1 - k) * (1 - k);
+    }
+  }
+
+  updateStationVisuals() {
+    for (const [id, vis] of this.stationVisuals.entries()) {
+      const state = this.worldState.trainCounters?.[id];
+      if (!state) continue;
+      const cash = state.cash;
+      if (cash === vis.lastCash) continue;
+      vis.lastCash = cash;
+
+      const stacks = Math.min(6, Math.ceil(cash / 60));
+      for (let i = 0; i < vis.cashGroup.children.length; i++) {
+        vis.cashGroup.children[i].visible = i < stacks;
+      }
+
+      const ctx = vis.signCtx;
+      ctx.fillStyle = '#173d2c';
+      ctx.fillRect(0, 0, 512, 148);
+      ctx.strokeStyle = cash > 0 ? '#f5b942' : '#34d399';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, 496, 132);
+      ctx.fillStyle = '#faf4e6';
+      ctx.font = 'bold 34px Outfit, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${vis.st.shortName.toUpperCase()} TICKET`, 256, 64);
+      ctx.fillStyle = cash > 0 ? '#f5b942' : '#34d399';
+      ctx.font = 'bold 26px Inter, sans-serif';
+      ctx.fillText(`₹${vis.st.ticketPrice} • COLLECT: ₹${cash.toLocaleString()}`, 256, 112);
+      vis.signTex.needsUpdate = true;
+    }
+  }
+}
