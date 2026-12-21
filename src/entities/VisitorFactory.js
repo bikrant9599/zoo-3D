@@ -73,9 +73,42 @@ function createLatheProfile(points, radialSegs = 12) {
 export class VisitorFactory {
   constructor() {
     this.fabricCache = new Map();
-    // Pre-build reusable anatomical human geometries (shared across all NPCs for 60 FPS)
-    this.headGeo = new THREE.SphereGeometry(0.118, 16, 14);
+    this.solidCache = new Map();
+    // Pre-build reusable anatomical human geometries (shared across all 500 NPCs for 60 FPS!)
+    this.headGeo = new THREE.SphereGeometry(0.118, 12, 10);
     this.headGeo.scale(0.86, 1.06, 0.95);
+    this.jawGeo = new THREE.SphereGeometry(0.072, 10, 8);
+    this.jawGeo.scale(0.92, 0.72, 0.98);
+    this.pelvisGeo = new THREE.SphereGeometry(0.16, 10, 8);
+    this.pelvisGeo.scale(1.04, 0.72, 0.76);
+    this.skirtGeo = new THREE.CylinderGeometry(0.148, 0.23, 0.34, 12);
+    this.collarGeo = new THREE.TorusGeometry(0.064, 0.016, 6, 12);
+    this.collarGeo.rotateX(Math.PI / 2);
+    this.packGeo = new THREE.BoxGeometry(0.24, 0.34, 0.13);
+    this.bagGeo = new THREE.BoxGeometry(0.08, 0.18, 0.22);
+    this.browGeo = new THREE.BoxGeometry(0.028, 0.007, 0.01);
+    this.mouthGeo = new THREE.BoxGeometry(0.042, 0.008, 0.012);
+    this.bridgeGeo = new THREE.BoxGeometry(0.11, 0.024, 0.02);
+    this.capDomeGeo = new THREE.SphereGeometry(0.118, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    this.capBrimGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.014, 10, 1, false, -0.9, 1.8);
+    this.hatBrimGeo = new THREE.CylinderGeometry(0.21, 0.22, 0.022, 12);
+    this.hatCrownGeo = new THREE.CylinderGeometry(0.105, 0.115, 0.095, 10);
+    this.hairCapGeo = new THREE.SphereGeometry(0.116, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    this.hairCapGeo.scale(0.92, 1.04, 0.98);
+    this.bunGeo = new THREE.SphereGeometry(0.062, 8, 6);
+    this.backHairGeo = new THREE.CylinderGeometry(0.105, 0.118, 0.19, 8);
+    this.backHairGeo.scale(0.9, 1, 0.65);
+    this.shoulderCapGeo = new THREE.SphereGeometry(0.05, 8, 8);
+    this.shoulderCapGeo.scale(0.95, 1.0, 0.92);
+    this.handGeo = new THREE.SphereGeometry(0.032, 8, 6);
+    this.handGeo.scale(0.76, 1.22, 0.62);
+    this.carryBagGeo = new THREE.BoxGeometry(0.14, 0.19, 0.09);
+    this.cupBodyGeo = new THREE.CylinderGeometry(0.038, 0.028, 0.12, 8);
+    this.cupLidGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.018, 8);
+    this.coneGeo = new THREE.ConeGeometry(0.032, 0.11, 7);
+    this.coneGeo.rotateX(Math.PI);
+    this.scoopGeo = new THREE.SphereGeometry(0.038, 8, 6);
+    this.snackGeo = new THREE.BoxGeometry(0.09, 0.12, 0.07);
 
     this.neckGeo = createLatheProfile([
       [0.058, 0.0],
@@ -195,7 +228,15 @@ export class VisitorFactory {
     return this.fabricCache.get(key);
   }
 
-  createHuman(seedIdx) {
+  getSolidMat(color, roughness = 0.7, metalness = 0.03) {
+    const key = `${color}_${roughness}_${metalness}`;
+    if (!this.solidCache.has(key)) {
+      this.solidCache.set(key, new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+    }
+    return this.solidCache.get(key);
+  }
+
+  createHuman(seedIdx, { castFullShadows = seedIdx <= 90 } = {}) {
     // Determine demographic: ~30% Female, ~40% Male, ~30% Child (boy/girl)
     const mod = seedIdx % 10;
     const isChild = mod === 1 || mod === 5 || mod === 8;
@@ -218,12 +259,12 @@ export class VisitorFactory {
     const shoeHex = SHOE_COLORS[(seedIdx * 3) % SHOE_COLORS.length];
     const pattern = seedIdx % 5 === 0 ? 'plaid' : seedIdx % 4 === 1 ? 'stripe' : 'weave';
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.62, metalness: 0.02 });
+    const skinMat = this.getSolidMat(skinHex, 0.62, 0.02);
     const topMat = this.getFabricMat(topHex, pattern, 0.84);
     const pantsMat = this.getFabricMat(pantsHex, 'weave', 0.88);
-    const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.86 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: shoeHex, roughness: 0.72 });
-    const soleMat = new THREE.MeshStandardMaterial({ color: '#e6e4de', roughness: 0.9 });
+    const hairMat = this.getSolidMat(hairHex, 0.86, 0.02);
+    const shoeMat = this.getSolidMat(shoeHex, 0.72, 0.04);
+    const soleMat = this.getSolidMat('#e6e4de', 0.9, 0.02);
 
     const root = new THREE.Group();
 
@@ -239,21 +280,19 @@ export class VisitorFactory {
     root.add(pelvisPivot);
 
     // Pelvis / Hips
-    const hipWidth = gender === 'female' ? 0.162 : 0.15;
-    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(hipWidth * buildWidth, 14, 12), pantsMat);
-    pelvis.scale.set(1.04, 0.72, 0.76);
-    pelvis.castShadow = true;
+    const hipScale = (gender === 'female' ? 1.01 : 0.94) * buildWidth;
+    const pelvis = new THREE.Mesh(this.pelvisGeo, pantsMat);
+    pelvis.scale.set(hipScale, buildWidth, buildWidth);
+    pelvis.castShadow = castFullShadows;
     pelvisPivot.add(pelvis);
 
     // Optional Skirt for some female/girl guests
     const wearsSkirt = (gender === 'female' || gender === 'girl') && seedIdx % 3 === 0;
     if (wearsSkirt) {
-      const skirt = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.148 * buildWidth, 0.23 * buildWidth, 0.34, 16),
-        this.getFabricMat(topHex, 'weave', 0.84)
-      );
+      const skirt = new THREE.Mesh(this.skirtGeo, this.getFabricMat(topHex, 'weave', 0.84));
+      skirt.scale.set(buildWidth, 1, buildWidth);
       skirt.position.y = -0.14;
-      skirt.castShadow = true;
+      skirt.castShadow = castFullShadows;
       pelvisPivot.add(skirt);
     }
 
@@ -267,31 +306,24 @@ export class VisitorFactory {
     const torsoMesh = new THREE.Mesh(this.torsoGeo, topMat);
     torsoMesh.scale.set(torsoScaleX, 1.0, 0.72 * buildWidth);
     torsoMesh.castShadow = true;
-    torsoMesh.receiveShadow = true;
+    torsoMesh.receiveShadow = castFullShadows;
     spinePivot.add(torsoMesh);
 
     // Subtle fitted shirt collar
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.016, 8, 14), topMat);
-    collar.rotation.x = Math.PI / 2;
+    const collar = new THREE.Mesh(this.collarGeo, topMat);
     collar.position.y = 0.468;
     spinePivot.add(collar);
 
     // Accessories: Backpack OR Crossbody Handbag
     if (seedIdx % 4 === 0) {
-      const pack = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.34, 0.13),
-        this.getFabricMat('#2c4454', 'weave', 0.85)
-      );
+      const pack = new THREE.Mesh(this.packGeo, this.getFabricMat('#2c4454', 'weave', 0.85));
       pack.position.set(0, 0.26, -0.15);
-      pack.castShadow = true;
+      pack.castShadow = castFullShadows;
       spinePivot.add(pack);
     } else if (gender === 'female' && seedIdx % 2 === 0) {
-      const bag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.18, 0.22),
-        new THREE.MeshStandardMaterial({ color: '#6b3e26', roughness: 0.65 })
-      );
+      const bag = new THREE.Mesh(this.bagGeo, this.getSolidMat('#6b3e26', 0.65, 0.03));
       bag.position.set(-shoulderW - 0.03, 0.02, 0.02);
-      bag.castShadow = true;
+      bag.castShadow = castFullShadows;
       spinePivot.add(bag);
     }
 
@@ -310,34 +342,30 @@ export class VisitorFactory {
 
     const headMesh = new THREE.Mesh(this.headGeo, skinMat);
     headMesh.position.y = 0.08;
-    headMesh.castShadow = true;
+    headMesh.castShadow = castFullShadows;
     headPivot.add(headMesh);
 
     // Subtle contoured chin & jawline for realistic facial profile
-    const jawMesh = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), skinMat);
-    jawMesh.scale.set(0.92, 0.72, 0.98);
+    const jawMesh = new THREE.Mesh(this.jawGeo, skinMat);
     jawMesh.position.set(0, 0.015, 0.032);
     headPivot.add(jawMesh);
 
-    // Ears
-    for (const s of [-1, 1]) {
-      const ear = new THREE.Mesh(this.earGeo, skinMat);
-      ear.position.set(s * 0.101, 0.078, -0.005);
-      headPivot.add(ear);
-    }
-
-    // Facial features (nose, eyes, eyebrows, ears)
+    // Ears & Facial features (cached geometries + cached materials)
     const nose = new THREE.Mesh(this.noseGeo, skinMat);
     nose.rotation.x = Math.PI * 0.42;
     nose.position.set(0, 0.072, 0.112);
     headPivot.add(nose);
 
-    const scleraMat = new THREE.MeshStandardMaterial({ color: '#f6f6f6', roughness: 0.2 });
-    const irisMat = new THREE.MeshStandardMaterial({ color: '#241a14', roughness: 0.15 });
-    const browMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.85 });
+    const scleraMat = this.getSolidMat('#f6f6f6', 0.2, 0.0);
+    const irisMat = this.getSolidMat('#241a14', 0.15, 0.0);
+    const browMat = this.getSolidMat(hairHex, 0.85, 0.0);
     const brows = [];
 
     for (const s of [-1, 1]) {
+      const ear = new THREE.Mesh(this.earGeo, skinMat);
+      ear.position.set(s * 0.101, 0.078, -0.005);
+      headPivot.add(ear);
+
       const sclera = new THREE.Mesh(this.eyeScleraGeo, scleraMat);
       sclera.position.set(s * 0.038, 0.095, 0.098);
       headPivot.add(sclera);
@@ -346,68 +374,50 @@ export class VisitorFactory {
       iris.position.set(s * 0.038, 0.095, 0.108);
       headPivot.add(iris);
 
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.007, 0.01), browMat);
+      const brow = new THREE.Mesh(this.browGeo, browMat);
       brow.position.set(s * 0.038, 0.118, 0.105);
       headPivot.add(brow);
       brows.push(brow);
-
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), skinMat);
-      ear.scale.set(0.45, 1.0, 0.7);
-      ear.position.set(s * 0.102, 0.08, 0.0);
-      headPivot.add(ear);
     }
 
     // Subtle expressive mouth (scales & curves slightly when smiling/talking/happy)
-    const mouth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.042, 0.008, 0.012),
-      new THREE.MeshStandardMaterial({ color: '#9c524b', roughness: 0.6 })
-    );
+    const mouth = new THREE.Mesh(this.mouthGeo, this.getSolidMat('#9c524b', 0.6, 0.0));
     mouth.position.set(0, 0.042, 0.108);
     headPivot.add(mouth);
 
     // Sunglasses on some visitors
     if (!isChild && seedIdx % 6 === 0) {
-      const glassMat = new THREE.MeshStandardMaterial({ color: '#14181c', roughness: 0.1, metalness: 0.8 });
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.02), glassMat);
+      const bridge = new THREE.Mesh(this.bridgeGeo, this.getSolidMat('#14181c', 0.1, 0.8));
       bridge.position.set(0, 0.096, 0.112);
       headPivot.add(bridge);
     }
 
     // Realistic Hairstyles & Hats
-    this.addHairAndHat(headPivot, hairMat, { isChild, gender, seedIdx, topHex });
+    this.addHairAndHat(headPivot, hairMat, { isChild, gender, seedIdx, topHex, castFullShadows });
 
     // Articulated Arms (Shoulder -> Upper Arm -> Elbow/Forearm -> Hand + Phone/Camera)
     const armOffsetX = shoulderW * 0.94;
-    const armL = this.buildArm(-1, armOffsetX, topMat, skinMat, isChild);
-    const armR = this.buildArm(1, armOffsetX, topMat, skinMat, isChild);
+    const armL = this.buildArm(-1, armOffsetX, topMat, skinMat, isChild, castFullShadows);
+    const armR = this.buildArm(1, armOffsetX, topMat, skinMat, isChild, castFullShadows);
     spinePivot.add(armL.shoulderPivot, armR.shoulderPivot);
 
     // Handheld Smartphone (left hand) & Compact Camera (right hand)
-    const phone = new THREE.Mesh(
-      this.phoneGeo,
-      new THREE.MeshStandardMaterial({ color: '#1c1f24', roughness: 0.3, metalness: 0.6 })
-    );
+    const phone = new THREE.Mesh(this.phoneGeo, this.getSolidMat('#1c1f24', 0.3, 0.6));
     phone.position.set(0, -0.05, 0.025);
     phone.visible = false;
     armL.hand.add(phone);
 
-    const screen = new THREE.Mesh(
-      this.phoneScreenGeo,
-      new THREE.MeshBasicMaterial({ color: '#9ed8ff' })
-    );
+    if (!this.phoneScreenMat) {
+      this.phoneScreenMat = new THREE.MeshBasicMaterial({ color: '#9ed8ff' });
+    }
+    const screen = new THREE.Mesh(this.phoneScreenGeo, this.phoneScreenMat);
     screen.position.set(0, 0, 0.006);
     phone.add(screen);
 
     const camGrp = new THREE.Group();
-    const camBody = new THREE.Mesh(
-      this.camBodyGeo,
-      new THREE.MeshStandardMaterial({ color: '#1c1e22', roughness: 0.35, metalness: 0.55 })
-    );
+    const camBody = new THREE.Mesh(this.camBodyGeo, this.getSolidMat('#1c1e22', 0.35, 0.55));
     camGrp.add(camBody);
-    const camLens = new THREE.Mesh(
-      this.camLensGeo,
-      new THREE.MeshStandardMaterial({ color: '#111315', roughness: 0.2, metalness: 0.8 })
-    );
+    const camLens = new THREE.Mesh(this.camLensGeo, this.getSolidMat('#111315', 0.2, 0.8));
     camLens.rotation.x = Math.PI / 2;
     camLens.position.set(0, 0, 0.042);
     camGrp.add(camLens);
@@ -420,23 +430,14 @@ export class VisitorFactory {
     armR.hand.add(camGrp);
 
     // Carried Shop Purchases (Shopping Bag, Coffee/Juice Cup, Ice Cream Cone, Snack Box)
-    const carryBag = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.19, 0.09),
-      new THREE.MeshStandardMaterial({ color: '#d4a359', roughness: 0.8 })
-    );
+    const carryBag = new THREE.Mesh(this.carryBagGeo, this.getSolidMat('#d4a359', 0.8, 0.0));
     carryBag.position.set(0, -0.14, 0.02);
     carryBag.visible = false;
     armR.hand.add(carryBag);
 
     const carryCup = new THREE.Group();
-    const cupBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.038, 0.028, 0.12, 10),
-      new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.55 })
-    );
-    const cupLid = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, 0.018, 10),
-      new THREE.MeshStandardMaterial({ color: '#2b2d42', roughness: 0.4 })
-    );
+    const cupBody = new THREE.Mesh(this.cupBodyGeo, this.getSolidMat('#f4efe6', 0.55, 0.0));
+    const cupLid = new THREE.Mesh(this.cupLidGeo, this.getSolidMat('#2b2d42', 0.4, 0.0));
     cupLid.position.y = 0.068;
     carryCup.add(cupBody, cupLid);
     carryCup.position.set(0, -0.04, 0.04);
@@ -444,39 +445,31 @@ export class VisitorFactory {
     armR.hand.add(carryCup);
 
     const carryCone = new THREE.Group();
-    const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(0.032, 0.11, 8),
-      new THREE.MeshStandardMaterial({ color: '#d49a57', roughness: 0.85 })
-    );
-    cone.rotation.x = Math.PI;
-    const scoop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.038, 10, 8),
-      new THREE.MeshStandardMaterial({ color: '#ff8fab', roughness: 0.45 })
-    );
+    const cone = new THREE.Mesh(this.coneGeo, this.getSolidMat('#d49a57', 0.85, 0.0));
+    const scoop = new THREE.Mesh(this.scoopGeo, this.getSolidMat('#ff8fab', 0.45, 0.0));
     scoop.position.y = 0.055;
     carryCone.add(cone, scoop);
     carryCone.position.set(0, -0.03, 0.045);
     carryCone.visible = false;
     armR.hand.add(carryCone);
 
-    const carrySnack = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.12, 0.07),
-      new THREE.MeshStandardMaterial({ color: '#e63946', roughness: 0.6 })
-    );
+    const carrySnack = new THREE.Mesh(this.snackGeo, this.getSolidMat('#e63946', 0.6, 0.0));
     carrySnack.position.set(0, -0.04, 0.04);
     carrySnack.visible = false;
     armR.hand.add(carrySnack);
 
     // Articulated Legs (Hip -> Thigh -> Knee/Shin -> Foot/Shoe)
     const hipOffsetX = 0.095 * buildWidth;
-    const legL = this.buildLeg(-1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, wearsSkirt);
-    const legR = this.buildLeg(1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, wearsSkirt);
+    const legL = this.buildLeg(-1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, wearsSkirt, castFullShadows);
+    const legR = this.buildLeg(1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, wearsSkirt, castFullShadows);
     pelvisPivot.add(legL.hipPivot, legR.hipPivot);
 
     root.scale.setScalar(heightScale);
 
     return {
       root,
+      torsoMesh,
+      headMesh,
       pelvisPivot,
       spinePivot,
       neckPivot,
@@ -502,14 +495,14 @@ export class VisitorFactory {
     };
   }
 
-  addHairAndHat(headPivot, hairMat, { isChild, gender, seedIdx, topHex }) {
+  addHairAndHat(headPivot, hairMat, { isChild, gender, seedIdx, topHex, castFullShadows = true }) {
     if (isChild && seedIdx % 2 === 1) {
       // Baseball Cap for kids
-      const capMat = new THREE.MeshStandardMaterial({ color: topHex, roughness: 0.78 });
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
+      const capMat = this.getSolidMat(topHex, 0.78, 0.02);
+      const dome = new THREE.Mesh(this.capDomeGeo, capMat);
       dome.position.y = 0.115;
       headPivot.add(dome);
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.014, 12, 1, false, -0.9, 1.8), capMat);
+      const brim = new THREE.Mesh(this.capBrimGeo, capMat);
       brim.position.set(0, 0.125, 0.038);
       headPivot.add(brim);
       return;
@@ -517,58 +510,52 @@ export class VisitorFactory {
 
     if (!isChild && seedIdx % 8 === 3) {
       // Safari / Sun Hat
-      const hatMat = new THREE.MeshStandardMaterial({ color: '#cbb182', roughness: 0.85 });
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.022, 16), hatMat);
+      const hatMat = this.getSolidMat('#cbb182', 0.85, 0.02);
+      const brim = new THREE.Mesh(this.hatBrimGeo, hatMat);
       brim.position.y = 0.15;
       headPivot.add(brim);
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.115, 0.095, 12), hatMat);
+      const crown = new THREE.Mesh(this.hatCrownGeo, hatMat);
       crown.position.y = 0.19;
       headPivot.add(crown);
       return;
     }
 
     // Hair base cap
-    const hairCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.116, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
-      hairMat
-    );
-    hairCap.scale.set(0.92, 1.04, 0.98);
+    const hairCap = new THREE.Mesh(this.hairCapGeo, hairMat);
     hairCap.position.set(0, 0.092, -0.006);
-    hairCap.castShadow = true;
+    hairCap.castShadow = castFullShadows;
     headPivot.add(hairCap);
 
     if (gender === 'female' || gender === 'girl') {
       if (seedIdx % 2 === 0) {
         // High Ponytail / Bun
-        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), hairMat);
+        const bun = new THREE.Mesh(this.bunGeo, hairMat);
         bun.position.set(0, 0.145, -0.115);
-        bun.castShadow = true;
+        bun.castShadow = castFullShadows;
         headPivot.add(bun);
       } else {
         // Shoulder-framing hair
-        const backHair = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.118, 0.19, 10), hairMat);
-        backHair.scale.set(0.9, 1, 0.65);
+        const backHair = new THREE.Mesh(this.backHairGeo, hairMat);
         backHair.position.set(0, 0.02, -0.055);
-        backHair.castShadow = true;
+        backHair.castShadow = castFullShadows;
         headPivot.add(backHair);
       }
     }
   }
 
-  buildArm(side, offsetX, sleeveMat, skinMat, isChild) {
+  buildArm(side, offsetX, sleeveMat, skinMat, isChild, castFullShadows = true) {
     const shoulderPivot = new THREE.Group();
     shoulderPivot.position.set(offsetX * side, 0.405, 0);
 
     const upperLen = 0.27;
     const foreLen = 0.25;
 
-    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), sleeveMat);
-    shoulderCap.scale.set(0.95, 1.0, 0.92);
-    shoulderCap.castShadow = true;
+    const shoulderCap = new THREE.Mesh(this.shoulderCapGeo, sleeveMat);
+    shoulderCap.castShadow = castFullShadows;
     shoulderPivot.add(shoulderCap);
 
     const upperMesh = new THREE.Mesh(this.upperArmGeo, sleeveMat);
-    upperMesh.castShadow = true;
+    upperMesh.castShadow = castFullShadows;
     shoulderPivot.add(upperMesh);
 
     const elbowPivot = new THREE.Group();
@@ -576,18 +563,17 @@ export class VisitorFactory {
     shoulderPivot.add(elbowPivot);
 
     const foreMesh = new THREE.Mesh(this.foreArmGeo, isChild ? sleeveMat : skinMat);
-    foreMesh.castShadow = true;
+    foreMesh.castShadow = castFullShadows;
     elbowPivot.add(foreMesh);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), skinMat);
-    hand.scale.set(0.76, 1.22, 0.62);
+    const hand = new THREE.Mesh(this.handGeo, skinMat);
     hand.position.y = -foreLen - 0.016;
     elbowPivot.add(hand);
 
     return { shoulderPivot, elbowPivot, hand };
   }
 
-  buildLeg(side, offsetX, pantsMat, skinMat, shoeMat, soleMat, bareLowerLeg) {
+  buildLeg(side, offsetX, pantsMat, skinMat, shoeMat, soleMat, bareLowerLeg, castFullShadows = true) {
     const hipPivot = new THREE.Group();
     hipPivot.position.set(offsetX * side, -0.02, 0);
 
@@ -595,7 +581,7 @@ export class VisitorFactory {
     const shinLen = 0.39;
 
     const thighMesh = new THREE.Mesh(this.thighGeo, pantsMat);
-    thighMesh.castShadow = true;
+    thighMesh.castShadow = castFullShadows;
     hipPivot.add(thighMesh);
 
     const kneePivot = new THREE.Group();
@@ -603,7 +589,7 @@ export class VisitorFactory {
     hipPivot.add(kneePivot);
 
     const shinMesh = new THREE.Mesh(this.shinGeo, bareLowerLeg ? skinMat : pantsMat);
-    shinMesh.castShadow = true;
+    shinMesh.castShadow = castFullShadows;
     kneePivot.add(shinMesh);
 
     const anklePivot = new THREE.Group();
@@ -613,7 +599,7 @@ export class VisitorFactory {
     // Sculpted Rounded Sneaker / Shoe with Sole
     const shoeUpper = new THREE.Mesh(this.shoeGeo, shoeMat);
     shoeUpper.position.set(0, -0.038, 0.038);
-    shoeUpper.castShadow = true;
+    shoeUpper.castShadow = castFullShadows;
     anklePivot.add(shoeUpper);
 
     const sole = new THREE.Mesh(this.soleGeo, soleMat);
@@ -625,7 +611,7 @@ export class VisitorFactory {
 
   // Dedicated high-detail Zoo Manager (Player Avatar)
   createManagerHuman() {
-    const rig = this.createHuman(4); // Clean crisp safari shirt underneath olive vest!
+    const rig = this.createHuman(4, { castFullShadows: true }); // Clean crisp safari shirt underneath olive vest!
     const { spinePivot, headPivot, armR } = rig;
 
     // Replace top look with signature Olive-Khaki Zoo Director Safari Vest + Gold Badge

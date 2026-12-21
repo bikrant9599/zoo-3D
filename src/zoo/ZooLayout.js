@@ -997,23 +997,65 @@ export const PLAZA_SPOTS = [
 ];
 
 let _cachedRoadSegments = null;
+let _roadCellGrid = null;
+const ROAD_GRID_CELL = 22;
+
+function cellKey(gx, gz) {
+  return ((gx + 512) << 12) | (gz + 512);
+}
+
+function addToGrid(grid, minX, maxX, minZ, maxZ, item) {
+  const gx0 = Math.floor(minX / ROAD_GRID_CELL);
+  const gx1 = Math.floor(maxX / ROAD_GRID_CELL);
+  const gz0 = Math.floor(minZ / ROAD_GRID_CELL);
+  const gz1 = Math.floor(maxZ / ROAD_GRID_CELL);
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const k = cellKey(gx, gz);
+      let arr = grid.get(k);
+      if (!arr) {
+        arr = [];
+        grid.set(k, arr);
+      }
+      arr.push(item);
+    }
+  }
+}
+
 function getCurvedRoadSegments() {
   if (_cachedRoadSegments) return _cachedRoadSegments;
   _cachedRoadSegments = [];
+  _roadCellGrid = new Map();
   for (const r of PATH_ROUTES) {
     const vecs = r.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
     const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
     const n = Math.max(16, Math.ceil(curve.getLength() * 1.2));
     const pts = [];
     for (let i = 0; i <= n; i++) pts.push(curve.getPointAt(i / n));
+    const hw = r.width * 0.5;
     for (let i = 0; i < n; i++) {
-      _cachedRoadSegments.push({
-        ax: pts[i].x,
-        az: pts[i].z,
-        bx: pts[i + 1].x,
-        bz: pts[i + 1].z,
-        hw: r.width * 0.5
-      });
+      const ax = pts[i].x;
+      const az = pts[i].z;
+      const bx = pts[i + 1].x;
+      const bz = pts[i + 1].z;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const seg = {
+        ax,
+        az,
+        bx,
+        bz,
+        dx,
+        dz,
+        invL2: 1 / (dx * dx + dz * dz || 1),
+        hw,
+        minX: Math.min(ax, bx) - hw,
+        maxX: Math.max(ax, bx) + hw,
+        minZ: Math.min(az, bz) - hw,
+        maxZ: Math.max(az, bz) + hw
+      };
+      _cachedRoadSegments.push(seg);
+      addToGrid(_roadCellGrid, seg.minX - 6, seg.maxX + 6, seg.minZ - 6, seg.maxZ + 6, seg);
     }
   }
   return _cachedRoadSegments;
@@ -1023,17 +1065,18 @@ function getCurvedRoadSegments() {
 export function distToCurvedRoads(x, z) {
   let minD = Infinity;
   const segs = getCurvedRoadSegments();
-  for (let i = 0; i < segs.length; i++) {
-    const s = segs[i];
-    const dx = s.bx - s.ax;
-    const dz = s.bz - s.az;
-    const l2 = dx * dx + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
-    const d = Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)) - s.hw;
+  const cellSegs = _roadCellGrid.get(cellKey(Math.floor(x / ROAD_GRID_CELL), Math.floor(z / ROAD_GRID_CELL)));
+  const list = cellSegs && cellSegs.length > 0 ? cellSegs : segs;
+
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * s.dx + (z - s.az) * s.dz) * s.invL2));
+    const d = Math.hypot(x - (s.ax + s.dx * t), z - (s.az + s.dz * t)) - s.hw;
     if (d < minD) minD = d;
   }
   for (let i = 0; i < PLAZA_SPOTS.length; i++) {
     const p = PLAZA_SPOTS[i];
+    if (Math.abs(x - p.x) > p.r + 3.0 || Math.abs(z - p.z) > p.r + 3.0) continue;
     const d = Math.hypot(x - p.x, z - p.z) - p.r;
     if (d < minD) minD = d;
   }
@@ -1044,20 +1087,23 @@ export function distToCurvedRoads(x, z) {
 export function nearestRoadPoint(x, z) {
   let best = { x: 0, z: 0, hw: 2.2, dist: Infinity, edgeDist: Infinity };
   const segs = getCurvedRoadSegments();
-  // Skip parking_walk & exit_walk (first ~40 segs) by checking z > -75 or matching point
-  for (let i = 0; i < segs.length; i++) {
-    const s = segs[i];
-    if (s.az < -74.5 && s.bz < -74.5) continue;
-    const dx = s.bx - s.ax;
-    const dz = s.bz - s.az;
-    const l2 = dx * dx + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
-    const px = s.ax + dx * t;
-    const pz = s.az + dz * t;
-    const d = Math.hypot(x - px, z - pz);
-    if (d < best.dist) {
-      best = { x: px, z: pz, hw: s.hw, dist: d, edgeDist: d - s.hw };
+  const cellSegs = _roadCellGrid.get(cellKey(Math.floor(x / ROAD_GRID_CELL), Math.floor(z / ROAD_GRID_CELL)));
+  const list = cellSegs && cellSegs.length > 0 ? cellSegs : segs;
+
+  for (let pass = 0; pass < 2; pass++) {
+    const src = pass === 0 ? list : segs;
+    for (let i = 0; i < src.length; i++) {
+      const s = src[i];
+      if (s.az < -74.5 && s.bz < -74.5) continue;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * s.dx + (z - s.az) * s.dz) * s.invL2));
+      const px = s.ax + s.dx * t;
+      const pz = s.az + s.dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < best.dist) {
+        best = { x: px, z: pz, hw: s.hw, dist: d, edgeDist: d - s.hw };
+      }
     }
+    if (best.dist < 18 || src === segs) break;
   }
   return best;
 }
@@ -1066,35 +1112,51 @@ export function nearestRoadPoint(x, z) {
 export const PAVED_APRONS = [];
 
 export function registerPavedApron(cx, cz, hw, hd, rotY = 0) {
-  PAVED_APRONS.push({ cx, cz, hw, hd, rotY });
+  PAVED_APRONS.push({
+    cx,
+    cz,
+    hw,
+    hd,
+    rotY,
+    cosR: rotY !== 0 ? Math.cos(rotY) : 1,
+    sinR: rotY !== 0 ? Math.sin(rotY) : 0,
+    maxSpan: Math.max(hw, hd) * 1.45 + 3.0
+  });
 }
 
 // Exact signed clearance distance to ANY walkable paved surface (roads, plazas, forecourt, parking, shop/counter aprons)
 export function distToPavedWalkways(x, z) {
   let minD = distToCurvedRoads(x, z);
+  if (minD <= 0.0) return minD;
 
   // Entrance forecourt & queue pad
-  const dFore = Math.max(Math.abs(x) - 11.2, Math.max(-102.5 - z, z - (-72.5)));
-  if (dFore < minD) minD = dFore;
+  if (Math.abs(x) < 16 && z > -106 && z < -69) {
+    const dFore = Math.max(Math.abs(x) - 11.2, Math.max(-102.5 - z, z - (-72.5)));
+    if (dFore < minD) minD = dFore;
+    if (minD <= 0.0) return minD;
+  }
 
   // Parking lot asphalt
-  const dPark = Math.max(Math.abs(x) - 33.0, Math.max(-139.0 - z, z - (-105.0)));
-  if (dPark < minD) minD = dPark;
+  if (Math.abs(x) < 38 && z > -142 && z < -102) {
+    const dPark = Math.max(Math.abs(x) - 33.0, Math.max(-139.0 - z, z - (-105.0)));
+    if (dPark < minD) minD = dPark;
+    if (minD <= 0.0) return minD;
+  }
 
   for (let i = 0; i < PAVED_APRONS.length; i++) {
     const a = PAVED_APRONS[i];
     const dx = x - a.cx;
     const dz = z - a.cz;
+    if (dx > a.maxSpan || dx < -a.maxSpan || dz > a.maxSpan || dz < -a.maxSpan) continue;
     let lx = dx;
     let lz = dz;
     if (a.rotY !== 0) {
-      const c = Math.cos(a.rotY);
-      const s = Math.sin(a.rotY);
-      lx = dx * c - dz * s;
-      lz = dx * s + dz * c;
+      lx = dx * a.cosR - dz * a.sinR;
+      lz = dx * a.sinR + dz * a.cosR;
     }
     const d = Math.max(Math.abs(lx) - a.hw, Math.abs(lz) - a.hd);
     if (d < minD) minD = d;
+    if (minD <= 0.0) return minD;
   }
 
   return minD;

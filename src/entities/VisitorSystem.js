@@ -86,35 +86,48 @@ export class VisitorSystem {
     this.visitors = [];
     this.pickables = [];
     this.occupiedBenches = new Set();
-    this.spawnTimer = 1.4;
-    this.maxVisitors = 46;
+    this.spawnTimer = 0.4;
+    this.maxVisitors = 500;
     this.nextSeed = 1;
 
     this.seedInitialVisitors();
   }
 
   seedInitialVisitors() {
-    // Every customer must enter through the queue and pay at the Ticket Counter!
-    // Place 14 visitors neatly spaced along the serpentine waiting queue (front guest pays immediately!)
-    for (let q = 0; q < 14; q++) {
+    // 1. Place 16 visitors neatly spaced along the serpentine waiting queue (front guest pays immediately!)
+    for (let q = 0; q < 16; q++) {
       const slotIdx = QUEUE_SLOTS.length - 1 - q * 2;
       if (slotIdx < 0) break;
       const slot = QUEUE_SLOTS[slotIdx];
       const v = this.spawnVisitor('queue', slot.x, slot.z, slotIdx);
       if (q === 0) {
         v.mode = 'paying';
-        v.payTimer = 0.6;
+        v.payTimer = 0.35;
       }
     }
 
-    // Place 3 new arrivals walking cleanly up the center parking entrance walkway
-    const parkStarts = [
-      [0, -101.2],
-      [-0.6, -104.2],
-      [0.6, -107.4]
-    ];
-    for (const [px, pz] of parkStarts) {
+    // 2. Place 8 new arrivals walking up the center parking entrance walkway
+    for (let k = 0; k < 8; k++) {
+      const px = k % 2 === 0 ? -0.65 : 0.65;
+      const pz = -100.5 - k * 1.45;
       this.spawnVisitor('parking', px, pz, 0);
+    }
+
+    // 3. Populate remaining paid visitors cleanly across all interior zoo walkways & habitats (500 total!)
+    const walkNodes = this.nav.nodes.filter((n) => n.z > -72);
+    const remaining = Math.max(0, this.maxVisitors - this.visitors.length);
+    for (let i = 0; i < remaining && walkNodes.length > 0; i++) {
+      const node = walkNodes[i % walkNodes.length];
+      const ang = ((i * 137.5) % 360) * (Math.PI / 180);
+      const jitterR = 0.45 + (i % 3) * 0.42;
+      const rawX = node.x + Math.cos(ang) * jitterR;
+      const rawZ = node.z + Math.sin(ang) * jitterR;
+      const safe = this.collisionWorld.resolveStatic(rawX, rawZ, 0.36);
+      const v = this.spawnVisitor('explore', safe.x, safe.z, 0);
+      v.currNode = node.id;
+      v.visitsDone = i % 4;
+      this.worldState.recordEntryPayment(this.worldState.ticketPrice);
+      this.assignNextZooDestination(v);
     }
   }
 
@@ -184,13 +197,13 @@ export class VisitorSystem {
       photosTaken: 0
     };
 
-    rig.root.traverse((obj) => {
-      if (obj.isMesh && obj !== rig.flashMesh) {
-        obj.userData.clickType = 'visitor';
-        obj.userData.visitorRef = visitor;
-        this.pickables.push(obj);
+    if (rig.torsoMesh && rig.headMesh) {
+      for (const m of [rig.torsoMesh, rig.headMesh]) {
+        m.userData.clickType = 'visitor';
+        m.userData.visitorRef = visitor;
+        this.pickables.push(m);
       }
-    });
+    }
 
     this.visitors.push(visitor);
     return visitor;
@@ -233,13 +246,17 @@ export class VisitorSystem {
       v.mode = 'shop_walk';
       v.isRunning = false;
     } else if (r < 0.90) {
-      // Go sit & rest on an available bench
-      const freeBenches = BENCH_SPOTS.map((b, idx) => ({ b, idx })).filter((item) => !this.occupiedBenches.has(item.idx));
-      if (freeBenches.length > 0) {
-        const pick = freeBenches[Math.floor(Math.random() * freeBenches.length)];
-        const nearNode = this.findNearestNavNode(pick.b.x, pick.b.z);
-        v.benchIdx = pick.idx;
-        this.occupiedBenches.add(pick.idx);
+      // Go sit & rest on an available bench (zero temporary array allocations)
+      const freeBenchIndices = [];
+      for (let bi = 0; bi < BENCH_SPOTS.length; bi++) {
+        if (!this.occupiedBenches.has(bi)) freeBenchIndices.push(bi);
+      }
+      if (freeBenchIndices.length > 0) {
+        const idx = freeBenchIndices[Math.floor(Math.random() * freeBenchIndices.length)];
+        const b = BENCH_SPOTS[idx];
+        const nearNode = this.findNearestNavNode(b.x, b.z);
+        v.benchIdx = idx;
+        this.occupiedBenches.add(idx);
         v.targetEnclosure = null;
         v.route = bfsPath(this.nav.nodes, v.currNode, nearNode);
         v.mode = 'explore_bench';
@@ -333,12 +350,13 @@ export class VisitorSystem {
 
     // Continuous crowd inflow from parking lot along central walkway
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors && parkingCount < 4) {
+    if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors && parkingCount < 8) {
       const startX = (Math.random() - 0.5) * 2.8;
       const startZ = -113 - Math.random() * 4;
       this.spawnVisitor('parking', startX, startZ, 0);
-      this.spawnTimer = 2.1 + Math.random() * 1.5;
+      this.spawnTimer = 0.35 + Math.random() * 0.35;
     }
+    const frameNow = performance.now();
 
     // Rank parking guests front-to-back so they approach the open doorway in an orderly line
     const parkingList = this.visitors
@@ -433,7 +451,7 @@ export class VisitorSystem {
             }
           } else {
             v.mode = 'paying';
-            v.payTimer = 0.45;
+            v.payTimer = 0.28;
             v.phoneBlend = 0;
           }
         }
@@ -812,18 +830,21 @@ export class VisitorSystem {
         v.x = res.x;
         v.z = res.z;
 
-        // Keep all walking visitors strictly on cobblestone roads, plazas & paved aprons (avoid grass!)
-        if (v.mode !== 'explore_bench' && distToPavedWalkways(v.x, v.z) > 0.08) {
-          const rp = nearestRoadPoint(v.x, v.z);
-          const dx = rp.x - v.x;
-          const dz = rp.z - v.z;
-          const d = Math.hypot(dx, dz) || 1;
-          const pull = Math.min(0.45, distToPavedWalkways(v.x, v.z));
-          v.x += (dx / d) * pull;
-          v.z += (dz / d) * pull;
+        // Keep walking visitors strictly on cobblestone roads, plazas & paved aprons (skip stationary viewers/talkers for 60 FPS!)
+        if (v.currentSpeed > 0.05 && v.mode !== 'explore_bench') {
+          const pDist = distToPavedWalkways(v.x, v.z);
+          if (pDist > 0.08) {
+            const rp = nearestRoadPoint(v.x, v.z);
+            const dx = rp.x - v.x;
+            const dz = rp.z - v.z;
+            const d = Math.hypot(dx, dz) || 1;
+            const pull = Math.min(0.45, pDist);
+            v.x += (dx / d) * pull;
+            v.z += (dz / d) * pull;
+          }
         }
       }
-      this.animateHuman(v, dt);
+      this.animateHuman(v, dt, frameNow);
     }
   }
 
@@ -837,19 +858,39 @@ export class VisitorSystem {
   }
 
   findNearbyIdlePartner(v) {
-    for (const other of this.visitors) {
-      if (other === v || other.mode !== 'viewing') continue;
-      const d = Math.hypot(other.x - v.x, other.z - v.z);
-      if (d > 0.7 && d < 2.2) return other;
+    const cs = this.collisionWorld.cellSize;
+    const cx = Math.floor(v.x / cs);
+    const cz = Math.floor(v.z / cs);
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gz = -1; gz <= 1; gz++) {
+        const bucket = this.collisionWorld.grid.get(((cx + gx + 512) << 12) | (cz + gz + 512));
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const other = bucket[k];
+          if (other === v || other.mode !== 'viewing') continue;
+          const d = Math.hypot(other.x - v.x, other.z - v.z);
+          if (d > 0.7 && d < 2.2) return other;
+        }
+      }
     }
     return null;
   }
 
   findNearbyParent(child) {
-    for (const other of this.visitors) {
-      if (other === child || other.isChild || other.mode !== 'viewing') continue;
-      const d = Math.hypot(other.x - child.x, other.z - child.z);
-      if (d > 0.5 && d < 2.8) return other;
+    const cs = this.collisionWorld.cellSize;
+    const cx = Math.floor(child.x / cs);
+    const cz = Math.floor(child.z / cs);
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gz = -1; gz <= 1; gz++) {
+        const bucket = this.collisionWorld.grid.get(((cx + gx + 512) << 12) | (cz + gz + 512));
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const other = bucket[k];
+          if (other === child || other.isChild || other.mode !== 'viewing') continue;
+          const d = Math.hypot(other.x - child.x, other.z - child.z);
+          if (d > 0.5 && d < 2.8) return other;
+        }
+      }
     }
     return null;
   }
@@ -918,7 +959,7 @@ export class VisitorSystem {
       const cz = Math.floor(v.z / cs);
       for (let gx = -1; gx <= 1; gx++) {
         for (let gz = -1; gz <= 1; gz++) {
-          const bucket = this.collisionWorld.grid.get(`${cx + gx},${cz + gz}`);
+          const bucket = this.collisionWorld.grid.get(((cx + gx + 512) << 12) | (cz + gz + 512));
           if (!bucket) continue;
           for (let k = 0; k < bucket.length; k++) {
             const other = bucket[k];
@@ -970,9 +1011,8 @@ export class VisitorSystem {
     return Math.hypot(v.x - prevX, v.z - prevZ);
   }
 
-  animateHuman(v, dt) {
+  animateHuman(v, dt, now = performance.now()) {
     const r = v.rig;
-    const now = performance.now();
 
     // Update smooth pose blend weights (zero abrupt snaps!)
     const isMoving = v.currentSpeed > 0.12;

@@ -66,11 +66,11 @@ class ZooTycoonApp {
     this.shopSystem = new ShopSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
+    this.populateAllZooHabitats();
     this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
 
-    this.populateAllZooHabitats();
     this.buildWorldInteractionRings();
   }
 

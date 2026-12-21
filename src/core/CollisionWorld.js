@@ -124,6 +124,29 @@ export class CollisionWorld {
     this.grid = new Map();
     this.extraAABBs = []; // Populated dynamically by ViewingCounterSystem
     this._tmpPos = { x: 0, z: 0 };
+
+    // Pre-bin static circles into an 8m spatial grid for O(1) lookups at 500+ visitors!
+    this.circleCellSize = 8;
+    this.circleGrid = new Map();
+    for (let i = 0; i < STATIC_CIRCLES.length; i++) {
+      const c = STATIC_CIRCLES[i];
+      const pad = c.r + 1.0;
+      const gx0 = Math.floor((c.x - pad) / this.circleCellSize);
+      const gx1 = Math.floor((c.x + pad) / this.circleCellSize);
+      const gz0 = Math.floor((c.z - pad) / this.circleCellSize);
+      const gz1 = Math.floor((c.z + pad) / this.circleCellSize);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const k = ((gx + 512) << 12) | (gz + 512);
+          let arr = this.circleGrid.get(k);
+          if (!arr) {
+            arr = [];
+            this.circleGrid.set(k, arr);
+          }
+          arr.push(c);
+        }
+      }
+    }
   }
 
   // Hard collision resolution for Manager or Visitor against all static world geometry & 4-sided perimeter walls
@@ -132,30 +155,42 @@ export class CollisionWorld {
     pos.x = THREE.MathUtils.clamp(x, ZOO_WALL_BOUNDS.minX + 0.8 + radius, ZOO_WALL_BOUNDS.maxX - 0.8 - radius);
     pos.z = THREE.MathUtils.clamp(z, ZOO_BOUNDS.minZ + 4, ZOO_WALL_BOUNDS.maxZ - 0.8 - radius);
 
-    for (const box of STATIC_AABBS) {
-      resolveAABB(pos, radius, box);
+    // Quick entrance/parking static AABB gate
+    if (pos.z < -70 || (pos.z > 46 && pos.z < 57 && pos.x > 58 && pos.x < 70)) {
+      for (let i = 0; i < STATIC_AABBS.length; i++) {
+        resolveAABB(pos, radius, STATIC_AABBS[i]);
+      }
     }
-    for (const box of this.extraAABBs) {
-      resolveAABB(pos, radius, box);
-    }
-
-    if (!options.ignoreQueueRails) {
-      for (const rail of QUEUE_RAIL_AABBS) {
-        resolveAABB(pos, radius, rail);
+    for (let i = 0; i < this.extraAABBs.length; i++) {
+      const box = this.extraAABBs[i];
+      if (Math.abs(pos.x - box.cx) < box.hw + radius && Math.abs(pos.z - box.cz) < box.hd + radius) {
+        resolveAABB(pos, radius, box);
       }
     }
 
-    for (const c of STATIC_CIRCLES) {
-      if (options.ignoreBenchIdx !== undefined && c.benchIdx === options.ignoreBenchIdx) {
-        continue;
+    if (!options.ignoreQueueRails && pos.z < -80 && pos.z > -101 && Math.abs(pos.x) < 10) {
+      for (let i = 0; i < QUEUE_RAIL_AABBS.length; i++) {
+        resolveAABB(pos, radius, QUEUE_RAIL_AABBS[i]);
       }
-      resolveCircle(pos, radius, c);
     }
 
-    // Water bodies
-    for (const w of WATER_BODIES) {
+    const nearbyCircles = this.circleGrid.get(((Math.floor(pos.x / this.circleCellSize) + 512) << 12) | (Math.floor(pos.z / this.circleCellSize) + 512));
+    if (nearbyCircles) {
+      for (let i = 0; i < nearbyCircles.length; i++) {
+        const c = nearbyCircles[i];
+        if (options.ignoreBenchIdx !== undefined && c.benchIdx === options.ignoreBenchIdx) {
+          continue;
+        }
+        resolveCircle(pos, radius, c);
+      }
+    }
+
+    // Water bodies (with cheap AABB reject)
+    for (let i = 0; i < WATER_BODIES.length; i++) {
+      const w = WATER_BODIES[i];
       const rx = w.rx * 0.96 + radius;
       const rz = w.rz * 0.96 + radius;
+      if (Math.abs(pos.x - w.x) >= rx || Math.abs(pos.z - w.z) >= rz) continue;
       const d = ellipseDist(pos.x, pos.z, w.x, w.z, rx, rz);
       if (d < 1.0 && d > 0.0001) {
         pos.x = w.x + ((pos.x - w.x) / d) * 1.005;
@@ -163,8 +198,9 @@ export class CollisionWorld {
       }
     }
 
-    // Enclosures
-    for (const enc of ENCLOSURE_SPECS) {
+    // Enclosures (with cheap AABB reject)
+    for (let i = 0; i < ENCLOSURE_SPECS.length; i++) {
+      const enc = ENCLOSURE_SPECS[i];
       if (enc.id === 'rabbit' && options.allowRabbitGate) {
         const d = ellipseDist(pos.x, pos.z, enc.center.x, enc.center.z, enc.rx, enc.rz);
         const nearGate = pos.x > 24.4 && pos.x < 28.6 && pos.z < -51.0 && pos.z > -56.2;
@@ -190,6 +226,7 @@ export class CollisionWorld {
 
       const rx = enc.rx + radius + 0.25;
       const rz = enc.rz + radius + 0.25;
+      if (Math.abs(pos.x - enc.center.x) >= rx || Math.abs(pos.z - enc.center.z) >= rz) continue;
       const d = ellipseDist(pos.x, pos.z, enc.center.x, enc.center.z, rx, rz);
       if (d < 1.0 && d > 0.0001) {
         pos.x = enc.center.x + ((pos.x - enc.center.x) / d) * 1.005;
@@ -234,7 +271,7 @@ export class CollisionWorld {
       if (a.skipDynamicCollision) continue;
       const cx = Math.floor(a.x / cs);
       const cz = Math.floor(a.z / cs);
-      const key = `${cx},${cz}`;
+      const key = ((cx + 512) << 12) | (cz + 512);
       let bucket = this.grid.get(key);
       if (!bucket) {
         bucket = [];
@@ -252,7 +289,7 @@ export class CollisionWorld {
 
       for (let ox = -1; ox <= 1; ox++) {
         for (let oz = -1; oz <= 1; oz++) {
-          const bucket = this.grid.get(`${cx + ox},${cz + oz}`);
+          const bucket = this.grid.get(((cx + ox + 512) << 12) | (cz + oz + 512));
           if (!bucket) continue;
 
           for (let k = 0; k < bucket.length; k++) {
