@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 import { getTerrainHeight, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
+import { batchStaticMeshes } from '../core/MeshBatcher.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -32,10 +33,34 @@ export class ShopSystem {
     this.collisionWorld = collisionWorld;
     this.shops = [];
     this.staffMeshes = [];
+    this.rootGroup = new THREE.Group();
+    this.rootGroup.name = 'shops_root';
+    this.scene.add(this.rootGroup);
+
+    // Hoisted shared materials across all 10 shops & interior products
+    this.mats = {
+      wood: new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b472d', roughness: 0.84 }),
+      stone: new THREE.MeshStandardMaterial({ map: this.textures.concrete, color: '#8a8e92', roughness: 0.88 }),
+      innerFloor: new THREE.MeshStandardMaterial({ color: '#4c3e32', roughness: 0.9 }),
+      glass: new THREE.MeshStandardMaterial({ color: '#cfeef9', transparent: true, opacity: 0.34, roughness: 0.08, depthWrite: false }),
+      skin: new THREE.MeshStandardMaterial({ color: '#d89f78', roughness: 0.65 }),
+      reg: new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.4 }),
+      bill: new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 }),
+      apron: new THREE.MeshStandardMaterial({
+        map: this.textures.pathColor,
+        bumpMap: this.textures.pathBump,
+        bumpScale: 0.03,
+        roughness: 0.88
+      }),
+      products: ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#a855f7'].map(
+        (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 })
+      )
+    };
 
     for (const spec of SHOP_SPECS) {
       this.buildShop(spec);
     }
+    batchStaticMeshes(this.rootGroup);
   }
 
   localToWorld(spec, lx, lz) {
@@ -55,16 +80,10 @@ export class ShopSystem {
 
     const wallMat = new THREE.MeshStandardMaterial({ color: spec.wallColor, roughness: 0.78 });
     const roofMat = new THREE.MeshStandardMaterial({ map: this.textures.shingles, color: spec.roofColor, roughness: 0.72 });
-    const woodMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b472d', roughness: 0.84 });
+    const woodMat = this.mats.wood;
     const accentMat = new THREE.MeshStandardMaterial({ color: spec.accentColor, roughness: 0.55 });
-    const stoneMat = new THREE.MeshStandardMaterial({ map: this.textures.concrete, color: '#8a8e92', roughness: 0.88 });
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: '#cfeef9',
-      transparent: true,
-      opacity: 0.34,
-      roughness: 0.08,
-      depthWrite: false
-    });
+    const stoneMat = this.mats.stone;
+    const glassMat = this.mats.glass;
 
     // 1. Foundation Plinth & Back/Side Walls (front +Z is open glass storefront!)
     const floor = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.16, d + 1.4), stoneMat);
@@ -89,14 +108,13 @@ export class ShopSystem {
     // Interior Dark Flooring
     const innerFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(w - 0.3, d - 0.3),
-      new THREE.MeshStandardMaterial({ color: '#4c3e32', roughness: 0.9 })
+      this.mats.innerFloor
     );
     innerFloor.rotation.x = -Math.PI / 2;
     innerFloor.position.set(0, 0.17, 0);
     grp.add(innerFloor);
 
     // 2. Interior Shelves & Stocked Products (visible through clear glass window!)
-    const prodColors = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#a855f7'];
     for (const shelfY of [1.15, 1.95]) {
       const shelf = new THREE.Mesh(new THREE.BoxGeometry(w - 0.9, 0.08, 0.48), woodMat);
       shelf.position.set(0, shelfY, -d * 0.5 + 0.48);
@@ -104,7 +122,7 @@ export class ShopSystem {
       const count = Math.floor((w - 1.2) / 0.46);
       for (let p = 0; p < count; p++) {
         const px = -((count - 1) * 0.22) + p * 0.44;
-        const pMat = new THREE.MeshStandardMaterial({ color: prodColors[(p + Math.round(shelfY * 3)) % prodColors.length], roughness: 0.5 });
+        const pMat = this.mats.products[(p + Math.round(shelfY * 3)) % this.mats.products.length];
         const item = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.24), pMat);
         item.position.set(px, shelfY + 0.2, -d * 0.5 + 0.48);
         grp.add(item);
@@ -113,15 +131,16 @@ export class ShopSystem {
 
     // 3. Staff Member standing inside behind the cashier counter
     const staff = new THREE.Group();
+    staff.userData.dynamic = true;
     const shirtMat = new THREE.MeshStandardMaterial({ color: spec.staffShirt, roughness: 0.75 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#d89f78', roughness: 0.65 });
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.55, 10), shirtMat);
+    const skinMat = this.mats.skin;
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.15, 0.55, 8), shirtMat);
     torso.position.y = 1.18;
     staff.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), skinMat);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), skinMat);
     head.position.y = 1.62;
     staff.add(head);
-    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10), accentMat);
+    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 8), accentMat);
     visor.position.y = 1.71;
     staff.add(visor);
     staff.position.set(0, 0.16, 0.18);
@@ -131,7 +150,7 @@ export class ShopSystem {
     // 4. Front Service Counter, Cash Register & Clear Glass Upper Window
     const counterBase = new THREE.Mesh(new THREE.BoxGeometry(w - 0.4, 1.08, 0.56), woodMat);
     counterBase.position.set(0, 0.7, d * 0.5 - 0.25);
-    counterBase.castShadow = true;
+    counterBase.castShadow = false;
     grp.add(counterBase);
 
     const counterTop = new THREE.Mesh(new THREE.BoxGeometry(w - 0.2, 0.1, 0.75), accentMat);
@@ -139,7 +158,7 @@ export class ShopSystem {
     grp.add(counterTop);
 
     // Cash Register
-    const reg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.38), new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.4 }));
+    const reg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.38), this.mats.reg);
     reg.position.set(-w * 0.22, 1.46, d * 0.5 - 0.18);
     grp.add(reg);
 
@@ -149,12 +168,13 @@ export class ShopSystem {
     grp.add(frontGlass);
 
     // Physical Cash Stacks on Counter + Floating Cash Badge Sprite
-    const billMat = new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 });
+    const billMat = this.mats.bill;
     const stacks = [];
     for (let i = 0; i < 4; i++) {
       const st = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.26), billMat);
       st.position.set(0.25 + i * 0.18, 1.36, d * 0.5 - 0.05);
       st.visible = false;
+      st.userData.dynamic = true;
       grp.add(st);
       stacks.push(st);
     }
@@ -194,7 +214,7 @@ export class ShopSystem {
 
     grp.position.set(spec.center.x, getTerrainHeight(spec.center.x, spec.center.z), spec.center.z);
     grp.rotation.y = spec.rotY;
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
 
     // Compute world queue slots & manager collect spot directly on paved front apron (+Z local)
     const queueSlots = [
@@ -206,18 +226,13 @@ export class ShopSystem {
     const serviceSpot = this.localToWorld(spec, 0.0, d * 0.5 + 1.15);
 
     // Paved Cobblestone Front Queue Pad + Connector Walkway joining the Shop straight to the Road!
-    const apronMat = new THREE.MeshStandardMaterial({
-      map: this.textures.pathColor,
-      bumpMap: this.textures.pathBump,
-      bumpScale: 0.03,
-      roughness: 0.88
-    });
+    const apronMat = this.mats.apron;
     const apronWorld = this.localToWorld(spec, 0, d * 0.5 + 1.55);
     const shopApron = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.075, 2.8), apronMat);
     shopApron.position.set(apronWorld.x, 0.058, apronWorld.z);
     shopApron.rotation.y = spec.rotY;
     shopApron.receiveShadow = true;
-    this.scene.add(shopApron);
+    this.rootGroup.add(shopApron);
     registerPavedApron(apronWorld.x, apronWorld.z, (w + 0.8) * 0.5, 1.45, spec.rotY);
 
     const roadPt = nearestRoadPoint(apronWorld.x, apronWorld.z);
@@ -228,7 +243,7 @@ export class ShopSystem {
       conn.position.set((apronWorld.x + roadPt.x) * 0.5, 0.054, (apronWorld.z + roadPt.z) * 0.5);
       conn.rotation.y = connYaw;
       conn.receiveShadow = true;
-      this.scene.add(conn);
+      this.rootGroup.add(conn);
       registerPavedApron((apronWorld.x + roadPt.x) * 0.5, (apronWorld.z + roadPt.z) * 0.5, 1.65, (connLen + 1.2) * 0.5, connYaw);
     }
 

@@ -640,19 +640,19 @@ export class VegetationSystem {
       bud.rotateX(Math.PI);
       bud.translate(0, 0.46, 0);
       petals.push(bud);
-      // Inner whorl (5 cupped petals)
-      for (let p = 0; p < 5; p++) {
-        const pt = new THREE.SphereGeometry(0.044, 6, 5, 0, Math.PI * 0.72, 0.2, Math.PI * 0.65);
+      // Inner whorl (4 cupped petals)
+      for (let p = 0; p < 4; p++) {
+        const pt = new THREE.SphereGeometry(0.044, 4, 3, 0, Math.PI * 0.72, 0.2, Math.PI * 0.65);
         pt.scale(1.0, 1.25, 0.65);
         pt.rotateX(-0.32);
-        pt.rotateY((p / 5) * Math.PI * 2);
-        pt.translate(Math.sin((p / 5) * Math.PI * 2) * 0.025, 0.46, Math.cos((p / 5) * Math.PI * 2) * 0.025);
+        pt.rotateY((p / 4) * Math.PI * 2);
+        pt.translate(Math.sin((p / 4) * Math.PI * 2) * 0.025, 0.46, Math.cos((p / 4) * Math.PI * 2) * 0.025);
         petals.push(pt);
       }
-      // Outer whorl (6 open petals)
-      for (let p = 0; p < 6; p++) {
-        const ang = (p / 6) * Math.PI * 2 + 0.3;
-        const pt = new THREE.SphereGeometry(0.056, 6, 5, 0, Math.PI * 0.8, 0.2, Math.PI * 0.68);
+      // Outer whorl (5 open petals)
+      for (let p = 0; p < 5; p++) {
+        const ang = (p / 5) * Math.PI * 2 + 0.3;
+        const pt = new THREE.SphereGeometry(0.056, 4, 3, 0, Math.PI * 0.8, 0.2, Math.PI * 0.68);
         pt.scale(1.05, 1.15, 0.6);
         pt.rotateX(-0.62);
         pt.rotateY(ang);
@@ -681,16 +681,15 @@ export class VegetationSystem {
       foliage.push(stem);
 
       const petals = [];
-      // 3 concentric ruffled rings
+      // 2 concentric ruffled rings (lightweight & lush!)
       const rings = [
-        { count: 9, r: 0.048, y: 0.325, tilt: 0.85, s: 0.036 },
-        { count: 7, r: 0.030, y: 0.345, tilt: 0.45, s: 0.032 },
-        { count: 5, r: 0.014, y: 0.360, tilt: 0.18, s: 0.026 }
+        { count: 6, r: 0.048, y: 0.325, tilt: 0.85, s: 0.038 },
+        { count: 4, r: 0.024, y: 0.350, tilt: 0.35, s: 0.032 }
       ];
       for (const ring of rings) {
         for (let i = 0; i < ring.count; i++) {
           const ang = (i / ring.count) * Math.PI * 2 + ring.r * 9;
-          const pt = new THREE.SphereGeometry(ring.s, 5, 4);
+          const pt = new THREE.SphereGeometry(ring.s, 4, 3);
           pt.scale(1.15, 0.72, 0.85);
           pt.rotateX(ring.tilt);
           pt.rotateY(ang);
@@ -719,10 +718,10 @@ export class VegetationSystem {
       }
 
       const petals = [];
-      for (let p = 0; p < 6; p++) {
-        const ang = (p / 6) * Math.PI * 2;
+      for (let p = 0; p < 5; p++) {
+        const ang = (p / 5) * Math.PI * 2;
         const r = p % 2 === 0 ? 0.026 : 0.032;
-        const pt = new THREE.SphereGeometry(0.048, 6, 5, 0, Math.PI * 0.78, 0.15, Math.PI * 0.75);
+        const pt = new THREE.SphereGeometry(0.048, 4, 3, 0, Math.PI * 0.78, 0.15, Math.PI * 0.75);
         pt.scale(0.85, 1.45, 0.55);
         pt.rotateX(-0.22);
         pt.rotateY(ang);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ENCLOSURE_SPECS, distToCurvedRoads, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
+import { batchStaticMeshes } from '../core/MeshBatcher.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -30,12 +31,28 @@ export class ViewingCounterSystem {
     this.worldState = worldState;
     this.collisionWorld = collisionWorld;
     this.counters = new Map(); // enclosureId -> visual & spatial record
+    this.rootGroup = new THREE.Group();
+    this.rootGroup.name = 'viewing_counters_root';
+    this.scene.add(this.rootGroup);
+
+    // Hoisted shared materials across all 45 viewing counters (cuts ~450 redundant materials!)
+    this.mats = {
+      wood: new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#7d5336', roughness: 0.84 }),
+      trim: new THREE.MeshStandardMaterial({ color: '#ece6d8', roughness: 0.6 }),
+      roof: new THREE.MeshStandardMaterial({ map: this.textures.shingles, roughness: 0.78 }),
+      glass: new THREE.MeshStandardMaterial({ color: '#a5d8ea', transparent: true, opacity: 0.55, roughness: 0.1 }),
+      post: new THREE.MeshStandardMaterial({ color: '#1b5f73', metalness: 0.6, roughness: 0.35 }),
+      rope: new THREE.MeshStandardMaterial({ color: '#e3a634', roughness: 0.5 }),
+      bill: new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 }),
+      pad: new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 })
+    };
 
     for (const spec of ENCLOSURE_SPECS) {
       if (spec.viewingCounter) {
         this.createViewingCounterForEnclosure(spec);
       }
     }
+    batchStaticMeshes(this.rootGroup);
   }
 
   createViewingCounterForEnclosure(spec) {
@@ -44,12 +61,12 @@ export class ViewingCounterSystem {
     if (!vc || !state) return;
 
     const grp = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#7d5336', roughness: 0.84 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: '#ece6d8', roughness: 0.6 });
-    const roofMat = new THREE.MeshStandardMaterial({ map: this.textures.shingles, roughness: 0.78 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#a5d8ea', transparent: true, opacity: 0.55, roughness: 0.1 });
-    const postMat = new THREE.MeshStandardMaterial({ color: '#1b5f73', metalness: 0.6, roughness: 0.35 });
-    const ropeMat = new THREE.MeshStandardMaterial({ color: '#e3a634', roughness: 0.5 });
+    const woodMat = this.mats.wood;
+    const trimMat = this.mats.trim;
+    const roofMat = this.mats.roof;
+    const glassMat = this.mats.glass;
+    const postMat = this.mats.post;
+    const ropeMat = this.mats.rope;
 
     // 1. 3D Timber & Glass Viewing Kiosk
     const bx = vc.boothPos.x;
@@ -71,7 +88,7 @@ export class ViewingCounterSystem {
       for (const pz of [-0.56, 0.56]) {
         const col = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 0.12), woodMat);
         col.position.set(px, 1.72, pz);
-        col.castShadow = true;
+        col.castShadow = false;
         booth.add(col);
       }
     }
@@ -79,7 +96,7 @@ export class ViewingCounterSystem {
     // Counter ledge facing south (+Z)
     const ledge = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.45), trimMat);
     ledge.position.set(0, 1.16, 0.72);
-    ledge.castShadow = true;
+    ledge.castShadow = false;
     booth.add(ledge);
 
     // Pitched shingle roof
@@ -100,16 +117,18 @@ export class ViewingCounterSystem {
     const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 });
     const sign = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.66, 0.1), signMat);
     sign.position.set(0, 2.38, 0.74);
+    sign.userData.dynamic = true;
     booth.add(sign);
 
     // Physical Cash Tray & Stacks on counter ledge
-    const billMat = new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 });
+    const billMat = this.mats.bill;
     const stacks = [];
     for (let i = 0; i < 4; i++) {
       const s = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.28), billMat);
       s.position.set(-0.26 + i * 0.17, 1.26, 0.72);
-      s.castShadow = true;
+      s.castShadow = false;
       s.visible = false;
+      s.userData.dynamic = true;
       booth.add(s);
       stacks.push(s);
     }
@@ -139,7 +158,7 @@ export class ViewingCounterSystem {
     const connMidZ = (bz + roadPt.z) * 0.5;
     const connLen = Math.max(1.2, Math.hypot(roadPt.x - bx, roadPt.z - bz));
     const connYaw = Math.atan2(roadPt.x - bx, roadPt.z - bz);
-    const padMat = new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 });
+    const padMat = this.mats.pad;
     const boothConn = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.07, connLen + 1.2), padMat);
     boothConn.position.set(connMidX, 0.055, connMidZ);
     boothConn.rotation.y = connYaw;
@@ -382,7 +401,7 @@ export class ViewingCounterSystem {
       for (const offset of [-railLen * 0.5, 0, railLen * 0.5]) {
         const p = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.82, 8), postMat);
         p.position.set(isHorizontal ? railX + offset : railX, 0.41, isHorizontal ? railZ : railZ + offset);
-        p.castShadow = true;
+        p.castShadow = false;
         grp.add(p);
       }
     }
@@ -398,7 +417,7 @@ export class ViewingCounterSystem {
       });
     }
 
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
     this.counters.set(spec.id, {
       spec,
       vc,

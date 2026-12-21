@@ -74,47 +74,47 @@ export class VisitorFactory {
   constructor() {
     this.fabricCache = new Map();
     this.solidCache = new Map();
-    // Pre-build reusable anatomical human geometries (shared across all 200 NPCs for 60 FPS!)
-    this.headGeo = new THREE.SphereGeometry(0.118, 12, 10);
+    // Pre-build lightweight anatomical human geometries (shared across all 200 NPCs for locked 60 FPS!)
+    this.headGeo = new THREE.SphereGeometry(0.118, 8, 6);
     this.headGeo.scale(0.86, 1.06, 0.95);
-    this.jawGeo = new THREE.SphereGeometry(0.072, 10, 8);
+    this.jawGeo = new THREE.SphereGeometry(0.072, 6, 4);
     this.jawGeo.scale(0.92, 0.72, 0.98);
-    this.pelvisGeo = new THREE.SphereGeometry(0.16, 10, 8);
+    this.pelvisGeo = new THREE.SphereGeometry(0.16, 6, 5);
     this.pelvisGeo.scale(1.04, 0.72, 0.76);
-    this.skirtGeo = new THREE.CylinderGeometry(0.148, 0.23, 0.34, 12);
-    this.collarGeo = new THREE.TorusGeometry(0.064, 0.016, 6, 12);
+    this.skirtGeo = new THREE.CylinderGeometry(0.148, 0.23, 0.34, 8);
+    this.collarGeo = new THREE.TorusGeometry(0.064, 0.016, 4, 8);
     this.collarGeo.rotateX(Math.PI / 2);
     this.packGeo = new THREE.BoxGeometry(0.24, 0.34, 0.13);
     this.bagGeo = new THREE.BoxGeometry(0.08, 0.18, 0.22);
     this.browGeo = new THREE.BoxGeometry(0.028, 0.007, 0.01);
     this.mouthGeo = new THREE.BoxGeometry(0.042, 0.008, 0.012);
     this.bridgeGeo = new THREE.BoxGeometry(0.11, 0.024, 0.02);
-    this.capDomeGeo = new THREE.SphereGeometry(0.118, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    this.capBrimGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.014, 10, 1, false, -0.9, 1.8);
-    this.hatBrimGeo = new THREE.CylinderGeometry(0.21, 0.22, 0.022, 12);
-    this.hatCrownGeo = new THREE.CylinderGeometry(0.105, 0.115, 0.095, 10);
-    this.hairCapGeo = new THREE.SphereGeometry(0.116, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    this.capDomeGeo = new THREE.SphereGeometry(0.118, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    this.capBrimGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.014, 7, 1, false, -0.9, 1.8);
+    this.hatBrimGeo = new THREE.CylinderGeometry(0.21, 0.22, 0.022, 8);
+    this.hatCrownGeo = new THREE.CylinderGeometry(0.105, 0.115, 0.095, 7);
+    this.hairCapGeo = new THREE.SphereGeometry(0.116, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.62);
     this.hairCapGeo.scale(0.92, 1.04, 0.98);
-    this.bunGeo = new THREE.SphereGeometry(0.062, 8, 6);
-    this.backHairGeo = new THREE.CylinderGeometry(0.105, 0.118, 0.19, 8);
+    this.bunGeo = new THREE.SphereGeometry(0.062, 6, 4);
+    this.backHairGeo = new THREE.CylinderGeometry(0.105, 0.118, 0.19, 6);
     this.backHairGeo.scale(0.9, 1, 0.65);
-    this.shoulderCapGeo = new THREE.SphereGeometry(0.05, 8, 8);
+    this.shoulderCapGeo = new THREE.SphereGeometry(0.05, 6, 4);
     this.shoulderCapGeo.scale(0.95, 1.0, 0.92);
-    this.handGeo = new THREE.SphereGeometry(0.032, 8, 6);
+    this.handGeo = new THREE.SphereGeometry(0.032, 5, 4);
     this.handGeo.scale(0.76, 1.22, 0.62);
     this.carryBagGeo = new THREE.BoxGeometry(0.14, 0.19, 0.09);
-    this.cupBodyGeo = new THREE.CylinderGeometry(0.038, 0.028, 0.12, 8);
-    this.cupLidGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.018, 8);
-    this.coneGeo = new THREE.ConeGeometry(0.032, 0.11, 7);
+    this.cupBodyGeo = new THREE.CylinderGeometry(0.038, 0.028, 0.12, 6);
+    this.cupLidGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.018, 6);
+    this.coneGeo = new THREE.ConeGeometry(0.032, 0.11, 5);
     this.coneGeo.rotateX(Math.PI);
-    this.scoopGeo = new THREE.SphereGeometry(0.038, 8, 6);
+    this.scoopGeo = new THREE.SphereGeometry(0.038, 5, 4);
     this.snackGeo = new THREE.BoxGeometry(0.09, 0.12, 0.07);
 
     this.neckGeo = createLatheProfile([
       [0.058, 0.0],
       [0.050, 0.05],
       [0.048, 0.105]
-    ], 12);
+    ], 7);
 
     // Sculpted anatomical torso (hips -> waist -> ribcage -> tapered shoulder slope)
     this.torsoGeo = createLatheProfile([
@@ -127,7 +127,7 @@ export class VisitorFactory {
       [0.115, 0.47],
       [0.056, 0.485],
       [0.001, 0.488]
-    ], 16);
+    ], 9);
 
     // Safari vest silhouette wrapping smoothly over torso
     this.vestGeo = createLatheProfile([
@@ -139,7 +139,7 @@ export class VisitorFactory {
       [0.182, 0.44],
       [0.118, 0.468],
       [0.088, 0.472]
-    ], 16);
+    ], 9);
 
     // Sculpted limbs (origin at top pivot, extending downward along -Y)
     this.upperArmGeo = createLatheProfile([
@@ -149,7 +149,7 @@ export class VisitorFactory {
       [0.044, -0.14],
       [0.037, -0.265],
       [0.001, -0.275]
-    ], 12);
+    ], 7);
 
     this.foreArmGeo = createLatheProfile([
       [0.001, 0.018],
@@ -158,7 +158,7 @@ export class VisitorFactory {
       [0.032, -0.16],
       [0.025, -0.248],
       [0.001, -0.255]
-    ], 12);
+    ], 7);
 
     this.thighGeo = createLatheProfile([
       [0.001, 0.03],
@@ -167,7 +167,7 @@ export class VisitorFactory {
       [0.064, -0.23],
       [0.051, -0.405],
       [0.001, -0.415]
-    ], 12);
+    ], 7);
 
     this.shinGeo = createLatheProfile([
       [0.001, 0.02],
@@ -176,21 +176,21 @@ export class VisitorFactory {
       [0.047, -0.21],
       [0.035, -0.385],
       [0.001, -0.395]
-    ], 12);
+    ], 7);
 
     // Rounded shoe & sole
-    this.shoeGeo = new THREE.CapsuleGeometry(0.041, 0.095, 6, 10);
+    this.shoeGeo = new THREE.CapsuleGeometry(0.041, 0.095, 3, 6);
     this.shoeGeo.rotateX(Math.PI / 2);
     this.shoeGeo.scale(1.02, 0.72, 1.0);
 
-    this.soleGeo = new THREE.CapsuleGeometry(0.043, 0.098, 4, 10);
+    this.soleGeo = new THREE.CapsuleGeometry(0.043, 0.098, 2, 6);
     this.soleGeo.rotateX(Math.PI / 2);
     this.soleGeo.scale(1.04, 0.25, 1.02);
 
-    this.earGeo = new THREE.SphereGeometry(0.02, 8, 8);
+    this.earGeo = new THREE.SphereGeometry(0.02, 5, 4);
     this.earGeo.scale(0.55, 1.25, 0.75);
 
-    this.contactShadowGeo = new THREE.CircleGeometry(0.25, 16);
+    this.contactShadowGeo = new THREE.CircleGeometry(0.25, 10);
     this.contactShadowGeo.rotateX(-Math.PI / 2);
     this.contactShadowMat = new THREE.MeshBasicMaterial({
       map: createContactShadowTexture(),
@@ -202,9 +202,9 @@ export class VisitorFactory {
       polygonOffsetUnits: -2
     });
 
-    this.eyeScleraGeo = new THREE.SphereGeometry(0.017, 8, 8);
-    this.eyeIrisGeo = new THREE.SphereGeometry(0.011, 8, 8);
-    this.noseGeo = new THREE.ConeGeometry(0.016, 0.042, 6);
+    this.eyeScleraGeo = new THREE.SphereGeometry(0.017, 5, 4);
+    this.eyeIrisGeo = new THREE.SphereGeometry(0.011, 5, 4);
+    this.noseGeo = new THREE.ConeGeometry(0.016, 0.042, 4);
     this.phoneGeo = new THREE.BoxGeometry(0.055, 0.105, 0.01);
     this.phoneScreenGeo = new THREE.PlaneGeometry(0.046, 0.09);
     this.camBodyGeo = new THREE.BoxGeometry(0.11, 0.075, 0.055);
@@ -236,7 +236,7 @@ export class VisitorFactory {
     return this.solidCache.get(key);
   }
 
-  createHuman(seedIdx, { castFullShadows = seedIdx <= 50 } = {}) {
+  createHuman(seedIdx, { castFullShadows = seedIdx <= 28 } = {}) {
     // Determine demographic: ~30% Female, ~40% Male, ~30% Child (boy/girl)
     const mod = seedIdx % 10;
     const isChild = mod === 1 || mod === 5 || mod === 8;

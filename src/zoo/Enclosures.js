@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ENCLOSURE_SPECS, distToCurvedRoads, getTerrainHeight } from './ZooLayout.js';
+import { batchStaticMeshes } from '../core/MeshBatcher.js';
 
 export class EnclosureSystem {
   constructor(scene, textures) {
@@ -56,9 +57,15 @@ export class EnclosureSystem {
       opacity: 0.24
     });
 
+    this.rootGroup = new THREE.Group();
+    this.rootGroup.name = 'enclosures_root';
+    this.scene.add(this.rootGroup);
+
     for (const spec of ENCLOSURE_SPECS) {
       this.buildEnclosure(spec);
     }
+    // Collapse thousands of static fence posts/curbs/panels/rails into ~12 batched draw calls!
+    batchStaticMeshes(this.rootGroup);
   }
 
   buildEnclosure(spec) {
@@ -153,18 +160,18 @@ export class EnclosureSystem {
         const meshPanel = new THREE.Mesh(new THREE.PlaneGeometry(segLen, wallHeight - 0.38), this.meshFenceMat);
         meshPanel.position.set(midX, 0.38 + (wallHeight - 0.38) * 0.5, midZ);
         meshPanel.rotation.y = yaw;
-        meshPanel.castShadow = true;
+        meshPanel.castShadow = false;
         grp.add(meshPanel);
 
         const topRail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.12, 0.16), this.postMat);
         topRail.position.set(midX, wallHeight, midZ);
         topRail.rotation.y = yaw;
-        topRail.castShadow = true;
+        topRail.castShadow = false;
         grp.add(topRail);
 
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, wallHeight + 0.12, 0.18), this.postMat);
         post.position.set(p1.x, (wallHeight + 0.12) * 0.5, p1.z);
-        post.castShadow = true;
+        post.castShadow = false;
         grp.add(post);
       } else {
         // Solid Concrete Privacy Wall with Coping Cap & Pilaster Posts (zero Z-fighting!)
@@ -178,13 +185,13 @@ export class EnclosureSystem {
         const cap = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.16, 0.52), this.capMat);
         cap.position.set(midX, wallHeight + 0.08, midZ);
         cap.rotation.y = yaw;
-        cap.castShadow = true;
+        cap.castShadow = false;
         grp.add(cap);
 
         const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.48, wallHeight + 0.18, 0.48), this.capMat);
         pilaster.position.set(p1.x, (wallHeight + 0.18) * 0.5, p1.z);
         pilaster.rotation.y = yaw;
-        pilaster.castShadow = true;
+        pilaster.castShadow = false;
         grp.add(pilaster);
       }
     }
@@ -294,7 +301,7 @@ export class EnclosureSystem {
 
     this.feedSpots.set(spec.id, feedPositions);
     this.enclosureGroups.set(spec.id, grp);
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
   }
 
   createHayTrough(x, z) {
@@ -655,6 +662,7 @@ export class EnclosureSystem {
     );
     waterDisc.rotation.x = -Math.PI / 2;
     waterDisc.position.y = 0.29;
+    waterDisc.userData.dynamic = true;
     bowlGrp.add(waterDisc);
     this.rabbitWaterDisc = waterDisc;
     bowlGrp.position.set(bowlX, 0.02, bowlZ);
@@ -673,6 +681,7 @@ export class EnclosureSystem {
     feedGrp.add(tray);
 
     const foodContentGrp = new THREE.Group();
+    foodContentGrp.userData.dynamic = true;
     feedGrp.add(foodContentGrp);
     this.rabbitFoodGroup = foodContentGrp;
 
@@ -716,6 +725,7 @@ export class EnclosureSystem {
       m.scale.set(1.3, 0.35, 1.1);
       m.position.set(mx, 0.07, mz);
       m.visible = false;
+      m.userData.dynamic = true;
       grp.add(m);
       this.rabbitMessItems.push(m);
     }
@@ -753,7 +763,7 @@ export class EnclosureSystem {
     grp.add(info);
 
     this.enclosureGroups.set(spec.id, grp);
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
   }
 
   updateRabbitCareVisuals(care) {

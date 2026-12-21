@@ -15,6 +15,7 @@ import {
   sampleTrackAtDist,
   wrapTrackS
 } from './TrainLayout.js';
+import { batchStaticMeshes } from '../core/MeshBatcher.js';
 
 function makeCanvasSign(title, subtitle, bg = '#163829', border = '#d9a441', w = 512, h = 148) {
   const c = document.createElement('canvas');
@@ -229,9 +230,14 @@ export class SafariTrainSystem {
       })
     };
 
+    this.staticRoot = new THREE.Group();
+    this.staticRoot.name = 'train_static_root';
+    this.scene.add(this.staticRoot);
+
     this.buildRailwayTrack();
     this.buildLevelCrossings();
     this.buildStations();
+    batchStaticMeshes(this.staticRoot);
     this.buildTrains();
   }
 
@@ -377,12 +383,13 @@ export class SafariTrainSystem {
           });
           const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), lMat);
           lamp.position.set(sideX + lx, 2.05, sideZ + 0.05);
+          lamp.userData.dynamic = true;
           grp.add(lamp);
           lamps.push({ mat: lMat, phase: lx < 0 ? 0 : Math.PI });
         }
       }
 
-      this.scene.add(grp);
+      this.staticRoot.add(grp);
       this.crossings.push({ ...c, lamps, active: false });
     }
   }
@@ -540,10 +547,12 @@ export class SafariTrainSystem {
       const signCtx = signCanvas.getContext('2d');
       const bSign = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.72, 0.1), cashSignMat);
       bSign.position.set(0, 2.38, 0.86);
+      bSign.userData.dynamic = true;
       booth.add(bSign);
 
       // Visible stacked cash bundle on the booth ledge showing uncollected train ticket money!
       const cashGroup = new THREE.Group();
+      cashGroup.userData.dynamic = true;
       cashGroup.position.set(0.45, 1.25, 0.72);
       const billMat = new THREE.MeshStandardMaterial({ color: '#45a858', roughness: 0.6 });
       for (let b = 0; b < 6; b++) {
@@ -598,7 +607,7 @@ export class SafariTrainSystem {
       pad.receiveShadow = true;
       grp.add(pad);
 
-      this.scene.add(grp);
+      this.staticRoot.add(grp);
       this.stationVisuals.set(st.id, {
         st,
         cashGroup,
@@ -743,11 +752,13 @@ export class SafariTrainSystem {
     for (const side of [-1, 1]) {
       const rodBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 3.12), this.mats.wheelRim);
       rodBar.position.set(side * 1.04, wheelRadius + 0.1, 0.05);
+      rodBar.userData.dynamic = true;
       grp.add(rodBar);
       rods.push({ mesh: rodBar, side, baseX: side * 1.04, baseY: wheelRadius });
 
       for (const wz of wheelZ) {
         const wGrp = new THREE.Group();
+        wGrp.userData.dynamic = true;
         wGrp.position.set(side * 0.86, wheelRadius + TRAIN_RAIL_TOP_Y - 0.16, wz);
 
         const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.11, 16), this.mats.wheelRim);
@@ -772,6 +783,7 @@ export class SafariTrainSystem {
     // Small steam stack anchor for world-space rising steam puffs
     const stackTip = new THREE.Object3D();
     stackTip.position.set(0, 3.08, 2.38);
+    stackTip.userData.dynamic = true;
     grp.add(stackTip);
 
     // Pre-allocate lightweight steam puff meshes for this locomotive
@@ -784,6 +796,9 @@ export class SafariTrainSystem {
       this.scene.add(mesh);
       steamPuffs.push({ mesh, mat, age: i * 0.25, maxAge: 2.6, active: false, vx: 0, vy: 0, vz: 0 });
     }
+
+    // Batch static locomotive body/brass/boiler parts into ~10 draw calls!
+    batchStaticMeshes(grp);
 
     return { grp, wheels, rods, stackTip, steamPuffs, wheelAngle: 0, steamTimer: 0 };
   }
@@ -876,6 +891,7 @@ export class SafariTrainSystem {
       const doorArr = side > 0 ? leftDoors : rightDoors;
       for (const dSide of [-1, 1]) {
         const doorLeaf = new THREE.Group();
+        doorLeaf.userData.dynamic = true;
         const baseZ = dSide * 0.26;
         doorLeaf.position.set(side * (halfW - 0.02), 1.6, baseZ);
 
@@ -940,6 +956,7 @@ export class SafariTrainSystem {
       grp.add(bogie);
       for (const side of [-1, 1]) {
         const wGrp = new THREE.Group();
+        wGrp.userData.dynamic = true;
         wGrp.position.set(side * 0.78, wheelRadius + TRAIN_RAIL_TOP_Y - 0.16, bogieZ);
         const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.09, 14), this.mats.wheelRim);
         rim.rotation.z = Math.PI / 2;
@@ -954,6 +971,9 @@ export class SafariTrainSystem {
         wheels.push({ mesh: wGrp, radius: wheelRadius });
       }
     }
+
+    // Batch static coach frame, pillars, benches, glass & roof into ~10 draw calls!
+    batchStaticMeshes(grp);
 
     return { grp, wheels, leftDoors, rightDoors, seats, coachLen };
   }
@@ -1059,10 +1079,9 @@ export class SafariTrainSystem {
     return { x: localDoor.x, z: localDoor.z };
   }
 
-  // Compute exact seat world transform (position & outward-facing yaw) so passengers remain glued to moving coaches!
+  // Compute exact seat world transform (matrixWorld already refreshed once per frame in applyTrainTransform!)
   getSeatWorldTransform(seatRef, outPos) {
     const { coach, seat } = seatRef;
-    coach.grp.updateMatrixWorld(true);
     outPos.copy(seat.localPos);
     coach.grp.localToWorld(outPos);
     return {
@@ -1265,20 +1284,17 @@ export class SafariTrainSystem {
   }
 
   applyTrainTransform(train, dt) {
-    const cars = [
-      { obj: train.loco.grp, offset: train.carOffsets[0], halfBogie: 1.55, isLoco: true },
-      ...train.coaches.map((c, idx) => ({
-        obj: c.grp,
-        offset: train.carOffsets[idx + 1],
-        halfBogie: 1.65,
-        coach: c
-      }))
-    ];
+    // Update locomotive + 3 coaches directly (zero per-frame array allocation, single matrixWorld sync per car!)
+    for (let idx = -1; idx < train.coaches.length; idx++) {
+      const isLoco = idx === -1;
+      const coach = isLoco ? null : train.coaches[idx];
+      const obj = isLoco ? train.loco.grp : coach.grp;
+      const offset = train.carOffsets[idx + 1];
+      const halfBogie = isLoco ? 1.55 : 1.65;
 
-    for (const car of cars) {
-      const carS = wrapTrackS(train.s + car.offset);
-      const front = sampleTrackAtDist(carS + car.halfBogie, this._tmpFront);
-      const rear = sampleTrackAtDist(carS - car.halfBogie, this._tmpRear);
+      const carS = wrapTrackS(train.s + offset);
+      const front = sampleTrackAtDist(carS + halfBogie, this._tmpFront);
+      const rear = sampleTrackAtDist(carS - halfBogie, this._tmpRear);
       const mid = sampleTrackAtDist(carS, this._tmpSamp);
 
       const mx = (front.x + rear.x) * 0.5;
@@ -1287,15 +1303,15 @@ export class SafariTrainSystem {
       const baseY = getTerrainHeight(mx, mz);
       // Subtle realistic vertical suspension heave synced to rail joints while moving
       const heave = train.speed > 0.2
-        ? Math.sin(train.s * 0.95 + car.offset * 0.5) * 0.012 * Math.min(1, train.speed / 6)
+        ? Math.sin(train.s * 0.95 + offset * 0.5) * 0.012 * Math.min(1, train.speed / 6)
         : 0;
       const roll = THREE.MathUtils.clamp(-mid.curvature * train.speed * train.speed * 0.018, -0.055, 0.055);
 
-      car.obj.position.set(mx, baseY + 0.16 + heave, mz);
-      car.obj.rotation.set(0, yaw, roll);
+      obj.position.set(mx, baseY + 0.16 + heave, mz);
+      obj.rotation.set(0, yaw, roll);
+      obj.updateMatrixWorld(false);
 
-      if (car.isLoco) {
-        // Rotate locomotive driving wheels & oscillate side connecting piston rods!
+      if (isLoco) {
         for (const w of train.loco.wheels) {
           w.mesh.rotation.x = train.wheelAngle;
         }
@@ -1304,19 +1320,17 @@ export class SafariTrainSystem {
           rod.mesh.position.y = rod.baseY + TRAIN_RAIL_TOP_Y - 0.16 + Math.sin(train.wheelAngle) * crankR;
           rod.mesh.position.z = 0.05 + Math.cos(train.wheelAngle) * crankR;
         }
-      } else if (car.coach) {
-        // Rotate coach bogie wheels strictly proportional to rail travel distance
+      } else {
         const cAngle = train.wheelAngle * (0.42 / 0.31);
-        for (const w of car.coach.wheels) {
+        for (const w of coach.wheels) {
           w.mesh.rotation.x = cAngle;
         }
-        // Smoothly open ONLY the platform-side doors when stopped at a station!
         const openLeft = train.currentStation?.platformSide === -1 ? train.doorOpen : 0;
         const openRight = train.currentStation?.platformSide === 1 ? train.doorOpen : 0;
-        for (const d of car.coach.leftDoors) {
+        for (const d of coach.leftDoors) {
           d.mesh.position.z = d.baseZ + d.slideDir * openLeft * 0.44;
         }
-        for (const d of car.coach.rightDoors) {
+        for (const d of coach.rightDoors) {
           d.mesh.position.z = d.baseZ + d.slideDir * openRight * 0.44;
         }
       }

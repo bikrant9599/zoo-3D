@@ -261,8 +261,11 @@ export class AnimalSystem {
     }
   }
 
-  update(dt, timeOfDay) {
+  update(dt, timeOfDay, focusPos = null) {
     const isNight = timeOfDay < 5.5 || timeOfDay > 20.5;
+    this._animTick = ((this._animTick || 0) + 1) | 0;
+    const fx = focusPos ? focusPos.x : 0;
+    const fz = focusPos ? focusPos.z : 0;
 
     for (const a of this.animals) {
       a.stateTimer -= dt;
@@ -421,14 +424,22 @@ export class AnimalSystem {
       this.collisionWorld.resolveDynamicCrowd(this.animals, 0.36);
     }
 
-    for (const a of this.animals) {
+    for (let ai = 0; ai < this.animals.length; ai++) {
+      const a = this.animals[ai];
       if (this.collisionWorld) {
         const clamped = this.collisionWorld.resolveAnimal(a.x, a.z, a.colliderRadius, a.enclosure, a.state === 'moving_to_drink' || a.state === 'drinking');
         a.x = clamped.x;
         a.z = clamped.z;
       }
       const isMoving = a.state === 'walking' || a.state === 'hopping' || a.state === 'flying' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
-      this.animateAnimal(a, dt, isMoving);
+      const d2 = (a.x - fx) * (a.x - fx) + (a.z - fz) * (a.z - fz);
+      if (focusPos && d2 > 4225 && ((this._animTick + ai) & 3) !== 0) {
+        // Distant animals >65m move smoothly every frame with lighter joint animation cadence
+        a.model.root.position.set(a.x, getTerrainHeight(a.x, a.z), a.z);
+        a.model.root.rotation.y = a.yaw;
+      } else {
+        this.animateAnimal(a, dt, isMoving);
+      }
     }
   }
 

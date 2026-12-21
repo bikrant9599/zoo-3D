@@ -10,6 +10,7 @@ import {
   getTerrainHeight,
   registerPavedApron
 } from './ZooLayout.js';
+import { batchStaticMeshes } from '../core/MeshBatcher.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -40,6 +41,9 @@ export class ZooArchitecture {
     this.envSystem = envSystem;
     this.worldState = worldState;
     this.cashVisuals = {};
+    this.rootGroup = new THREE.Group();
+    this.rootGroup.name = 'architecture_root';
+    this.scene.add(this.rootGroup);
 
     this.buildWalkingPaths();
     this.buildParkingLot();
@@ -48,6 +52,9 @@ export class ZooArchitecture {
     this.buildFoodCourtAndWashrooms();
     this.buildLakeBoardwalk();
     this.buildPathPropsAndStreetlamps();
+
+    // Collapse thousands of static fence bars/posts/benches/bollards/curbs into ~25 batched draw calls!
+    batchStaticMeshes(this.rootGroup);
   }
 
   buildWalkingPaths() {
@@ -124,7 +131,7 @@ export class ZooArchitecture {
 
       const mesh = new THREE.Mesh(geo, pathMat);
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this.rootGroup.add(mesh);
 
       const curbGeo = new THREE.BufferGeometry();
       curbGeo.setAttribute('position', new THREE.Float32BufferAttribute(curbPos, 3));
@@ -132,7 +139,7 @@ export class ZooArchitecture {
       curbGeo.computeVertexNormals();
       const curbMesh = new THREE.Mesh(curbGeo, curbMat);
       curbMesh.receiveShadow = true;
-      this.scene.add(curbMesh);
+      this.rootGroup.add(curbMesh);
     });
 
     // Circular stone plazas at every junction above all road ribbons (zero Z-fighting & seamless joins!)
@@ -141,7 +148,7 @@ export class ZooArchitecture {
       m.rotation.x = -Math.PI / 2;
       m.position.set(p.x, 0.106 + idx * 0.0005, p.z);
       m.receiveShadow = true;
-      this.scene.add(m);
+      this.rootGroup.add(m);
     });
   }
 
@@ -193,7 +200,7 @@ export class ZooArchitecture {
       grp.add(this.createCar(cx, cz, ry, carColors[i % carColors.length]));
     });
 
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
   }
 
   createTourBus(x, z, ry) {
@@ -476,11 +483,12 @@ export class ZooArchitecture {
     this.ticketCounterPos = new THREE.Vector3(1.5, 1.15, -77.6);
     this.cashVisuals.ticket = this.createCashStationVisual(grp, 1.5, 1.15, -77.7);
 
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
   }
 
   createCashStationVisual(parentGrp, x, y, z) {
     const trayGrp = new THREE.Group();
+    trayGrp.userData.dynamic = true;
     const tray = new THREE.Mesh(
       new THREE.BoxGeometry(0.9, 0.08, 0.55),
       new THREE.MeshStandardMaterial({ color: '#3b2c20', roughness: 0.7 })
@@ -650,7 +658,7 @@ export class ZooArchitecture {
       }
     }
 
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
   }
 
   buildFoodCourtAndWashrooms() {
@@ -731,7 +739,7 @@ export class ZooArchitecture {
     grp.add(wcApron);
     registerPavedApron(64.8, 57.6, 2.2, 4.3, 0.22);
 
-    this.scene.add(grp);
+    this.rootGroup.add(grp);
   }
 
   buildLakeBoardwalk() {
@@ -766,7 +774,7 @@ export class ZooArchitecture {
 
     deck.position.set(-4, 0.0, 5);
     deck.rotation.y = 0.48;
-    this.scene.add(deck);
+    this.rootGroup.add(deck);
   }
 
   buildPathPropsAndStreetlamps() {
@@ -805,20 +813,20 @@ export class ZooArchitecture {
       }
       bench.position.set(b.x, 0.05, b.z);
       bench.rotation.y = b.ry;
-      this.scene.add(bench);
+      this.rootGroup.add(bench);
 
       // Paved stone pad directly under the bench connecting cleanly to road curb
       const benchPad = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.06, 1.45), padMat);
       benchPad.position.set(b.x, 0.045, b.z);
       benchPad.rotation.y = b.ry;
       benchPad.receiveShadow = true;
-      this.scene.add(benchPad);
+      this.rootGroup.add(benchPad);
 
       // Trash bin neatly aligned beside bench along the road curb
       const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.72, 10), binMat);
       bin.position.set(b.x + b.binOffsetX, 0.36, b.z + b.binOffsetZ);
       bin.castShadow = true;
-      this.scene.add(bin);
+      this.rootGroup.add(bin);
     }
 
     // Realistic Daytime Decorative Streetlights evenly spaced along walking path curbs
@@ -850,7 +858,7 @@ export class ZooArchitecture {
 
       lamp.position.set(l.x, getTerrainHeight(l.x, l.z), l.z);
       lamp.rotation.y = l.ry;
-      this.scene.add(lamp);
+      this.rootGroup.add(lamp);
     }
 
     // Curb-Aligned Timber & Copper Pathway Bollards flanking main entrance concourse
@@ -871,7 +879,7 @@ export class ZooArchitecture {
       bollard.add(cap);
 
       bollard.position.set(bx, getTerrainHeight(bx, bz), bz);
-      this.scene.add(bollard);
+      this.rootGroup.add(bollard);
     }
   }
 }

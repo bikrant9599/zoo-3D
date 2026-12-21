@@ -31,6 +31,11 @@ class ZooTycoonApp {
     this.lastPromptKey = '';
     this.markerRings = [];
     this._hudCache = {};
+    this._frameCount = 0;
+    this._dpr = Math.min(window.devicePixelRatio, 1.25);
+    this._maxDpr = this._dpr;
+    this._fpsAccum = 0;
+    this._fpsFrames = 0;
 
     this.initRendererAndScene();
     this.buildWorld();
@@ -46,10 +51,12 @@ class ZooTycoonApp {
       powerPreference: 'high-performance'
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    this.renderer.setPixelRatio(this._dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false; // Update smoothly every 3rd frame for huge GPU win!
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
@@ -137,16 +144,12 @@ class ZooTycoonApp {
         color: '#f5b942'
       });
     }
+    // Share 1 RingGeometry + 2 materials across all 60 interaction rings (cuts 58 draw state objects!)
+    const ringGeo = new THREE.RingGeometry(0.85, 1.05, 20);
+    this.ringMatGold = new THREE.MeshBasicMaterial({ color: '#f5b942', side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
+    this.ringMatGreen = new THREE.MeshBasicMaterial({ color: '#34d399', side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
     for (const s of spots) {
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.85, 1.05, 28),
-        new THREE.MeshBasicMaterial({
-          color: s.color,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.55
-        })
-      );
+      const ring = new THREE.Mesh(ringGeo, s.color === '#34d399' ? this.ringMatGreen : this.ringMatGold);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(s.x, 0.08, s.z);
       this.scene.add(ring);
@@ -591,7 +594,7 @@ class ZooTycoonApp {
     this.audio.update(rawDt, { nearbyVisitors, happyChildNear, rabbitDist, aquariumDist });
 
     if (simDt > 0) {
-      this.animalSystem.update(simDt, this.worldState.timeOfDay);
+      this.animalSystem.update(simDt, this.worldState.timeOfDay, this.manager);
       this.aquariumSystem.update(simDt);
       this.trainSystem.update(simDt, this.manager, this.audio);
       this.visitorSystem.update(simDt, this.manager);
@@ -601,19 +604,40 @@ class ZooTycoonApp {
     this.manager.update(rawDt, this.camCtrl.yaw);
     this.camCtrl.update(rawDt);
 
-    // Sync world-space visuals (cash stacks, viewing counters, shops, water/food/cleanliness levels, ground rings)
-    this.archSystem.updateCashVisuals();
-    this.viewingCounters.updateVisuals();
+    // Sync world-space visuals (throttle expensive cash/HUD text sync cleanly to every 2nd frame)
+    this._frameCount = (this._frameCount + 1) | 0;
+    if ((this._frameCount & 1) === 0) {
+      this.archSystem.updateCashVisuals();
+      this.viewingCounters.updateVisuals();
+      this.enclosureSystem.updateRabbitCareVisuals(this.worldState.rabbitCare);
+      this.updateInteractionPromptUI();
+      this.updateHUD();
+    }
     this.shopSystem.updateVisuals(rawDt);
-    this.enclosureSystem.updateRabbitCareVisuals(this.worldState.rabbitCare);
 
     const pulse = 0.4 + 0.25 * Math.sin(performance.now() * 0.004);
-    for (const ring of this.markerRings) {
-      ring.material.opacity = pulse;
+    this.ringMatGold.opacity = pulse;
+    this.ringMatGreen.opacity = pulse;
+
+    // Smooth shadow-map refresh every 3rd frame + adaptive DPR for rock-solid smooth frame pacing
+    if (this._frameCount % 3 === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this._fpsAccum += rawDt;
+    this._fpsFrames++;
+    if (this._fpsFrames >= 45) {
+      const avgMs = (this._fpsAccum / this._fpsFrames) * 1000;
+      this._fpsAccum = 0;
+      this._fpsFrames = 0;
+      if (avgMs > 22 && this._dpr > 0.85) {
+        this._dpr = Math.max(0.85, +(this._dpr - 0.15).toFixed(2));
+        this.renderer.setPixelRatio(this._dpr);
+      } else if (avgMs < 15.5 && this._dpr < this._maxDpr) {
+        this._dpr = Math.min(this._maxDpr, +(this._dpr + 0.1).toFixed(2));
+        this.renderer.setPixelRatio(this._dpr);
+      }
     }
 
-    this.updateInteractionPromptUI();
-    this.updateHUD();
     this.renderer.render(this.scene, this.camera);
   }
 }
