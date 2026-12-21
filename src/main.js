@@ -15,7 +15,7 @@ import { AnimalSystem } from './entities/AnimalAI.js';
 import { VisitorSystem } from './entities/VisitorSystem.js';
 import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
-import { AnimalManagerUI } from './ui/AnimalManagerUI.js';
+import { ANIMAL_SPECS } from './data/AnimalCatalog.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
 
 class ZooTycoonApp {
@@ -34,7 +34,7 @@ class ZooTycoonApp {
     this.initRendererAndScene();
     this.buildWorld();
     this.bindUI();
-    this.showToast('👋 Walk with WASD, open 🐾 Animals (M) to unlock 45 species, and collect cash from Counters & Shops!');
+    this.showToast('🦁 Welcome! All 45 species are active in their habitats — walk with WASD (V for Aerial View) & collect counter cash!');
     this.animate();
   }
 
@@ -70,24 +70,41 @@ class ZooTycoonApp {
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
 
-    this.animalManagerUI = new AnimalManagerUI({
-      worldState: this.worldState,
-      animalSystem: this.animalSystem,
-      aquariumSystem: this.aquariumSystem,
-      onBuySpecies: (spec, gender) => this.doBuySpecies(spec, gender),
-      onFocusEnclosure: (enc) => {
-        if (enc.cameraPos && enc.cameraTarget) {
-          this.camCtrl.focusCameraView(
-            new THREE.Vector3(enc.cameraPos.x, enc.cameraPos.y, enc.cameraPos.z),
-            new THREE.Vector3(enc.cameraTarget.x, enc.cameraTarget.y, enc.cameraTarget.z)
-          );
-          this.animalManagerUI.close();
-          this.showToast(`🎥 Viewing ${enc.name} (Move with WASD or press V to return)`);
+    this.populateAllZooHabitats();
+    this.buildWorldInteractionRings();
+  }
+
+  populateAllZooHabitats() {
+    for (const spec of ANIMAL_SPECS) {
+      const enc = ENCLOSURE_SPECS.find((e) => e.id === spec.enclosureId);
+      if (!enc) continue;
+      enc.active = true;
+      this.worldState.unlockSpecies(spec.id);
+
+      // Balanced natural population of Males + Females inside each species' dedicated habitat
+      const gendersToSpawn = spec.id === 'rabbit'
+        ? [] // Rabbit already starts with 2 Males + 2 Females
+        : spec.aquatic
+          ? (spec.maxCapacity >= 10 ? ['M', 'F', 'M', 'F'] : ['M', 'F', 'F'])
+          : spec.category === 'Birds'
+            ? ['M', 'F', 'M', 'F']
+            : (spec.maxCapacity <= 5 ? ['M', 'F'] : ['M', 'F', 'F']);
+
+      for (const g of gendersToSpawn) {
+        if (spec.aquatic) {
+          this.aquariumSystem.spawnAquaticAnimal(spec.id, g);
+        } else {
+          this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id, g);
         }
       }
-    });
 
-    this.buildWorldInteractionRings();
+      const gCounts = spec.aquatic
+        ? this.aquariumSystem.getGenderCountsBySpecies(spec.id)
+        : this.animalSystem.getGenderCountsBySpecies(spec.id);
+      enc.animalCount = gCounts.M + gCounts.F;
+      this.worldState.setSpeciesGenderCounts(spec.id, gCounts.M, gCounts.F);
+      this.viewingCounters.refreshCounterSign(enc.id);
+    }
   }
 
   buildWorldInteractionRings() {
@@ -158,13 +175,11 @@ class ZooTycoonApp {
       audioBtn.textContent = muted ? '🔇' : '🔊';
     });
 
-    // Keyboard interaction shortcuts: E = primary action, B = secondary action, M = Animal Catalog
+    // Keyboard interaction shortcuts: E = primary action, B = secondary action
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
-      if (k === 'm') {
-        this.animalManagerUI.toggle();
-      } else if (k === 'e' && this.activeZone?.primaryAction) {
+      if (k === 'e' && this.activeZone?.primaryAction) {
         this.activeZone.primaryAction();
       } else if (k === 'b' && this.activeZone?.secondaryAction) {
         this.activeZone.secondaryAction();
@@ -206,29 +221,24 @@ class ZooTycoonApp {
       const nearDeck = dk && Math.abs(mx - dk.x) < dk.w * 0.5 + 1.8 && Math.abs(mz - dk.z) < dk.d * 0.5 + 1.8;
       if (nearCollect || nearBooth || nearDeck) {
         const waiting = cState.cash;
-        const isUnlocked = enc.active !== false;
         const eCare = this.worldState.getEnclosureCare(enc.id);
         const gCounts = enc.fenceStyle === 'aquarium'
           ? this.aquariumSystem.getGenderCountsBySpecies(enc.id)
           : this.animalSystem.getGenderCountsBySpecies(enc.id);
-        if (nearCollect || nearBooth || waiting > 0 || !isUnlocked) {
+        if (nearCollect || nearBooth || waiting > 0) {
           return {
-            key: `vc_${enc.id}_${waiting}_${isUnlocked}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
-            meta: isUnlocked
-              ? `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`
-              : `${cState.counterName} — <b>Locked</b> (Unlock animals via 🐾 Animals [M])`,
+            key: `vc_${enc.id}_${waiting}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
+            meta: `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`,
             buttons: waiting > 0
               ? [{ label: `Collect ${cState.animalName} Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
-              : !isUnlocked
-                ? [{ label: 'Open Animal Market', key: 'E', cls: 'teal', fn: () => this.animalManagerUI.open() }]
-                : [
-                    { label: `Feed ${cState.animalName} (${Math.round(eCare.foodLevel)}%)`, key: 'E', cls: '', fn: () => this.doCareEnclosure(enc, 'feed') },
-                    { label: `Clean Habitat (${Math.round(eCare.cleanliness)}%)`, key: 'B', cls: 'teal', fn: () => this.doCareEnclosure(enc, 'clean') }
-                  ],
+              : [
+                  { label: `Feed ${cState.animalName} (${Math.round(eCare.foodLevel)}%)`, key: 'E', cls: '', fn: () => this.doCareEnclosure(enc, 'feed') },
+                  { label: `Clean Habitat (${Math.round(eCare.cleanliness)}%)`, key: 'B', cls: 'teal', fn: () => this.doCareEnclosure(enc, 'clean') }
+                ],
             primaryAction: waiting > 0
               ? () => this.collectEnclosureCash(enc.id)
-              : (!isUnlocked ? () => this.animalManagerUI.open() : () => this.doCareEnclosure(enc, 'feed')),
-            secondaryAction: isUnlocked && waiting === 0 ? () => this.doCareEnclosure(enc, 'clean') : null
+              : () => this.doCareEnclosure(enc, 'feed'),
+            secondaryAction: waiting === 0 ? () => this.doCareEnclosure(enc, 'clean') : null
           };
         }
       }
@@ -377,7 +387,6 @@ class ZooTycoonApp {
       this.audio.playActionChime('clean');
       this.showToast(`🧹 Cleaned ${enc.name} habitat to 100%!`);
     }
-    this.animalManagerUI.render();
   }
 
   doGreetVisitor(visitor) {
