@@ -521,16 +521,318 @@ export function createAnimalModel(speciesId, textures, variant = 0, gender = 'M'
     parts.tailPivot.add(tail);
     bodyPivot.add(parts.tailPivot);
     root.scale.setScalar((0.92 + (variant % 3) * 0.06) * (isMale ? 1.06 : 0.94));
-  } else if (speciesId === 'lion' || speciesId === 'tiger') {
-    const isTiger = speciesId === 'tiger';
-    const isMaleLion = !isTiger && isMale;
+  } else if (speciesId === 'lion') {
+    const coatMat = new THREE.MeshStandardMaterial({ color: '#e2a346', roughness: 0.72 });
+    const legUpperMat = new THREE.MeshStandardMaterial({ color: '#dca044', roughness: 0.74 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: '#f3e0b8', roughness: 0.8 });
+    const maneDarkMat = new THREE.MeshStandardMaterial({ color: '#6b2f12', roughness: 0.86 });
+    const maneMidMat = new THREE.MeshStandardMaterial({ color: '#8a411c', roughness: 0.82 });
+    const maneTipMat = new THREE.MeshStandardMaterial({ color: '#a35628', roughness: 0.78 });
+    const innerEarMat = new THREE.MeshStandardMaterial({ color: '#d7977b', roughness: 0.82 });
+    const noseMat = new THREE.MeshStandardMaterial({ color: '#6e2c26', roughness: 0.52 });
+    const browMat = new THREE.MeshStandardMaterial({ color: '#3b1f10', roughness: 0.7 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: '#5c3d28', roughness: 0.68 });
+    const leatherStrapMat = new THREE.MeshStandardMaterial({ color: '#452b1a', roughness: 0.65 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: '#b57b42', roughness: 0.78 });
+    const goldMedallionMat = new THREE.MeshStandardMaterial({ color: '#d99e42', metalness: 0.35, roughness: 0.42 });
+    const scleraMat = new THREE.MeshStandardMaterial({ color: '#fffbf2', roughness: 0.25 });
+    const irisMat = new THREE.MeshStandardMaterial({ color: '#df911c', roughness: 0.2, metalness: 0.1 });
+    const pupilMat = new THREE.MeshStandardMaterial({ color: '#140c08', roughness: 0.1 });
+    const glintMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    const whiskerMat = new THREE.MeshStandardMaterial({ color: '#f7ebd2', roughness: 0.6 });
 
-    const coatMat = new THREE.MeshStandardMaterial(
-      isTiger
-        ? { map: textures.tigerCoat, roughness: 0.72 }
-        : { color: '#cfa15a', roughness: 0.78 }
-    );
-    const maneMat = new THREE.MeshStandardMaterial({ color: '#6b3e1b', roughness: 0.92 });
+    const bodyH = 0.96;
+    parts.baseY = bodyH;
+
+    // Athletic Sculpted Lion Body (muscular shoulders, arched spine, tucked waist, cream belly)
+    const chestTorso = new THREE.Mesh(new THREE.SphereGeometry(0.44, 18, 14), coatMat);
+    chestTorso.scale.set(0.88, 0.94, 1.24);
+    chestTorso.position.set(0, bodyH + 0.03, 0.22);
+    chestTorso.castShadow = true;
+    chestTorso.receiveShadow = true;
+    bodyPivot.add(chestTorso);
+
+    const hipTorso = new THREE.Mesh(new THREE.SphereGeometry(0.39, 16, 12), coatMat);
+    hipTorso.scale.set(0.84, 0.90, 1.22);
+    hipTorso.position.set(0, bodyH - 0.01, -0.34);
+    hipTorso.castShadow = true;
+    bodyPivot.add(hipTorso);
+
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 10), creamMat);
+    belly.scale.set(0.76, 0.65, 1.65);
+    belly.position.set(0, bodyH - 0.17, -0.02);
+    bodyPivot.add(belly);
+
+    // Cream chest bib (overlaid by sweeping chestnut mane bib on Male Lions)
+    const chestBib = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 12), creamMat);
+    chestBib.scale.set(0.82, 0.95, 0.88);
+    chestBib.position.set(0, bodyH - 0.04, 0.56);
+    chestBib.castShadow = true;
+    bodyPivot.add(chestBib);
+
+    // Head Pivot
+    parts.headPivot.position.set(0, bodyH + 0.25, 0.72);
+    bodyPivot.add(parts.headPivot);
+
+    // Male Lion Sweeping Multi-Layered Chestnut-Auburn Mane + Forelock Crest + Chest Bib
+    if (isMale) {
+      const collarBack = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 14), maneDarkMat);
+      collarBack.scale.set(1.06, 1.14, 0.96);
+      collarBack.position.set(0, 0.06, 0.02);
+      collarBack.castShadow = true;
+      parts.headPivot.add(collarBack);
+
+      // V-shaped flowing chest mane locks between front shoulders
+      const chestMane = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.68, 10), maneMidMat);
+      chestMane.scale.set(1.05, 1.0, 0.78);
+      chestMane.rotation.x = Math.PI - 0.18;
+      chestMane.position.set(0, -0.26, 0.12);
+      chestMane.castShadow = true;
+      parts.headPivot.add(chestMane);
+
+      // Radial flame-like swept-back mane spikes framing the face
+      const ringCount = 16;
+      for (let i = 0; i < ringCount; i++) {
+        const ang = (i / ringCount) * Math.PI * 2;
+        const lockMat = i % 3 === 0 ? maneTipMat : i % 2 === 0 ? maneMidMat : maneDarkMat;
+        const lock = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.44, 6), lockMat);
+        const r = 0.36;
+        lock.position.set(Math.sin(ang) * r, 0.12 + Math.cos(ang) * (r * 1.08), -0.02);
+        lock.rotation.z = -ang;
+        lock.rotation.x = -0.58; // Swept smoothly backward
+        lock.castShadow = true;
+        parts.headPivot.add(lock);
+      }
+
+      // Swept-up peaked forehead forelock tuft matching reference silhouette!
+      for (let f = -2; f <= 2; f++) {
+        const h = 0.38 - Math.abs(f) * 0.05;
+        const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.095, h, 6), f === 0 ? maneTipMat : maneMidMat);
+        tuft.position.set(f * 0.075, 0.46 - Math.abs(f) * 0.03, 0.14 - Math.abs(f) * 0.03);
+        tuft.rotation.x = -0.45;
+        tuft.rotation.z = -f * 0.16;
+        tuft.castShadow = true;
+        parts.headPivot.add(tuft);
+      }
+    }
+
+    // Golden Lion Skull, Cheek Puffs & Sculpted Bridge of Nose
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), coatMat);
+    head.scale.set(1.02, 0.96, 1.05);
+    head.position.set(0, 0.15, 0.24);
+    head.castShadow = true;
+    parts.headPivot.add(head);
+
+    for (const s of [-1, 1]) {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8), coatMat);
+      cheek.scale.set(1.05, 0.85, 0.95);
+      cheek.position.set(s * 0.15, 0.06, 0.32);
+      parts.headPivot.add(cheek);
+    }
+
+    const noseBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.26, 8), coatMat);
+    noseBridge.rotation.x = 1.18;
+    noseBridge.position.set(0, 0.15, 0.43);
+    parts.headPivot.add(noseBridge);
+
+    // Wide Cream-White Muzzle Pads & Fluffy Chin + Warm Smile Curve
+    for (const s of [-1, 1]) {
+      const muzPad = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), creamMat);
+      muzPad.scale.set(1.05, 0.84, 1.08);
+      muzPad.position.set(s * 0.072, 0.045, 0.47);
+      parts.headPivot.add(muzPad);
+
+      // Subtle delicate whiskers
+      for (const wOff of [-0.02, 0.0, 0.02]) {
+        const whisk = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.001, 0.2, 4), whiskerMat);
+        whisk.rotation.z = s * (Math.PI * 0.46 + wOff * 3.5);
+        whisk.rotation.y = s * -0.25;
+        whisk.position.set(s * 0.16, 0.04 + wOff, 0.46);
+        parts.headPivot.add(whisk);
+      }
+    }
+
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), creamMat);
+    chin.scale.set(1.02, 0.78, 1.05);
+    chin.position.set(0, -0.045, 0.45);
+    parts.headPivot.add(chin);
+
+    // Gentle friendly smile arc
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.011, 6, 12, Math.PI * 0.82), browMat);
+    smile.position.set(0, 0.032, 0.495);
+    smile.rotation.z = Math.PI + Math.PI * 0.09;
+    smile.rotation.x = 0.35;
+    parts.headPivot.add(smile);
+
+    // Reddish-Brown Triangular Nose
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.068, 4), noseMat);
+    nose.rotation.x = Math.PI * 0.52;
+    nose.rotation.z = Math.PI * 0.25;
+    nose.scale.set(1.25, 0.9, 0.85);
+    nose.position.set(0, 0.105, 0.565);
+    parts.headPivot.add(nose);
+
+    // Expressive Golden-Amber Eyes (sclera + amber iris + black pupil + catchlight glint) + Dark Eyebrows
+    for (const s of [-1, 1]) {
+      const eyeGrp = new THREE.Group();
+      eyeGrp.position.set(s * 0.118, 0.195, 0.425);
+      eyeGrp.rotation.y = s * 0.22;
+
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.054, 10, 8), scleraMat);
+      sclera.scale.set(1.08, 0.96, 0.65);
+      eyeGrp.add(sclera);
+
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), irisMat);
+      iris.scale.set(0.95, 1.0, 0.5);
+      iris.position.set(0, 0, 0.022);
+      eyeGrp.add(iris);
+
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.021, 8, 6), pupilMat);
+      pupil.scale.set(0.9, 1.05, 0.45);
+      pupil.position.set(0, 0, 0.035);
+      eyeGrp.add(pupil);
+
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), glintMat);
+      glint.position.set(s * 0.01, 0.014, 0.042);
+      eyeGrp.add(glint);
+
+      parts.headPivot.add(eyeGrp);
+      parts.eyes.push(eyeGrp);
+
+      // Thick expressive dark-brown arched eyebrow
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.085, 4, 6), browMat);
+      brow.position.set(s * 0.12, 0.268, 0.425);
+      brow.rotation.z = Math.PI * 0.5 - s * 0.22;
+      brow.rotation.y = s * 0.2;
+      parts.headPivot.add(brow);
+    }
+
+    // Rounded Ears with Peach-Beige Inner Concavity
+    for (const s of [-1, 1]) {
+      const earPivot = new THREE.Group();
+      earPivot.position.set(s * 0.235, 0.375, 0.18);
+      earPivot.rotation.z = s * -0.35;
+      earPivot.rotation.y = s * 0.25;
+
+      const outerEar = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 8), coatMat);
+      outerEar.scale.set(1.0, 1.08, 0.46);
+      earPivot.add(outerEar);
+
+      const innerEar = new THREE.Mesh(new THREE.SphereGeometry(0.064, 8, 6), innerEarMat);
+      innerEar.scale.set(0.95, 0.98, 0.32);
+      innerEar.position.set(0, -0.005, 0.024);
+      earPivot.add(innerEar);
+
+      parts.headPivot.add(earPivot);
+    }
+
+    // 4 Muscular Legs + Rounded Cream 4-Toed Paws + Front Ankle Straps/Medallion (on Male)
+    const legCoords = [
+      { pos: [-0.22, bodyH - 0.18, 0.48], isFrontR: true, isFrontL: false },
+      { pos: [0.22, bodyH - 0.18, 0.48], isFrontR: false, isFrontL: true },
+      { pos: [-0.22, bodyH - 0.18, -0.52], isFrontR: false, isFrontL: false },
+      { pos: [0.22, bodyH - 0.18, -0.52], isFrontR: false, isFrontL: false }
+    ];
+    const legLen = bodyH - 0.16;
+    for (const lc of legCoords) {
+      const [lx, ly, lz] = lc.pos;
+      const leg = new THREE.Group();
+      leg.position.set(lx, ly, lz);
+
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.095, legLen, 10), legUpperMat);
+      limb.position.y = -legLen * 0.5;
+      limb.castShadow = true;
+      limb.receiveShadow = true;
+      leg.add(limb);
+
+      // Broad Rounded Cream Paw + 4 Sculpted Toes
+      const pawBase = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8), creamMat);
+      pawBase.scale.set(1.06, 0.58, 1.32);
+      pawBase.position.set(0, -legLen + 0.055, 0.06);
+      pawBase.castShadow = true;
+      leg.add(pawBase);
+
+      for (let t = 0; t < 4; t++) {
+        const tx = (t - 1.5) * 0.052;
+        const toe = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 6), creamMat);
+        toe.scale.set(0.82, 0.72, 1.25);
+        toe.position.set(tx, -legLen + 0.038, 0.18 - Math.abs(t - 1.5) * 0.015);
+        leg.add(toe);
+      }
+
+      if (isMale && lc.isFrontR) {
+        // Right Front Ankle: Wrapped Dark-Brown Leather Bracer with criss-cross straps
+        const wrapBase = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.112, 0.19, 10), leatherMat);
+        wrapBase.position.set(0, -legLen + 0.22, 0.005);
+        wrapBase.castShadow = true;
+        leg.add(wrapBase);
+        for (const [ry, tilt] of [[-0.05, 0.22], [0.0, -0.22], [0.05, 0.22]]) {
+          const strap = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.016, 6, 12), leatherStrapMat);
+          strap.rotation.x = Math.PI * 0.5 + tilt;
+          strap.position.set(0, -legLen + 0.22 + ry, 0.005);
+          leg.add(strap);
+        }
+      }
+
+      if (isMale && lc.isFrontL) {
+        // Left Front Ankle: Braided Rope Cord Bracelet + Golden Lion Medallion + Tassels
+        for (const ry of [-0.025, 0.02]) {
+          const cord = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.02, 7, 14), ropeMat);
+          cord.rotation.x = Math.PI * 0.5 + (ry > 0 ? 0.12 : -0.1);
+          cord.position.set(0, -legLen + 0.19 + ry, 0.005);
+          leg.add(cord);
+        }
+        // Golden Lion Medallion Charm on Front
+        const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.022, 10), goldMedallionMat);
+        coin.rotation.x = Math.PI * 0.5;
+        coin.position.set(0, -legLen + 0.19, 0.122);
+        leg.add(coin);
+        const coinFace = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), coatMat);
+        coinFace.scale.set(1, 1, 0.5);
+        coinFace.position.set(0, -legLen + 0.19, 0.132);
+        leg.add(coinFace);
+        // Hanging Rope Tassels on Outer Ankle
+        for (const tz of [-0.02, 0.03]) {
+          const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.008, 0.14, 5), ropeMat);
+          tassel.position.set(0.125, -legLen + 0.13, tz);
+          tassel.rotation.z = 0.35;
+          leg.add(tassel);
+        }
+      }
+
+      bodyPivot.add(leg);
+      parts.legs.push(leg);
+    }
+
+    // Graceful S-Curved Lion Tail with Chestnut-Auburn Flame Tuft
+    parts.tailPivot.position.set(0, bodyH + 0.05, -0.76);
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -0.26, -0.28),
+      new THREE.Vector3(0, -0.34, -0.62),
+      new THREE.Vector3(0, -0.14, -0.90)
+    ]);
+    const tailStem = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 12, 0.038, 7, false), coatMat);
+    tailStem.castShadow = true;
+    parts.tailPivot.add(tailStem);
+
+    const tuftGrp = new THREE.Group();
+    tuftGrp.position.set(0, -0.12, -0.92);
+    tuftGrp.rotation.x = -0.9;
+    const tuftMain = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.28, 7), maneMidMat);
+    tuftMain.position.y = 0.1;
+    tuftMain.castShadow = true;
+    tuftGrp.add(tuftMain);
+    const tuftTip = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.18, 6), maneTipMat);
+    tuftTip.position.set(0, 0.22, -0.02);
+    tuftTip.rotation.x = -0.2;
+    tuftGrp.add(tuftTip);
+    parts.tailPivot.add(tuftGrp);
+
+    bodyPivot.add(parts.tailPivot);
+    root.scale.setScalar((isMale ? 1.05 : 0.92) * (1.0 + (variant % 3) * 0.03));
+  } else if (speciesId === 'tiger') {
+    const coatMat = new THREE.MeshStandardMaterial({ map: textures.tigerCoat, roughness: 0.72 });
     const bellyMat = new THREE.MeshStandardMaterial({ color: '#efe3cd', roughness: 0.85 });
     const noseMat = new THREE.MeshStandardMaterial({ color: '#2b1f1b', roughness: 0.6 });
 
@@ -543,21 +845,13 @@ export function createAnimalModel(speciesId, textures, variant = 0, gender = 'M'
     torso.castShadow = true;
     bodyPivot.add(torso);
 
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 12), isMaleLion ? maneMat : coatMat);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 12), coatMat);
     chest.position.set(0, bodyH + 0.06, 0.52);
     chest.castShadow = true;
     bodyPivot.add(chest);
 
     parts.headPivot.position.set(0, bodyH + 0.2, 0.78);
     bodyPivot.add(parts.headPivot);
-
-    if (isMaleLion) {
-      const mane = new THREE.Mesh(new THREE.DodecahedronGeometry(0.44, 1), maneMat);
-      mane.scale.set(1.05, 1.12, 0.82);
-      mane.position.set(0, 0.14, 0.06);
-      mane.castShadow = true;
-      parts.headPivot.add(mane);
-    }
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), coatMat);
     head.scale.set(0.98, 0.92, 1.08);
@@ -602,7 +896,7 @@ export function createAnimalModel(speciesId, textures, variant = 0, gender = 'M'
     tail.rotation.x = 0.65;
     parts.tailPivot.add(tail);
     bodyPivot.add(parts.tailPivot);
-    root.scale.setScalar((isTiger ? 1.08 : 1.0) * (isMale ? 1.05 : 0.92));
+    root.scale.setScalar(1.08 * (isMale ? 1.05 : 0.92));
   } else if (speciesId === 'rhino') {
     const rhinoMat = new THREE.MeshStandardMaterial({ map: textures.elephantHide, color: '#78746d', roughness: 0.9 });
     const hornMat = new THREE.MeshStandardMaterial({ color: '#d8cfb8', roughness: 0.55 });

@@ -574,20 +574,21 @@ export class AnimalSystem {
         m.noseMesh.position.y = 0.025 + sniff * 0.004;
         m.noseMesh.scale.set(1.1 + sniff * 0.08, 0.85, 0.9);
       }
-
-      if (m.eyes && m.eyes.length > 0) {
-        a.blinkTimer -= dt;
-        if (a.blinkTimer < -0.14) a.blinkTimer = 2.4 + Math.random() * 3.2;
-        const eyeScaleY = a.state === 'sleeping' || a.blinkTimer < 0 ? 0.12 : 1.0;
-        for (const eyeGrp of m.eyes) {
-          eyeGrp.scale.y = eyeScaleY;
-        }
-      }
     } else if (m.earL && m.earR) {
       // Elephant ear flap
       const flap = Math.sin(now * 0.0026 + a.walkPhase) * 0.18;
       m.earL.rotation.y = flap;
       m.earR.rotation.y = -flap;
+    }
+
+    // Natural eye blinking (Rabbits, Lions & expressive rigs with animated eyeGrp)
+    if (m.eyes && m.eyes.length > 0) {
+      a.blinkTimer -= dt;
+      if (a.blinkTimer < -0.14) a.blinkTimer = 2.4 + Math.random() * 3.2;
+      const eyeScaleY = a.state === 'sleeping' || a.blinkTimer < 0 ? 0.12 : 1.0;
+      for (const eyeGrp of m.eyes) {
+        eyeGrp.scale.y = eyeScaleY;
+      }
     }
 
     if (m.trunkSegments.length === 3) {
