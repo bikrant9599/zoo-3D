@@ -12,9 +12,12 @@ export class WorldState {
     // 3. Individual Shop Cashier Counters (keyed by shopId, completely separate from Entry & Viewing!)
     this.shopCounters = {};
 
-    // 4. Unlocked Species & Species Population Tracking (only Rabbit unlocked initially!)
+    // 4. Unlocked Species & Male/Female Population Tracking (only Rabbit unlocked initially: 2M + 2F = 4!)
     this.unlockedSpecies = new Set(['rabbit']);
     this.speciesCounts = { rabbit: 4 };
+    this.speciesGenderCounts = {
+      rabbit: { M: 2, F: 2 }
+    };
 
     this.day = 1;
     this.timeOfDay = 10.25; // 0..24 hours
@@ -22,11 +25,14 @@ export class WorldState {
     this.rating = 4.8;
     this.totalTicketsSold = 0;
 
-    // Rabbit Enclosure Care Metrics (0..100)
+    // Per-Enclosure Care Metrics (0..100); rabbitCare kept as live reference for existing handlers
     this.rabbitCare = {
-      foodLevel: 68,
-      waterLevel: 70,
-      cleanliness: 74
+      foodLevel: 76,
+      waterLevel: 78,
+      cleanliness: 82
+    };
+    this.enclosureCare = {
+      rabbit: this.rabbitCare
     };
 
     this.expansions = {
@@ -179,8 +185,34 @@ export class WorldState {
     this.emit('unlock', speciesId);
   }
 
+  getEnclosureCare(enclosureId) {
+    if (!this.enclosureCare[enclosureId]) {
+      this.enclosureCare[enclosureId] = {
+        foodLevel: 88,
+        waterLevel: 90,
+        cleanliness: 92
+      };
+    }
+    return this.enclosureCare[enclosureId];
+  }
+
+  getSpeciesGenderCounts(speciesId) {
+    return this.speciesGenderCounts[speciesId] || { M: 0, F: 0 };
+  }
+
+  setSpeciesGenderCounts(speciesId, males, females) {
+    this.speciesGenderCounts[speciesId] = { M: males, F: females };
+    const total = males + females;
+    this.speciesCounts[speciesId] = total;
+    if (total > 0) this.unlockedSpecies.add(speciesId);
+  }
+
   setSpeciesCount(speciesId, count) {
     this.speciesCounts[speciesId] = count;
+    if (!this.speciesGenderCounts[speciesId]) {
+      const m = Math.ceil(count / 2);
+      this.speciesGenderCounts[speciesId] = { M: m, F: count - m };
+    }
     if (count > 0) this.unlockedSpecies.add(speciesId);
   }
 
@@ -191,19 +223,31 @@ export class WorldState {
     return true;
   }
 
+  feedEnclosure(enclosureId = 'rabbit') {
+    this.getEnclosureCare(enclosureId).foodLevel = 100;
+    this.emit('care', { type: 'feed', enclosureId });
+  }
+
+  refillEnclosureWater(enclosureId = 'rabbit') {
+    this.getEnclosureCare(enclosureId).waterLevel = 100;
+    this.emit('care', { type: 'water', enclosureId });
+  }
+
+  cleanEnclosure(enclosureId = 'rabbit') {
+    this.getEnclosureCare(enclosureId).cleanliness = 100;
+    this.emit('care', { type: 'clean', enclosureId });
+  }
+
   feedRabbits() {
-    this.rabbitCare.foodLevel = 100;
-    this.emit('care', 'feed');
+    this.feedEnclosure('rabbit');
   }
 
   refillRabbitWater() {
-    this.rabbitCare.waterLevel = 100;
-    this.emit('care', 'water');
+    this.refillEnclosureWater('rabbit');
   }
 
   cleanRabbitEnclosure() {
-    this.rabbitCare.cleanliness = 100;
-    this.emit('care', 'clean');
+    this.cleanEnclosure('rabbit');
   }
 
   setSimSpeed(speed) {
@@ -223,9 +267,17 @@ export class WorldState {
     }
 
     const factor = Math.max(1, rabbitCount * 0.25);
-    this.rabbitCare.foodLevel = Math.max(10, this.rabbitCare.foodLevel - simDt * 0.22 * factor);
-    this.rabbitCare.waterLevel = Math.max(10, this.rabbitCare.waterLevel - simDt * 0.2 * factor);
-    this.rabbitCare.cleanliness = Math.max(15, this.rabbitCare.cleanliness - simDt * 0.18 * factor);
+    this.rabbitCare.foodLevel = Math.max(15, this.rabbitCare.foodLevel - simDt * 0.16 * factor);
+    this.rabbitCare.waterLevel = Math.max(15, this.rabbitCare.waterLevel - simDt * 0.15 * factor);
+    this.rabbitCare.cleanliness = Math.max(20, this.rabbitCare.cleanliness - simDt * 0.14 * factor);
+
+    for (const [eid, care] of Object.entries(this.enclosureCare)) {
+      if (eid === 'rabbit') continue;
+      if ((this.speciesCounts[eid] || 0) <= 0) continue;
+      care.foodLevel = Math.max(25, care.foodLevel - simDt * 0.1);
+      care.waterLevel = Math.max(25, care.waterLevel - simDt * 0.09);
+      care.cleanliness = Math.max(30, care.cleanliness - simDt * 0.08);
+    }
 
     if (Math.floor(prev * 10) !== Math.floor(this.timeOfDay * 10)) {
       this.emit('time', this.timeOfDay);

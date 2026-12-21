@@ -42,20 +42,18 @@ export class AquariumSystem {
     this.collisionWorld = collisionWorld;
     this.aquaticAnimals = [];
     this.tanks = [];
+    this.tanksBySpecies = new Map();
     this.bubbles = [];
     this.kelpMeshes = [];
 
-    this.spec = ENCLOSURE_SPECS.find((e) => e.id === 'aquarium');
-    if (this.spec) {
-      this.buildPavilionAndTanks();
+    this.aquariumSpecs = ENCLOSURE_SPECS.filter((e) => e.fenceStyle === 'aquarium');
+    if (this.aquariumSpecs.length > 0) {
+      this.buildAllAquariums();
     }
   }
 
-  buildPavilionAndTanks() {
-    const cx = this.spec.center.x;
-    const cz = this.spec.center.z;
+  buildAllAquariums() {
     const grp = new THREE.Group();
-
     const baseMat = new THREE.MeshStandardMaterial({ map: this.textures.concrete, color: '#394b59', roughness: 0.8 });
     const frameMat = new THREE.MeshStandardMaterial({ color: '#1b2b38', metalness: 0.65, roughness: 0.35 });
     const roofMat = new THREE.MeshStandardMaterial({ color: '#154360', roughness: 0.45, metalness: 0.2 });
@@ -69,100 +67,108 @@ export class AquariumSystem {
       side: THREE.DoubleSide,
       depthWrite: false
     });
-
-    // Main Pavilion Plaza Slab
-    const plaza = new THREE.Mesh(new THREE.BoxGeometry(24, 0.32, 21), baseMat);
-    plaza.position.set(cx, 0.16, cz);
-    plaza.receiveShadow = true;
-    grp.add(plaza);
-
-    // Overhead Steel Canopy Frame
-    for (const px of [cx - 11.2, cx + 11.2]) {
-      for (const pz of [cz - 9.8, cz, cz + 9.8]) {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 5.2, 10), frameMat);
-        col.position.set(px, 2.6, pz);
-        col.castShadow = true;
-        grp.add(col);
-      }
-    }
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(24.4, 0.35, 21.4), roofMat);
-    canopy.position.set(cx, 5.3, cz);
-    canopy.castShadow = true;
-    grp.add(canopy);
-
-    // Signboard facing West viewing promenade (-X)
-    const sign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.25, 1.45, 7.6),
-      new THREE.MeshBasicMaterial({ map: makeAquariumSign('OCEANARIUM AQUARIUM', 'KOI • CORAL REEF • SHARKS • JELLYFISH') })
-    );
-    sign.position.set(cx - 12.1, 4.35, cz);
-    grp.add(sign);
-
-    // 3 Large Illuminated 3D Glass Tanks inside the Pavilion
-    const tankConfigs = [
-      { idx: 0, title: 'Freshwater Koi Lagoon', x: cx - 7.4, z: cz - 5.2, w: 7.4, h: 3.1, d: 6.2, waterColor: '#2499a8', coral: false },
-      { idx: 1, title: 'Tropical Coral Reef', x: cx + 4.8, z: cz - 4.8, w: 9.8, h: 3.3, d: 6.8, waterColor: '#1289b8', coral: true },
-      { idx: 2, title: 'Deep Pelagic Ocean', x: cx - 1.2, z: cz + 5.0, w: 15.2, h: 3.6, d: 6.8, waterColor: '#0e4c80', coral: true }
-    ];
-
     const kelpMat = new THREE.MeshStandardMaterial({ color: '#2b7a44', roughness: 0.72, side: THREE.DoubleSide });
+    const rockMat = new THREE.MeshStandardMaterial({ color: '#5f6468', roughness: 0.9 });
     const coralPalette = ['#e76f51', '#f4a261', '#d65db1', '#ff6f91', '#4ea8de'];
+    const coralMats = coralPalette.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65 }));
     const bubbleGeo = new THREE.SphereGeometry(0.055, 6, 6);
     const bubbleMat = new THREE.MeshBasicMaterial({ color: '#e0f7ff', transparent: true, opacity: 0.65 });
 
-    for (const tc of tankConfigs) {
-      // Concrete plinth under tank
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(tc.w + 0.5, 0.75, tc.d + 0.5), baseMat);
-      plinth.position.set(tc.x, 0.52, tc.z);
+    const themes = {
+      goldfish: { water: '#2499a8', coral: false, kelpCount: 7 },
+      koifish: { water: '#1e8a9c', coral: false, kelpCount: 6 },
+      clownfish: { water: '#1289b8', coral: true, kelpCount: 6 },
+      angelfish: { water: '#107ab0', coral: true, kelpCount: 6 },
+      bluetang: { water: '#0f74ad', coral: true, kelpCount: 7 },
+      seahorse: { water: '#1e8c84', coral: true, kelpCount: 12 },
+      jellyfish: { water: '#0b386b', coral: false, kelpCount: 3 },
+      stingray: { water: '#135c8c', coral: true, kelpCount: 4 },
+      shark: { water: '#0a4475', coral: true, kelpCount: 4 }
+    };
+
+    for (let idx = 0; idx < this.aquariumSpecs.length; idx++) {
+      const spec = this.aquariumSpecs[idx];
+      const cx = spec.center.x;
+      const cz = spec.center.z;
+      const pavW = 16.4;
+      const pavD = 13.8;
+      const tankW = 12.2;
+      const tankH = 3.2;
+      const tankD = 9.0;
+      const theme = themes[spec.id] || themes.goldfish;
+
+      const plaza = new THREE.Mesh(new THREE.BoxGeometry(pavW, 0.3, pavD), baseMat);
+      plaza.position.set(cx, 0.15, cz);
+      plaza.receiveShadow = true;
+      grp.add(plaza);
+
+      for (const px of [cx - pavW * 0.45, cx + pavW * 0.45]) {
+        for (const pz of [cz - pavD * 0.45, cz + pavD * 0.45]) {
+          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 4.6, 8), frameMat);
+          col.position.set(px, 2.3, pz);
+          col.castShadow = true;
+          grp.add(col);
+        }
+      }
+
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(pavW + 0.4, 0.3, pavD + 0.4), roofMat);
+      canopy.position.set(cx, 4.7, cz);
+      canopy.castShadow = true;
+      grp.add(canopy);
+
+      // Signboard facing the species viewing deck (East or West promenade)
+      const faceEast = (spec.viewingCounter?.viewingDeck?.x ?? cx) > cx;
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 1.25, 6.4),
+        new THREE.MeshBasicMaterial({ map: makeAquariumSign(spec.shortName.toUpperCase() + ' AQUARIUM', spec.species.toUpperCase()) })
+      );
+      sign.position.set(cx + (faceEast ? pavW * 0.5 + 0.12 : -pavW * 0.5 - 0.12), 4.05, cz);
+      grp.add(sign);
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(tankW + 0.45, 0.72, tankD + 0.45), baseMat);
+      plinth.position.set(cx, 0.5, cz);
       plinth.castShadow = true;
       grp.add(plinth);
 
-      // Sandy seabed
-      const sand = new THREE.Mesh(new THREE.BoxGeometry(tc.w - 0.2, 0.22, tc.d - 0.2), sandMat);
-      sand.position.set(tc.x, 0.96, tc.z);
+      const sand = new THREE.Mesh(new THREE.BoxGeometry(tankW - 0.2, 0.2, tankD - 0.2), sandMat);
+      sand.position.set(cx, 0.94, cz);
       grp.add(sand);
 
-      // Illuminated Water Volume
       const waterMat = new THREE.MeshStandardMaterial({
-        color: tc.waterColor,
-        emissive: tc.waterColor,
-        emissiveIntensity: 0.25,
+        color: theme.water,
+        emissive: theme.water,
+        emissiveIntensity: 0.28,
         transparent: true,
         opacity: 0.34,
         roughness: 0.12,
         depthWrite: false
       });
-      const waterBox = new THREE.Mesh(new THREE.BoxGeometry(tc.w - 0.16, tc.h - 0.2, tc.d - 0.16), waterMat);
-      waterBox.position.set(tc.x, 1.0 + (tc.h - 0.2) * 0.5, tc.z);
+      const waterBox = new THREE.Mesh(new THREE.BoxGeometry(tankW - 0.16, tankH - 0.2, tankD - 0.16), waterMat);
+      waterBox.position.set(cx, 0.98 + (tankH - 0.2) * 0.5, cz);
       grp.add(waterBox);
 
-      // Transparent Glass Walls + Steel Rim
-      const glassBox = new THREE.Mesh(new THREE.BoxGeometry(tc.w, tc.h, tc.d), glassMat);
-      glassBox.position.set(tc.x, 0.9 + tc.h * 0.5, tc.z);
+      const glassBox = new THREE.Mesh(new THREE.BoxGeometry(tankW, tankH, tankD), glassMat);
+      glassBox.position.set(cx, 0.9 + tankH * 0.5, cz);
       grp.add(glassBox);
 
-      const topRim = new THREE.Mesh(new THREE.BoxGeometry(tc.w + 0.24, 0.14, tc.d + 0.24), frameMat);
-      topRim.position.set(tc.x, 0.9 + tc.h, tc.z);
+      const topRim = new THREE.Mesh(new THREE.BoxGeometry(tankW + 0.22, 0.14, tankD + 0.22), frameMat);
+      topRim.position.set(cx, 0.9 + tankH, cz);
       grp.add(topRim);
 
       // Underwater Rocks & Coral Reef Clusters
-      const rockMat = new THREE.MeshStandardMaterial({ color: '#5f6468', roughness: 0.9 });
-      for (let r = 0; r < 5; r++) {
-        const rx = tc.x + ((r - 2) / 2.4) * (tc.w * 0.36);
-        const rz = tc.z + Math.sin(r * 2.1 + tc.idx) * (tc.d * 0.25);
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + (r % 2) * 0.25, 1), rockMat);
+      for (let r = 0; r < 4; r++) {
+        const rx = cx + ((r - 1.5) / 1.9) * (tankW * 0.35);
+        const rz = cz + Math.sin(r * 2.1 + idx) * (tankD * 0.26);
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + (r % 2) * 0.22, 0), rockMat);
         rock.scale.set(1.2, 0.75, 1.0);
-        rock.position.set(rx, 1.15, rz);
+        rock.position.set(rx, 1.12, rz);
         grp.add(rock);
 
-        if (tc.coral) {
-          const cMat = new THREE.MeshStandardMaterial({
-            color: coralPalette[(r + tc.idx) % coralPalette.length],
-            roughness: 0.65
-          });
+        if (theme.coral) {
+          const cMat = coralMats[(r + idx) % coralMats.length];
           for (let b = 0; b < 3; b++) {
-            const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, 0.55 + b * 0.15, 6), cMat);
-            branch.position.set(rx + (b - 1) * 0.22, 1.45, rz + (b % 2) * 0.15);
+            const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.095, 0.55 + b * 0.15, 6), cMat);
+            branch.position.set(rx + (b - 1) * 0.22, 1.42, rz + (b % 2) * 0.15);
             branch.rotation.z = (b - 1) * 0.38;
             grp.add(branch);
           }
@@ -170,11 +176,11 @@ export class AquariumSystem {
       }
 
       // Swaying Aquatic Kelp Blades
-      for (let k = 0; k < 8; k++) {
-        const kx = tc.x + Math.cos(k * 1.9 + tc.idx) * (tc.w * 0.38);
-        const kz = tc.z + Math.sin(k * 2.3 + tc.idx) * (tc.d * 0.36);
+      for (let k = 0; k < theme.kelpCount; k++) {
+        const kx = cx + Math.cos(k * 1.9 + idx) * (tankW * 0.38);
+        const kz = cz + Math.sin(k * 2.3 + idx) * (tankD * 0.36);
         const blade = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 1.55, 1, 3), kelpMat);
-        blade.position.set(kx, 1.78, kz);
+        blade.position.set(kx, 1.76, kz);
         blade.rotation.y = k * 0.8;
         blade.userData.baseX = kx;
         blade.userData.phase = k * 0.7;
@@ -183,12 +189,12 @@ export class AquariumSystem {
       }
 
       // Rising Water Bubbles
-      for (let b = 0; b < 24; b++) {
-        const bx = tc.x + (Math.random() - 0.5) * (tc.w - 1.2);
-        const bz = tc.z + (Math.random() - 0.5) * (tc.d - 1.2);
+      for (let b = 0; b < 12; b++) {
+        const bx = cx + (Math.random() - 0.5) * (tankW - 1.2);
+        const bz = cz + (Math.random() - 0.5) * (tankD - 1.2);
         const bm = new THREE.Mesh(bubbleGeo, bubbleMat);
-        const minY = 1.1;
-        const maxY = 0.8 + tc.h - 0.18;
+        const minY = 1.08;
+        const maxY = 0.8 + tankH - 0.18;
         bm.position.set(bx, minY + Math.random() * (maxY - minY), bz);
         grp.add(bm);
         this.bubbles.push({
@@ -202,33 +208,37 @@ export class AquariumSystem {
         });
       }
 
-      this.tanks.push({
-        idx: tc.idx,
-        x: tc.x,
-        z: tc.z,
-        minX: tc.x - tc.w * 0.5 + 0.55,
-        maxX: tc.x + tc.w * 0.5 - 0.55,
-        minZ: tc.z - tc.d * 0.5 + 0.55,
-        maxZ: tc.z + tc.d * 0.5 - 0.55,
-        minY: 1.38,
-        maxY: 0.75 + tc.h - 0.35
-      });
-    }
+      const tank = {
+        idx,
+        speciesId: spec.id,
+        x: cx,
+        z: cz,
+        minX: cx - tankW * 0.5 + 0.55,
+        maxX: cx + tankW * 0.5 - 0.55,
+        minZ: cz - tankD * 0.5 + 0.55,
+        maxZ: cz + tankD * 0.5 - 0.55,
+        minY: 1.35,
+        maxY: 0.75 + tankH - 0.35
+      };
+      this.tanks.push(tank);
+      this.tanksBySpecies.set(spec.id, tank);
 
-    if (this.collisionWorld && this.collisionWorld.extraAABBs) {
-      this.collisionWorld.extraAABBs.push({
-        id: 'aquarium_pavilion',
-        cx,
-        cz,
-        hw: 12.2,
-        hd: 10.6
-      });
+      if (this.collisionWorld && this.collisionWorld.extraAABBs) {
+        this.collisionWorld.extraAABBs.push({
+          id: `aquarium_${spec.id}`,
+          cx,
+          cz,
+          hw: pavW * 0.5 + 0.25,
+          hd: pavD * 0.5 + 0.25
+        });
+      }
     }
 
     this.scene.add(grp);
   }
 
-  createAquaticModel(speciesId, variant = 0) {
+  createAquaticModel(speciesId, variant = 0, gender = 'M') {
+    const isFemale = gender === 'F';
     const root = new THREE.Group();
     const bodyGrp = new THREE.Group();
     root.add(bodyGrp);
@@ -395,7 +405,8 @@ export class AquariumSystem {
       ? new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.35 })
       : fl.mat;
     const tail = new THREE.Mesh(new THREE.ConeGeometry(fl.h * 0.95, fl.len * 0.38, 4), tailMat);
-    tail.scale.set(0.18, 1, 1);
+    const tailScaleMult = gender === 'M' ? 1.24 : 0.92;
+    tail.scale.set(0.18, tailScaleMult, tailScaleMult);
     tail.rotation.x = Math.PI / 2;
     tail.position.z = -fl.len * 0.16;
     parts.tailPivot.add(tail);
@@ -409,15 +420,28 @@ export class AquariumSystem {
       bodyGrp.add(eye);
     }
 
+    // Sexual dimorphism proportions (female sharks/rays slightly larger; male reef/goldfish slightly slimmer with fuller fins)
+    if (speciesId === 'shark' || speciesId === 'stingray') {
+      root.scale.setScalar(gender === 'F' ? 1.07 : 0.94);
+    } else {
+      root.scale.setScalar(gender === 'M' ? 1.04 : 0.96);
+    }
+
     return parts;
   }
 
-  spawnAquaticAnimal(speciesId) {
+  spawnAquaticAnimal(speciesId, gender = 'M') {
     const cat = ANIMAL_SPEC_MAP[speciesId];
-    if (!cat || !cat.aquatic || this.tanks.length === 0) return null;
-    const tank = this.tanks[cat.tankIndex ?? 0] || this.tanks[0];
+    if (!cat || !cat.aquatic) return null;
+    const tank = this.tanksBySpecies.get(speciesId);
+    if (!tank) return null;
+    if (cat.maxCapacity && this.getCountBySpecies(speciesId) >= cat.maxCapacity) {
+      return null;
+    }
+
+    const actualGender = gender === 'F' ? 'F' : 'M';
     const variant = this.aquaticAnimals.length;
-    const model = this.createAquaticModel(speciesId, variant);
+    const model = this.createAquaticModel(speciesId, variant, actualGender);
 
     const x = THREE.MathUtils.lerp(tank.minX + 0.4, tank.maxX - 0.4, Math.random());
     const y = THREE.MathUtils.lerp(tank.minY + 0.2, tank.maxY - 0.2, Math.random());
@@ -429,8 +453,9 @@ export class AquariumSystem {
     this.scene.add(model.root);
 
     const fish = {
-      id: `aqua_${speciesId}_${variant}_${Date.now().toString(36)}`,
+      id: `aqua_${speciesId}_${actualGender}_${variant}_${Date.now().toString(36)}`,
       speciesId,
+      gender: actualGender,
       species: cat.species,
       tank,
       model,
@@ -448,6 +473,18 @@ export class AquariumSystem {
     this.pickTankTarget(fish);
     this.aquaticAnimals.push(fish);
     return fish;
+  }
+
+  getGenderCountsBySpecies(speciesId) {
+    let M = 0;
+    let F = 0;
+    for (const f of this.aquaticAnimals) {
+      if (f.speciesId === speciesId) {
+        if (f.gender === 'F') F++;
+        else M++;
+      }
+    }
+    return { M, F };
   }
 
   pickTankTarget(f) {

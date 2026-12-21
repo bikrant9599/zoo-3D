@@ -27,7 +27,8 @@ function addEyes(headGrp, x, y, z, radius = 0.05) {
   }
 }
 
-export function createAnimalModel(speciesId, textures, variant = 0) {
+export function createAnimalModel(speciesId, textures, variant = 0, gender = 'M') {
+  const isMale = gender !== 'F';
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
@@ -185,9 +186,13 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     parts.tailPivot.add(puffTail);
     bodyPivot.add(parts.tailPivot);
 
-    // Readable tycoon scale (slightly plump & crisp from aerial & close-up angles)
-    const scale = 1.15 + (variant % 3) * 0.12;
+    // Readable tycoon scale (Male slightly leaner, Female slightly rounder)
+    const scale = (1.15 + (variant % 3) * 0.1) * (isMale ? 0.97 : 1.03);
     root.scale.setScalar(scale);
+    if (isMale && parts.earL && parts.earR) {
+      parts.earL.scale.y = 1.08;
+      parts.earR.scale.y = 1.08;
+    }
   } else if (speciesId === 'elephant') {
     const hideMat = new THREE.MeshStandardMaterial({
       map: textures.elephantHide,
@@ -241,14 +246,15 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
       else parts.earR = earPivot;
     }
 
-    // Curved Ivory Tusks
+    // Curved Ivory Tusks (Male Bull has longer thicker tusks, Female Cow shorter slender tusks)
     for (const side of [-1, 1]) {
       const curve = new THREE.QuadraticBezierCurve3(
         new THREE.Vector3(side * 0.34, -0.3, 0.55),
         new THREE.Vector3(side * 0.52, -0.58, 1.28),
         new THREE.Vector3(side * 0.44, -0.15, 1.75)
       );
-      const tusk = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.085, 8, false), tuskMat);
+      const tusk = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, isMale ? 0.095 : 0.06, 8, false), tuskMat);
+      if (!isMale) tusk.scale.set(0.85, 0.85, 0.65);
       tusk.castShadow = true;
       parts.headPivot.add(tusk);
     }
@@ -293,7 +299,7 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     parts.tailPivot.add(tail);
     bodyPivot.add(parts.tailPivot);
 
-    const scale = 0.88 + (variant % 3) * 0.09;
+    const scale = (0.88 + (variant % 3) * 0.07) * (isMale ? 1.06 : 0.94);
     root.scale.setScalar(scale);
   } else if (speciesId === 'deer') {
     const coatMat = new THREE.MeshStandardMaterial({
@@ -340,7 +346,7 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
 
     addEyes(parts.headPivot, 0.14, 0.63, 0.42, 0.032);
 
-    // Ears & Branched Antlers on Stags
+    // Ears & Branched Antlers on Male Stags (Females/Does have no antlers)
     for (const s of [-1, 1]) {
       const ear = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 6), coatMat);
       ear.position.set(s * 0.15, 0.72, 0.22);
@@ -348,8 +354,8 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
       ear.rotation.x = -0.3;
       parts.headPivot.add(ear);
 
-      if (variant % 2 === 0) {
-        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.55, 6), antlerMat);
+      if (isMale) {
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.58, 6), antlerMat);
         beam.position.set(s * 0.14, 0.96, 0.24);
         beam.rotation.z = s * -0.4;
         beam.rotation.x = -0.25;
@@ -381,7 +387,7 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     tail.rotation.x = -2.4;
     parts.tailPivot.add(tail);
     bodyPivot.add(parts.tailPivot);
-    root.scale.setScalar(0.95 + (variant % 3) * 0.08);
+    root.scale.setScalar((0.95 + (variant % 3) * 0.06) * (isMale ? 1.05 : 0.93));
   } else if (speciesId === 'zebra') {
     const zebraMat = new THREE.MeshStandardMaterial({
       map: textures.zebraCoat,
@@ -450,7 +456,7 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     tail.position.y = -0.36;
     parts.tailPivot.add(tail);
     bodyPivot.add(parts.tailPivot);
-    root.scale.setScalar(0.95 + (variant % 3) * 0.06);
+    root.scale.setScalar((0.95 + (variant % 3) * 0.05) * (isMale ? 1.04 : 0.96));
   } else if (speciesId === 'giraffe') {
     const girMat = new THREE.MeshStandardMaterial({
       map: textures.giraffeCoat,
@@ -514,10 +520,10 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     tail.position.y = -0.52;
     parts.tailPivot.add(tail);
     bodyPivot.add(parts.tailPivot);
-    root.scale.setScalar(0.92 + (variant % 3) * 0.08);
+    root.scale.setScalar((0.92 + (variant % 3) * 0.06) * (isMale ? 1.06 : 0.94));
   } else if (speciesId === 'lion' || speciesId === 'tiger') {
     const isTiger = speciesId === 'tiger';
-    const isMaleLion = !isTiger && variant === 0;
+    const isMaleLion = !isTiger && isMale;
 
     const coatMat = new THREE.MeshStandardMaterial(
       isTiger
@@ -596,7 +602,7 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     tail.rotation.x = 0.65;
     parts.tailPivot.add(tail);
     bodyPivot.add(parts.tailPivot);
-    root.scale.setScalar(isTiger ? 1.08 : 1.0);
+    root.scale.setScalar((isTiger ? 1.08 : 1.0) * (isMale ? 1.05 : 0.92));
   } else if (speciesId === 'rhino') {
     const rhinoMat = new THREE.MeshStandardMaterial({ map: textures.elephantHide, color: '#78746d', roughness: 0.9 });
     const hornMat = new THREE.MeshStandardMaterial({ color: '#d8cfb8', roughness: 0.55 });
@@ -618,7 +624,7 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
     head.castShadow = true;
     parts.headPivot.add(head);
 
-    const horn1 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 8), hornMat);
+    const horn1 = new THREE.Mesh(new THREE.ConeGeometry(isMale ? 0.12 : 0.095, isMale ? 0.65 : 0.45, 8), hornMat);
     horn1.position.set(0, 0.35, 0.68);
     horn1.rotation.x = 0.25;
     parts.headPivot.add(horn1);
@@ -631,6 +637,7 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
       parts.legs.push(leg);
     }
     bodyPivot.add(parts.tailPivot);
+    root.scale.setScalar(isMale ? 1.05 : 0.93);
   } else if (speciesId === 'bear') {
     const bearMat = new THREE.MeshStandardMaterial({ color: '#5c3c24', roughness: 0.92 });
     const muzzleMat = new THREE.MeshStandardMaterial({ color: '#8f6746', roughness: 0.85 });
@@ -668,8 +675,9 @@ export function createAnimalModel(speciesId, textures, variant = 0) {
       parts.legs.push(leg);
     }
     bodyPivot.add(parts.tailPivot);
+    root.scale.setScalar(isMale ? 1.06 : 0.92);
   } else {
-    buildExtraAnimalModel(speciesId, textures, variant, parts, { makeLeg, addEyes });
+    buildExtraAnimalModel(speciesId, textures, variant, parts, { makeLeg, addEyes, gender });
   }
 
   return parts;

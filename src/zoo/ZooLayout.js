@@ -4,19 +4,19 @@ import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 // Master Zoo Layout, Terrain Height Function, Enclosure Specs, and Visitor Path Network
 
 export const ZOO_BOUNDS = {
-  minX: -112,
-  maxX: 112,
+  minX: -176,
+  maxX: 176,
   minZ: -145,
-  maxZ: 112
+  maxZ: 202
 };
 
 // 4-sided perimeter stone & wrought-iron boundary enclosing the entire walkable zoo
 // Connects cleanly to the West & East wings of the Entrance Lodge at z = -75.5 (x = ±13)
 export const ZOO_WALL_BOUNDS = {
-  minX: -112,
-  maxX: 112,
+  minX: -176,
+  maxX: 176,
   minZ: -75.5,
-  maxZ: 112
+  maxZ: 202
 };
 
 export const WATER_BODIES = [
@@ -25,6 +25,92 @@ export const WATER_BODIES = [
   // South-east tranquil pond near food court & washrooms
   { id: 'se_pond', x: 74, z: 82, rx: 16, rz: 12, depth: 1.9, level: -0.22 }
 ];
+
+// Helper to generate dedicated single-species enclosures with non-overlapping viewing bay & counter
+function makeDedicatedHabitat(cfg) {
+  const {
+    id, name, shortName, species, category, badge,
+    center, rx, rz, groundTint, dirtColor, waterHole = null,
+    fenceStyle = 'mixed', viewingFee = 80, viewSide, roadCoord
+  } = cfg;
+  const cx = center.x;
+  const cz = center.z;
+  let boothPos, managerCollectPos, queueSlots, viewingDeck, exitGate, entryNodeHint, exitNodeHint, cameraPos;
+
+  if (viewSide === 'W') {
+    const base = cx - rx;
+    boothPos = { x: base - 3.6, z: cz - 4.0 };
+    managerCollectPos = { x: base - 6.0, z: cz - 4.0 };
+    queueSlots = [0, 1, 2, 3].map((i) => ({ x: base - 5.15, z: cz - 8.6 + i * 1.55 }));
+    viewingDeck = { x: base - 3.3, z: cz + 2.4, w: 2.4, d: 6.4 };
+    exitGate = { x: base - 5.0, z: cz + 6.8 };
+    entryNodeHint = { x: roadCoord, z: cz - 8.0 };
+    exitNodeHint = { x: roadCoord, z: cz + 7.0 };
+    cameraPos = { x: roadCoord - 6, y: 18, z: cz + 14 };
+  } else if (viewSide === 'E') {
+    const base = cx + rx;
+    boothPos = { x: base + 3.6, z: cz - 4.0 };
+    managerCollectPos = { x: base + 6.0, z: cz - 4.0 };
+    queueSlots = [0, 1, 2, 3].map((i) => ({ x: base + 5.15, z: cz - 8.6 + i * 1.55 }));
+    viewingDeck = { x: base + 3.3, z: cz + 2.4, w: 2.4, d: 6.4 };
+    exitGate = { x: base + 5.0, z: cz + 6.8 };
+    entryNodeHint = { x: roadCoord, z: cz - 8.0 };
+    exitNodeHint = { x: roadCoord, z: cz + 7.0 };
+    cameraPos = { x: roadCoord + 6, y: 18, z: cz + 14 };
+  } else if (viewSide === 'S') {
+    const base = cz + rz;
+    boothPos = { x: cx + 4.4, z: base + 3.6 };
+    managerCollectPos = { x: cx + 4.4, z: base + 6.0 };
+    queueSlots = [0, 1, 2, 3].map((i) => ({ x: cx + 9.0 - i * 1.55, z: base + 5.15 }));
+    viewingDeck = { x: cx - 2.2, z: base + 3.3, w: 6.6, d: 2.4 };
+    exitGate = { x: cx - 6.8, z: base + 5.0 };
+    entryNodeHint = { x: cx + 8.0, z: roadCoord };
+    exitNodeHint = { x: cx - 7.0, z: roadCoord };
+    cameraPos = { x: cx, y: 18, z: roadCoord + 10 };
+  } else {
+    // 'N': viewing bay north of enclosure (road is at roadCoord < cz - rz)
+    const base = cz - rz;
+    boothPos = { x: cx - 4.4, z: base - 3.6 };
+    managerCollectPos = { x: cx - 4.4, z: base - 6.0 };
+    queueSlots = [0, 1, 2, 3].map((i) => ({ x: cx - 9.0 + i * 1.55, z: base - 5.15 }));
+    viewingDeck = { x: cx + 2.2, z: base - 3.3, w: 6.6, d: 2.4 };
+    exitGate = { x: cx + 6.8, z: base - 5.0 };
+    entryNodeHint = { x: cx - 8.0, z: roadCoord };
+    exitNodeHint = { x: cx + 7.0, z: roadCoord };
+    cameraPos = { x: cx, y: 18, z: roadCoord - 10 };
+  }
+
+  return {
+    id,
+    name,
+    shortName: shortName || name,
+    species,
+    category,
+    badge,
+    center: { x: cx, z: cz },
+    rx,
+    rz,
+    groundTint: new THREE.Color(groundTint),
+    dirtColor: new THREE.Color(dirtColor),
+    waterHole,
+    fenceStyle,
+    viewingFee,
+    viewingCounter: {
+      boothPos,
+      managerCollectPos,
+      entryNodeHint,
+      exitNodeHint,
+      queueSlots,
+      viewingDeck,
+      exitGate
+    },
+    viewPoints: [{ x: viewingDeck.x, z: viewingDeck.z }],
+    animalCount: 0,
+    active: false,
+    cameraTarget: { x: cx, y: 1.8, z: cz },
+    cameraPos
+  };
+}
 
 export const ENCLOSURE_SPECS = [
   {
@@ -290,13 +376,14 @@ export const ENCLOSURE_SPECS = [
     cameraTarget: { x: 64, y: 2, z: -42 },
     cameraPos: { x: 28, y: 21, z: -12 }
   },
-  // === 8 NEW BIOME HABITATS & AQUARIUM PAVILION ===
+  // === DEDICATED SINGLE-SPECIES MAMMAL, BIRD, REPTILE & AQUARIUM HABITATS ===
   {
-    id: 'primate',
-    name: 'Jungle Primate Canopy',
-    shortName: 'Primate',
-    species: 'Monkey & Gorilla',
-    badge: 'PRIMATE HOUSE',
+    id: 'monkey',
+    name: 'Macaque Canopy Sanctuary',
+    shortName: 'Monkey',
+    species: 'Rhesus Macaque',
+    category: 'Mammals',
+    badge: 'MONKEY HABITAT',
     center: { x: -34, z: -63 },
     rx: 12.5,
     rz: 9.5,
@@ -330,124 +417,11 @@ export const ENCLOSURE_SPECS = [
     cameraPos: { x: -26, y: 16, z: -38 }
   },
   {
-    id: 'savanna_east',
-    name: 'Outback & Savanna Plains',
-    shortName: 'Outback',
-    species: 'Cheetah, Camel, Kangaroo, Horse, Ostrich',
-    badge: 'OPEN SAVANNA',
-    center: { x: 98, z: -10 },
-    rx: 13.0,
-    rz: 14.0,
-    groundTint: new THREE.Color('#8e8c48'),
-    dirtColor: new THREE.Color('#b6975e'),
-    waterHole: { x: 103, z: -15, rx: 4.0, rz: 3.2 },
-    fenceStyle: 'mixed',
-    viewingFee: 85,
-    viewingCounter: {
-      boothPos: { x: 82.8, z: -15.2 },
-      managerCollectPos: { x: 80.5, z: -15.2 },
-      entryNodeHint: { x: 77.5, z: -12 },
-      exitNodeHint: { x: 77.5, z: -12 },
-      queueSlots: [
-        { x: 83.0, z: -20.6 },
-        { x: 83.0, z: -18.8 },
-        { x: 83.0, z: -17.0 },
-        { x: 83.0, z: -15.2 }
-      ],
-      viewingDeck: { x: 82.6, z: -7.5, w: 2.3, d: 7.0 },
-      exitGate: { x: 82.2, z: -2.2 }
-    },
-    viewPoints: [
-      { x: 83.0, z: -9.5 },
-      { x: 83.0, z: -7.2 },
-      { x: 83.0, z: -5.0 }
-    ],
-    animalCount: 0,
-    active: false,
-    cameraTarget: { x: 98, y: 2, z: -10 },
-    cameraPos: { x: 64, y: 20, z: -8 }
-  },
-  {
-    id: 'river_giants',
-    name: 'River Giants Sanctuary',
-    shortName: 'Hippo & Rhino',
-    species: 'Hippopotamus & Rhinoceros',
-    badge: 'MEGAHERBIVORES',
-    center: { x: -94, z: -10 },
-    rx: 14.5,
-    rz: 14.5,
-    groundTint: new THREE.Color('#6d8340'),
-    dirtColor: new THREE.Color('#9e8859'),
-    waterHole: { x: -98, z: -12, rx: 5.5, rz: 4.5 },
-    fenceStyle: 'mixed',
-    viewingFee: 95,
-    viewingCounter: {
-      boothPos: { x: -76.8, z: -14.8 },
-      managerCollectPos: { x: -74.5, z: -14.8 },
-      entryNodeHint: { x: -70, z: -10 },
-      exitNodeHint: { x: -70, z: -10 },
-      queueSlots: [
-        { x: -77.2, z: -20.2 },
-        { x: -77.2, z: -18.4 },
-        { x: -77.2, z: -16.6 },
-        { x: -77.2, z: -14.8 }
-      ],
-      viewingDeck: { x: -77.0, z: -7.5, w: 2.3, d: 7.0 },
-      exitGate: { x: -76.4, z: -2.0 }
-    },
-    viewPoints: [
-      { x: -77.4, z: -9.5 },
-      { x: -77.4, z: -7.2 },
-      { x: -77.4, z: -5.0 }
-    ],
-    animalCount: 0,
-    active: false,
-    cameraTarget: { x: -94, y: 2, z: -10 },
-    cameraPos: { x: -60, y: 20, z: -8 }
-  },
-  {
-    id: 'woodland_wilds',
-    name: 'Bamboo & Timber Wilds',
-    shortName: 'Bears & Wolves',
-    species: 'Bear, Panda, Fox & Wolf',
-    badge: 'WOODLAND WILDS',
-    center: { x: -94, z: 52 },
-    rx: 14.5,
-    rz: 14.5,
-    groundTint: new THREE.Color('#4f7e3a'),
-    dirtColor: new THREE.Color('#846e48'),
-    waterHole: { x: -99, z: 46, rx: 4.2, rz: 3.4 },
-    fenceStyle: 'mixed',
-    viewingFee: 90,
-    viewingCounter: {
-      boothPos: { x: -76.5, z: 48.0 },
-      managerCollectPos: { x: -74.2, z: 48.0 },
-      entryNodeHint: { x: -68.5, z: 42.0 },
-      exitNodeHint: { x: -64, z: 60 },
-      queueSlots: [
-        { x: -77.0, z: 42.4 },
-        { x: -77.0, z: 44.2 },
-        { x: -77.0, z: 46.0 },
-        { x: -77.0, z: 47.8 }
-      ],
-      viewingDeck: { x: -76.6, z: 54.5, w: 2.3, d: 7.0 },
-      exitGate: { x: -76.0, z: 59.8 }
-    },
-    viewPoints: [
-      { x: -77.0, z: 52.5 },
-      { x: -77.0, z: 54.8 },
-      { x: -77.0, z: 57.0 }
-    ],
-    animalCount: 0,
-    active: false,
-    cameraTarget: { x: -94, y: 2, z: 52 },
-    cameraPos: { x: -60, y: 20, z: 54 }
-  },
-  {
-    id: 'penguin_cove',
+    id: 'penguin',
     name: 'Polar Penguin Cove',
-    shortName: 'Penguin Cove',
+    shortName: 'Penguin',
     species: 'Emperor Penguin',
+    category: 'Birds',
     badge: 'ARCTIC WATERFRONT',
     center: { x: -68, z: 93 },
     rx: 14.0,
@@ -481,120 +455,221 @@ export const ENCLOSURE_SPECS = [
     cameraTarget: { x: -68, y: 1.5, z: 93 },
     cameraPos: { x: -58, y: 18, z: 66 }
   },
-  {
-    id: 'aviary',
-    name: 'Grand Tropical Aviary',
-    shortName: 'Aviary Birds',
-    species: 'Peacock, Parrot, Flamingo, Eagle, Owl, Swan, Duck, Toucan',
-    badge: 'BIRD PARADISE',
-    center: { x: -34, z: 97 },
-    rx: 14.0,
-    rz: 10.5,
-    groundTint: new THREE.Color('#4f8a42'),
-    dirtColor: new THREE.Color('#8e7b52'),
-    waterHole: { x: -37, z: 99, rx: 5.2, rz: 3.8 },
-    fenceStyle: 'mixed',
-    viewingFee: 70,
-    viewingCounter: {
-      boothPos: { x: -24.5, z: 84.5 },
-      managerCollectPos: { x: -24.5, z: 82.2 },
-      entryNodeHint: { x: -32, z: 77.5 },
-      exitNodeHint: { x: 0, z: 82.0 },
-      queueSlots: [
-        { x: -29.8, z: 84.6 },
-        { x: -28.0, z: 84.6 },
-        { x: -26.2, z: 84.6 },
-        { x: -24.5, z: 84.6 }
-      ],
-      viewingDeck: { x: -34.0, z: 84.2, w: 7.4, d: 2.3 },
-      exitGate: { x: -39.2, z: 84.8 }
-    },
-    viewPoints: [
-      { x: -36.5, z: 84.6 },
-      { x: -34.0, z: 84.6 },
-      { x: -31.5, z: 84.6 }
-    ],
-    animalCount: 0,
-    active: false,
-    cameraTarget: { x: -34, y: 2, z: 97 },
-    cameraPos: { x: -32, y: 18, z: 72 }
-  },
-  {
-    id: 'reptile_lagoon',
-    name: 'Emerald Reptile Lagoon',
-    shortName: 'Reptile Lagoon',
-    species: 'Crocodile, Alligator, Turtle, Tortoise, Iguana, Python, Cobra',
-    badge: 'REPTILE WETLANDS',
-    center: { x: 34, z: 97 },
-    rx: 14.0,
-    rz: 10.5,
-    groundTint: new THREE.Color('#5a7a3e'),
-    dirtColor: new THREE.Color('#7a6c44'),
-    waterHole: { x: 36, z: 99, rx: 5.8, rz: 4.2 },
-    fenceStyle: 'mixed',
-    viewingFee: 80,
-    viewingCounter: {
-      boothPos: { x: 24.5, z: 84.5 },
-      managerCollectPos: { x: 24.5, z: 82.2 },
-      entryNodeHint: { x: 32, z: 77.5 },
-      exitNodeHint: { x: 0, z: 82.0 },
-      queueSlots: [
-        { x: 19.2, z: 84.6 },
-        { x: 21.0, z: 84.6 },
-        { x: 22.8, z: 84.6 },
-        { x: 24.5, z: 84.6 }
-      ],
-      viewingDeck: { x: 34.0, z: 84.2, w: 7.4, d: 2.3 },
-      exitGate: { x: 39.2, z: 84.8 }
-    },
-    viewPoints: [
-      { x: 31.5, z: 84.6 },
-      { x: 34.0, z: 84.6 },
-      { x: 36.5, z: 84.6 }
-    ],
-    animalCount: 0,
-    active: false,
-    cameraTarget: { x: 34, y: 1.5, z: 97 },
-    cameraPos: { x: 32, y: 18, z: 72 }
-  },
-  {
-    id: 'aquarium',
-    name: 'Oceanarium Glass Aquarium',
-    shortName: 'Aquarium',
-    species: 'Koi, Goldfish, Clownfish, Angelfish, Tang, Jellyfish, Ray, Shark, Seahorse',
-    badge: '3D GLASS AQUARIUM',
-    center: { x: 97, z: 48 },
-    rx: 13.0,
-    rz: 11.5,
-    groundTint: new THREE.Color('#2c5c6b'),
-    dirtColor: new THREE.Color('#5a7c87'),
-    waterHole: null,
-    fenceStyle: 'aquarium',
-    viewingFee: 110,
-    viewingCounter: {
-      boothPos: { x: 82.2, z: 42.0 },
-      managerCollectPos: { x: 79.8, z: 42.0 },
-      entryNodeHint: { x: 78, z: 36 },
-      exitNodeHint: { x: 78, z: 54 },
-      queueSlots: [
-        { x: 82.0, z: 37.0 },
-        { x: 82.0, z: 38.8 },
-        { x: 82.0, z: 40.6 },
-        { x: 82.0, z: 42.4 }
-      ],
-      viewingDeck: { x: 81.8, z: 49.5, w: 2.3, d: 7.2 },
-      exitGate: { x: 81.8, z: 54.5 }
-    },
-    viewPoints: [
-      { x: 82.2, z: 47.2 },
-      { x: 82.2, z: 49.5 },
-      { x: 82.2, z: 51.8 }
-    ],
-    animalCount: 0,
-    active: false,
-    cameraTarget: { x: 97, y: 2.2, z: 48 },
-    cameraPos: { x: 64, y: 16, z: 48 }
-  }
+
+  // --- WEST MAMMAL SANCTUARY (11 Dedicated Mammal Enclosures along x = -126) ---
+  makeDedicatedHabitat({
+    id: 'gorilla', name: 'Silverback Gorilla Highlands', shortName: 'Gorilla', species: 'Silverback Gorilla',
+    category: 'Mammals', badge: 'PRIMATE HIGHLAND', center: { x: -103, z: -54 }, rx: 11.5, rz: 10.2,
+    groundTint: '#487634', dirtColor: '#7a633d', waterHole: { x: -98, z: -57, rx: 3.4, rz: 2.5 },
+    viewingFee: 95, viewSide: 'W', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'hippo', name: 'Nile Hippopotamus Riverbank', shortName: 'Hippopotamus', species: 'Nile Hippopotamus',
+    category: 'Mammals', badge: 'RIVER GIANT', center: { x: -103, z: -26 }, rx: 11.5, rz: 10.2,
+    groundTint: '#6a8240', dirtColor: '#967f54', waterHole: { x: -98, z: -28, rx: 5.2, rz: 4.0 },
+    viewingFee: 95, viewSide: 'W', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'rhino', name: 'White Rhinoceros Reserve', shortName: 'Rhinoceros', species: 'White Rhinoceros',
+    category: 'Mammals', badge: 'SAVANNA ARMOR', center: { x: -103, z: 8 }, rx: 11.5, rz: 10.2,
+    groundTint: '#7a8745', dirtColor: '#a68d5c', waterHole: { x: -98, z: 10, rx: 3.6, rz: 2.8 },
+    viewingFee: 100, viewSide: 'W', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'bear', name: 'Grizzly Bear Timberland', shortName: 'Bear', species: 'Grizzly Bear',
+    category: 'Mammals', badge: 'TIMBER FOREST', center: { x: -103, z: 36 }, rx: 11.5, rz: 10.2,
+    groundTint: '#4f7c3a', dirtColor: '#826b46', waterHole: { x: -98, z: 38, rx: 4.2, rz: 3.0 },
+    viewingFee: 90, viewSide: 'W', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'panda', name: 'Giant Panda Bamboo Grove', shortName: 'Panda', species: 'Giant Panda',
+    category: 'Mammals', badge: 'BAMBOO GROVE', center: { x: -103, z: 64 }, rx: 11.5, rz: 10.2,
+    groundTint: '#558c3e', dirtColor: '#88744e', waterHole: { x: -98, z: 66, rx: 3.2, rz: 2.5 },
+    viewingFee: 105, viewSide: 'W', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'kangaroo', name: 'Red Kangaroo Outback Plain', shortName: 'Kangaroo', species: 'Red Kangaroo',
+    category: 'Mammals', badge: 'OUTBACK PLAIN', center: { x: -149, z: -54 }, rx: 11.5, rz: 10.2,
+    groundTint: '#9a7e44', dirtColor: '#bd8d4f', waterHole: { x: -154, z: -56, rx: 3.0, rz: 2.4 },
+    viewingFee: 80, viewSide: 'E', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'fox', name: 'Red Fox Woodland Den', shortName: 'Fox', species: 'Red Fox',
+    category: 'Mammals', badge: 'WOODLAND DEN', center: { x: -149, z: -26 }, rx: 11.5, rz: 10.2,
+    groundTint: '#58823c', dirtColor: '#8b6f47', waterHole: { x: -154, z: -28, rx: 2.8, rz: 2.2 },
+    viewingFee: 65, viewSide: 'E', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'wolf', name: 'Grey Wolf Timber Ridge', shortName: 'Wolf', species: 'Grey Wolf',
+    category: 'Mammals', badge: 'FOREST PACK', center: { x: -149, z: 8 }, rx: 11.5, rz: 10.2,
+    groundTint: '#567a3e', dirtColor: '#827154', waterHole: { x: -154, z: 10, rx: 3.2, rz: 2.4 },
+    viewingFee: 80, viewSide: 'E', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'camel', name: 'Bactrian Camel Dunes', shortName: 'Camel', species: 'Bactrian Camel',
+    category: 'Mammals', badge: 'ARID DUNES', center: { x: -149, z: 36 }, rx: 11.5, rz: 10.2,
+    groundTint: '#ab9453', dirtColor: '#cfb172', waterHole: { x: -154, z: 38, rx: 3.0, rz: 2.3 },
+    viewingFee: 75, viewSide: 'E', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'horse', name: 'Mustang Horse Pasture', shortName: 'Horse', species: 'Mustang Horse',
+    category: 'Mammals', badge: 'OPEN PASTURE', center: { x: -149, z: 64 }, rx: 11.5, rz: 10.2,
+    groundTint: '#658f42', dirtColor: '#9c8353', waterHole: { x: -154, z: 66, rx: 3.2, rz: 2.4 },
+    viewingFee: 70, viewSide: 'E', roadCoord: -126
+  }),
+  makeDedicatedHabitat({
+    id: 'cheetah', name: 'African Cheetah Sprint Plain', shortName: 'Cheetah', species: 'African Cheetah',
+    category: 'Mammals', badge: 'APEX SPRINTER', center: { x: -149, z: 92 }, rx: 11.5, rz: 10.2,
+    groundTint: '#8e8c48', dirtColor: '#b6975e', waterHole: { x: -154, z: 94, rx: 3.4, rz: 2.5 },
+    viewingFee: 95, viewSide: 'E', roadCoord: -126
+  }),
+
+  // --- SOUTH BIRD GARDENS & AVIARIES (9 Dedicated Bird Habitats along z = 132) ---
+  makeDedicatedHabitat({
+    id: 'peacock', name: 'Peafowl Royal Garden', shortName: 'Peacock', species: 'Indian Peafowl',
+    category: 'Birds', badge: 'GARDEN AVIARY', center: { x: -30, z: 112 }, rx: 11.2, rz: 9.8,
+    groundTint: '#528d40', dirtColor: '#8d7a52', waterHole: { x: -33, z: 109, rx: 3.2, rz: 2.4 },
+    fenceStyle: 'aviary', viewingFee: 70, viewSide: 'S', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'parrot', name: 'Scarlet Macaw Tropical Aviary', shortName: 'Parrot', species: 'Scarlet Macaw',
+    category: 'Birds', badge: 'TROPICAL AVIARY', center: { x: 2, z: 112 }, rx: 11.2, rz: 9.8,
+    groundTint: '#48863d', dirtColor: '#846d49', waterHole: { x: 4, z: 109, rx: 3.0, rz: 2.2 },
+    fenceStyle: 'aviary', viewingFee: 70, viewSide: 'S', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'flamingo', name: 'Greater Flamingo Lagoon', shortName: 'Flamingo', species: 'Greater Flamingo',
+    category: 'Birds', badge: 'SHALLOW LAGOON', center: { x: 32, z: 112 }, rx: 11.2, rz: 9.8,
+    groundTint: '#628e4b', dirtColor: '#988966', waterHole: { x: 32, z: 110, rx: 5.8, rz: 4.2 },
+    fenceStyle: 'aviary', viewingFee: 75, viewSide: 'S', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'ostrich', name: 'African Ostrich Run', shortName: 'Ostrich', species: 'Common Ostrich',
+    category: 'Birds', badge: 'SAVANNA BIRD', center: { x: 62, z: 112 }, rx: 11.2, rz: 9.8,
+    groundTint: '#8f8948', dirtColor: '#b89a60', waterHole: { x: 66, z: 109, rx: 3.0, rz: 2.4 },
+    viewingFee: 75, viewSide: 'S', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'eagle', name: 'Bald Eagle Highland Crag', shortName: 'Eagle', species: 'Bald Eagle',
+    category: 'Birds', badge: 'RAPTOR AERIE', center: { x: -86, z: 154 }, rx: 11.2, rz: 9.8,
+    groundTint: '#5b7e3f', dirtColor: '#8a7a5c', waterHole: { x: -88, z: 157, rx: 3.4, rz: 2.4 },
+    fenceStyle: 'aviary', viewingFee: 85, viewSide: 'N', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'owl', name: 'Great Horned Owl Timber Grove', shortName: 'Owl', species: 'Great Horned Owl',
+    category: 'Birds', badge: 'WOODLAND AVIARY', center: { x: -56, z: 154 }, rx: 11.2, rz: 9.8,
+    groundTint: '#486f38', dirtColor: '#7b6647', waterHole: { x: -58, z: 157, rx: 2.8, rz: 2.2 },
+    fenceStyle: 'aviary', viewingFee: 75, viewSide: 'N', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'swan', name: 'Mute Swan Serenity Lake', shortName: 'Swan', species: 'Mute Swan',
+    category: 'Birds', badge: 'WATERFOWL LAKE', center: { x: -26, z: 154 }, rx: 11.2, rz: 9.8,
+    groundTint: '#548b44', dirtColor: '#847e5c', waterHole: { x: -26, z: 156, rx: 6.2, rz: 4.5 },
+    fenceStyle: 'aviary', viewingFee: 70, viewSide: 'N', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'duck', name: 'Mallard Duck Lotus Pond', shortName: 'Duck', species: 'Mallard Duck',
+    category: 'Birds', badge: 'LOTUS POND', center: { x: 4, z: 154 }, rx: 11.2, rz: 9.8,
+    groundTint: '#558e42', dirtColor: '#827c58', waterHole: { x: 4, z: 156, rx: 6.0, rz: 4.4 },
+    fenceStyle: 'aviary', viewingFee: 55, viewSide: 'N', roadCoord: 132
+  }),
+  makeDedicatedHabitat({
+    id: 'toucan', name: 'Toco Toucan Canopy Aviary', shortName: 'Toucan', species: 'Toco Toucan',
+    category: 'Birds', badge: 'CANOPY AVIARY', center: { x: 34, z: 154 }, rx: 11.2, rz: 9.8,
+    groundTint: '#4c873c', dirtColor: '#866e48', waterHole: { x: 36, z: 157, rx: 3.0, rz: 2.2 },
+    fenceStyle: 'aviary', viewingFee: 75, viewSide: 'N', roadCoord: 132
+  }),
+
+  // --- EAST REPTILE SANCTUARY (7 Dedicated Reptile Habitats along x = 128) ---
+  makeDedicatedHabitat({
+    id: 'crocodile', name: 'Saltwater Crocodile Lagoon', shortName: 'Crocodile', species: 'Saltwater Crocodile',
+    category: 'Reptiles', badge: 'REPTILE LAGOON', center: { x: 106, z: -56 }, rx: 10.5, rz: 9.0,
+    groundTint: '#5b783c', dirtColor: '#7b6b45', waterHole: { x: 102, z: -57, rx: 5.2, rz: 4.0 },
+    viewingFee: 85, viewSide: 'E', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'alligator', name: 'American Alligator Marsh', shortName: 'Alligator', species: 'American Alligator',
+    category: 'Reptiles', badge: 'MARSH WETLANDS', center: { x: 106, z: -30 }, rx: 10.5, rz: 9.0,
+    groundTint: '#56753b', dirtColor: '#766842', waterHole: { x: 102, z: -31, rx: 5.0, rz: 3.8 },
+    viewingFee: 85, viewSide: 'E', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'turtle', name: 'Painted Pond Turtle Basin', shortName: 'Turtle', species: 'Painted Pond Turtle',
+    category: 'Reptiles', badge: 'AQUATIC TERRACE', center: { x: 106, z: 8 }, rx: 10.5, rz: 9.0,
+    groundTint: '#5c8442', dirtColor: '#847952', waterHole: { x: 103, z: 8, rx: 5.0, rz: 3.8 },
+    viewingFee: 60, viewSide: 'E', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'tortoise', name: 'Galapagos Tortoise Terrace', shortName: 'Tortoise', species: 'Galapagos Tortoise',
+    category: 'Reptiles', badge: 'WARM ROCKS', center: { x: 150, z: -56 }, rx: 10.5, rz: 9.0,
+    groundTint: '#7f8446', dirtColor: '#a6905c', waterHole: { x: 154, z: -57, rx: 2.8, rz: 2.2 },
+    viewingFee: 65, viewSide: 'W', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'iguana', name: 'Green Iguana Solarium', shortName: 'Iguana', species: 'Green Iguana',
+    category: 'Reptiles', badge: 'BASKING LOGS', center: { x: 150, z: -30 }, rx: 10.5, rz: 9.0,
+    groundTint: '#5e823f', dirtColor: '#8e7c50', waterHole: { x: 154, z: -31, rx: 2.8, rz: 2.2 },
+    viewingFee: 65, viewSide: 'W', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'python', name: 'Burmese Python Terrarium', shortName: 'Python', species: 'Burmese Python',
+    category: 'Reptiles', badge: 'HUMID MOSS', center: { x: 150, z: 8 }, rx: 10.5, rz: 9.0,
+    groundTint: '#4f7639', dirtColor: '#7b6c46', waterHole: { x: 154, z: 7, rx: 3.4, rz: 2.5 },
+    viewingFee: 75, viewSide: 'W', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'cobra', name: 'King Cobra Rocky Den', shortName: 'Cobra', species: 'King Cobra',
+    category: 'Reptiles', badge: 'ROCKY BRUSH', center: { x: 150, z: 34 }, rx: 10.5, rz: 9.0,
+    groundTint: '#7b7e44', dirtColor: '#9e8856', waterHole: { x: 154, z: 33, rx: 2.8, rz: 2.2 },
+    viewingFee: 80, viewSide: 'W', roadCoord: 128
+  }),
+
+  // --- SOUTH-EAST OCEANARIUM PROMENADE (9 Separate 3D Glass Aquariums along x = 128) ---
+  makeDedicatedHabitat({
+    id: 'goldfish', name: 'Fancy Goldfish Pavilion', shortName: 'Goldfish', species: 'Fancy Goldfish',
+    category: 'Aquatic', badge: 'FRESHWATER AQUARIUM', center: { x: 106, z: 74 }, rx: 10.5, rz: 9.0,
+    groundTint: '#2c5c6b', dirtColor: '#5a7c87', fenceStyle: 'aquarium', viewingFee: 55, viewSide: 'E', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'koifish', name: 'Nishikigoi Koi Glass Pool', shortName: 'Koi Fish', species: 'Nishikigoi Koi',
+    category: 'Aquatic', badge: 'KOI AQUARIUM', center: { x: 106, z: 100 }, rx: 10.5, rz: 9.0,
+    groundTint: '#285e6c', dirtColor: '#537b86', fenceStyle: 'aquarium', viewingFee: 65, viewSide: 'E', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'clownfish', name: 'Clownfish Coral Anemone Tank', shortName: 'Clownfish', species: 'Ocellaris Clownfish',
+    category: 'Aquatic', badge: 'CORAL REEF TANK', center: { x: 106, z: 128 }, rx: 10.5, rz: 9.0,
+    groundTint: '#215d78', dirtColor: '#487f98', fenceStyle: 'aquarium', viewingFee: 70, viewSide: 'E', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'angelfish', name: 'Emperor Angelfish Reef Tank', shortName: 'Angelfish', species: 'Emperor Angelfish',
+    category: 'Aquatic', badge: 'REEF WALL TANK', center: { x: 106, z: 154 }, rx: 10.5, rz: 9.0,
+    groundTint: '#1f5874', dirtColor: '#447992', fenceStyle: 'aquarium', viewingFee: 75, viewSide: 'E', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'bluetang', name: 'Blue Tang Surge Aquarium', shortName: 'Blue Tang', species: 'Palette Surgeonfish',
+    category: 'Aquatic', badge: 'SURGE REEF TANK', center: { x: 150, z: 74 }, rx: 10.5, rz: 9.0,
+    groundTint: '#1b5f80', dirtColor: '#417d9a', fenceStyle: 'aquarium', viewingFee: 75, viewSide: 'W', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'seahorse', name: 'Lined Seahorse Seagrass Tank', shortName: 'Seahorse', species: 'Lined Seahorse',
+    category: 'Aquatic', badge: 'KELP SANCTUARY', center: { x: 150, z: 100 }, rx: 10.5, rz: 9.0,
+    groundTint: '#27646d', dirtColor: '#4e8388', fenceStyle: 'aquarium', viewingFee: 80, viewSide: 'W', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'jellyfish', name: 'Moon Jellyfish Pelagic Dome', shortName: 'Jellyfish', species: 'Moon Jellyfish',
+    category: 'Aquatic', badge: 'GLOW AQUARIUM', center: { x: 150, z: 128 }, rx: 10.5, rz: 9.0,
+    groundTint: '#183f6c', dirtColor: '#375c88', fenceStyle: 'aquarium', viewingFee: 90, viewSide: 'W', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'stingray', name: 'Blue-Spotted Stingray Lagoon', shortName: 'Stingray', species: 'Blue-Spotted Ray',
+    category: 'Aquatic', badge: 'RAY AQUARIUM', center: { x: 150, z: 154 }, rx: 10.5, rz: 9.0,
+    groundTint: '#1d4d70', dirtColor: '#436e8c', fenceStyle: 'aquarium', viewingFee: 95, viewSide: 'W', roadCoord: 128
+  }),
+  makeDedicatedHabitat({
+    id: 'shark', name: 'Blacktip Reef Shark Oceanarium', shortName: 'Small Shark', species: 'Blacktip Reef Shark',
+    category: 'Aquatic', badge: 'SHARK OCEANARIUM', center: { x: 150, z: 180 }, rx: 10.5, rz: 9.0,
+    groundTint: '#133a5e', dirtColor: '#325878', fenceStyle: 'aquarium', viewingFee: 120, viewSide: 'W', roadCoord: 128
+  })
 ];
 
 // Smooth ellipse distance helper (< 1 inside)
@@ -614,9 +689,9 @@ function smoothstep(edge0, edge1, x) {
 export function getTerrainHeight(x, z) {
   let h = 0;
 
-  // Keep the entire walled zoo plateau (x: -112..112, z: -75.5..112) + parking flat so all enclosures & paths sit flush!
-  const zooMaskX = smoothstep(115, 146, Math.abs(x));
-  const zooMaskZPos = smoothstep(114, 144, z);
+  // Keep the entire walled zoo plateau (x: -176..176, z: -75.5..202) + parking flat so all enclosures & paths sit flush!
+  const zooMaskX = smoothstep(182, 218, Math.abs(x));
+  const zooMaskZPos = smoothstep(206, 240, z);
   const zooMaskZNeg = smoothstep(140, 170, -z);
   const outerMask = Math.max(zooMaskX, zooMaskZPos, zooMaskZNeg);
 
@@ -720,7 +795,7 @@ export const PATH_ROUTES = [
       [-36.5, 46],
       [-38, 62],
       [-32, 77.5],
-      [0, 81.5],
+      [0, 83.2],
       [32, 77.5],
       [42, 62]
     ]
@@ -746,10 +821,10 @@ export const PATH_ROUTES = [
       [-34, -45.5]
     ]
   },
-  // Expansion West spur -> Woodland Wilds & River Giants & Penguin Cove
+  // Expansion West spur -> West Mammal Sanctuary Avenue (x = -126)
   {
     id: 'west_exp_spur',
-    width: 4.4,
+    width: 4.6,
     points: [
       [-31.5, -12],
       [-72.0, -10],
@@ -759,10 +834,29 @@ export const PATH_ROUTES = [
       [-70, 56]
     ]
   },
-  // South Aviary, Penguin, Toy Shop & Reptile Lagoon Promenade
+  {
+    id: 'west_mammal_connect',
+    width: 4.8,
+    points: [
+      [-72.0, -10],
+      [-126.0, -10]
+    ]
+  },
+  {
+    id: 'west_mammal_ave',
+    width: 5.0,
+    points: [
+      [-126.0, -64],
+      [-126.0, -10],
+      [-126.0, 36],
+      [-126.0, 92],
+      [-126.0, 132]
+    ]
+  },
+  // South Aviary, Penguin, Toy Shop & Bird Gardens Boulevard (z = 132)
   {
     id: 'south_habitats_walk',
-    width: 4.4,
+    width: 4.6,
     points: [
       [-64, 60],
       [-68, 72.5],
@@ -770,17 +864,65 @@ export const PATH_ROUTES = [
       [-32, 77.5]
     ]
   },
-  // Expansion East spur -> Savanna East & Aquarium Oceanarium & Snack Shop
+  {
+    id: 'bird_boulevard_connector',
+    width: 4.8,
+    points: [
+      [-14.0, 82.4],
+      [-14.0, 132.0]
+    ]
+  },
+  {
+    id: 'bird_boulevard',
+    width: 5.0,
+    points: [
+      [-126.0, 132.0],
+      [-72.0, 132.0],
+      [-14.0, 132.0],
+      [34.0, 132.0],
+      [78.0, 132.0],
+      [90.0, 113.0],
+      [128.0, 113.0]
+    ]
+  },
+  // Expansion East spur -> East Reptile & Oceanarium Avenue (x = 128)
   {
     id: 'east_exp_spur',
-    width: 4.4,
+    width: 4.6,
     points: [
       [28, 12],
       [33.5, -14],
       [77.5, -12],
       [77.5, 36],
-      [77.5, 54],
+      [77.5, 56],
       [66, 62]
+    ]
+  },
+  {
+    id: 'east_reptile_connect',
+    width: 4.8,
+    points: [
+      [77.5, -12],
+      [128.0, -12]
+    ]
+  },
+  {
+    id: 'east_aquarium_connect',
+    width: 4.8,
+    points: [
+      [77.5, 56],
+      [128.0, 56]
+    ]
+  },
+  {
+    id: 'east_wing_ave',
+    width: 5.0,
+    points: [
+      [128.0, -64],
+      [128.0, -12],
+      [128.0, 56],
+      [128.0, 113.0],
+      [128.0, 184.0]
     ]
   }
 ];
@@ -841,10 +983,17 @@ export const PLAZA_SPOTS = [
   { x: 46, z: 62, r: 12.2 }, // Food court patio!
   { x: -72.0, z: -10, r: 4.2 },
   { x: -64, z: 60, r: 4.0 },
-  { x: 0, z: 81.5, r: 5.2 },
+  { x: 0, z: 83.2, r: 4.4 },
   { x: 77.5, z: 36, r: 4.0 },
-  { x: 77.5, z: 54, r: 4.0 },
-  { x: 77.5, z: -12, r: 4.0 }
+  { x: 77.5, z: 56, r: 4.0 },
+  { x: 77.5, z: -12, r: 4.0 },
+  { x: -126, z: -10, r: 4.4 },
+  { x: -126, z: 132, r: 4.4 },
+  { x: -14, z: 82.4, r: 4.2 },
+  { x: -14, z: 132, r: 4.4 },
+  { x: 128, z: -12, r: 4.4 },
+  { x: 128, z: 56, r: 4.4 },
+  { x: 128, z: 113, r: 4.4 }
 ];
 
 let _cachedRoadSegments = null;
@@ -974,7 +1123,7 @@ export const PINE_GARDEN_SPOTS = [
 ];
 
 function isPropSpotClear(x, z, radius, encMargin = 1.3) {
-  if (Math.abs(x) > 108 || z < -72 || z > 108) return false;
+  if (Math.abs(x) > 172 || z < -72 || z > 196) return false;
   // Clear of Entrance Lodge & Queue Forecourt
   if (Math.abs(x) < 14.5 && z < -68) return false;
   // Clear of Washrooms & apron
@@ -1022,7 +1171,7 @@ const _curbLayout = (() => {
   const lamps = [];
   const bollards = [];
 
-  const benchRoutes = ['gate_concourse', 'rabbit_promenade', 'west_loop', 'central_spine', 'east_loop', 'south_promenade', 'lake_spur', 'west_exp_spur', 'east_exp_spur', 'south_habitats_walk'];
+  const benchRoutes = ['gate_concourse', 'rabbit_promenade', 'west_loop', 'central_spine', 'east_loop', 'south_promenade', 'lake_spur', 'west_exp_spur', 'east_exp_spur', 'south_habitats_walk', 'west_mammal_ave', 'bird_boulevard', 'east_wing_ave'];
 
   // 1. Place Benches systematically at scenic roadside setbacks (~0.98m outside road edge)
   for (const r of PATH_ROUTES) {

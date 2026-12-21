@@ -51,22 +51,32 @@ export class AnimalSystem {
     this.animals = [];
     this.pickables = [];
 
-    // Only spawn initially unlocked species (Rabbit x4 at start)
+    // Only spawn initially unlocked species (Rabbit x4 at start: 2 Males + 2 Females!)
     for (const spec of ENCLOSURE_SPECS) {
       if (spec.active !== false && spec.animalCount > 0) {
         for (let i = 0; i < spec.animalCount; i++) {
-          this.spawnSingleAnimal(spec, i, null, null, spec.id);
+          this.spawnSingleAnimal(spec, i, null, null, spec.id, i % 2 === 0 ? 'M' : 'F');
         }
       }
     }
   }
 
-  spawnSingleAnimal(spec, variantIdx = null, customX = null, customZ = null, speciesId = null) {
+  spawnSingleAnimal(spec, variantIdx = null, customX = null, customZ = null, speciesId = null, gender = null) {
     const actualSpeciesId = speciesId || spec.id;
+    // STRICT RULE: Only ONE species per enclosure! Never mix different species!
+    if (actualSpeciesId !== spec.id) return null;
+
     const catSpec = ANIMAL_SPEC_MAP[actualSpeciesId];
+    if (catSpec?.maxCapacity && this.getCountBySpecies(actualSpeciesId) >= catSpec.maxCapacity) {
+      return null;
+    }
+
+    const counts = this.getGenderCountsBySpecies(actualSpeciesId);
+    const actualGender = gender === 'M' || gender === 'F' ? gender : (counts.M <= counts.F ? 'M' : 'F');
+
     const names = SPECIES_NAMES[actualSpeciesId] || ['Wildlife'];
     const idx = variantIdx !== null ? variantIdx : this.animals.length;
-    const model = createAnimalModel(actualSpeciesId, this.textures, idx);
+    const model = createAnimalModel(actualSpeciesId, this.textures, idx, actualGender);
 
     const isSwimmer =
       actualSpeciesId === 'penguin' ||
@@ -127,9 +137,10 @@ export class AnimalSystem {
     };
 
     const animal = {
-      id: `${actualSpeciesId}_${idx}_${Date.now().toString(36)}`,
+      id: `${actualSpeciesId}_${actualGender}_${idx}_${Date.now().toString(36)}`,
       speciesId: actualSpeciesId,
-      name: names[idx % names.length],
+      gender: actualGender,
+      name: `${names[idx % names.length]} (${actualGender === 'M' ? '♂' : '♀'})`,
       colliderRadius: radiusMap[actualSpeciesId] || (isRabbit ? 0.36 : catSpec?.category === 'Birds' ? 0.38 : 0.62),
       skipDynamicCollision: false,
       species: catSpec ? catSpec.species : spec.species,
@@ -140,11 +151,13 @@ export class AnimalSystem {
       yaw,
       targetX: x,
       targetZ: z,
+      socialPartner: null,
       state: idx === 0 ? (isRabbit ? 'hopping' : 'walking') : initStates[idx % initStates.length],
       stateTimer: 1.5 + Math.random() * 4.5,
       walkPhase: Math.random() * Math.PI * 2,
       blinkTimer: 1 + Math.random() * 4,
       sitBlend: 0,
+      flightBlend: 0,
       baseSpeed: catSpec?.speed || (isRabbit ? 2.2 : 2.0),
       speed: catSpec?.speed || (isRabbit ? 2.2 : 2.0),
       isSwimmer,
@@ -175,6 +188,33 @@ export class AnimalSystem {
       if (a.speciesId === speciesId) n++;
     }
     return n;
+  }
+
+  getGenderCountsBySpecies(speciesId) {
+    let M = 0;
+    let F = 0;
+    for (const a of this.animals) {
+      if (a.speciesId === speciesId) {
+        if (a.gender === 'F') F++;
+        else M++;
+      }
+    }
+    return { M, F };
+  }
+
+  findSameSpeciesPartner(animal) {
+    let best = null;
+    let bestD = 5.5;
+    for (const other of this.animals) {
+      if (other === animal || other.enclosure !== animal.enclosure || other.speciesId !== animal.speciesId) continue;
+      if (other.state === 'sleeping') continue;
+      const d = Math.hypot(other.x - animal.x, other.z - animal.z);
+      if (d > 0.6 && d < bestD) {
+        bestD = d;
+        best = other;
+      }
+    }
+    return best;
   }
 
   getRabbits() {
@@ -228,7 +268,9 @@ export class AnimalSystem {
       a.stateTimer -= dt;
 
       if (a.stateTimer <= 0) {
+        a.socialPartner = null;
         const isRabbit = a.enclosure.id === 'rabbit';
+        const isFlyer = a.speciesId === 'parrot' || a.speciesId === 'eagle' || a.speciesId === 'owl' || a.speciesId === 'toucan' || a.speciesId === 'duck' || a.speciesId === 'swan';
         const hasDrink = Boolean(a.enclosure.waterHole || this.enclosureSystem.waterBowls?.get(a.enclosure.id));
         const r = Math.random();
         if (isNight && r < 0.62) {
@@ -240,54 +282,79 @@ export class AnimalSystem {
             a.speed = a.baseSpeed * 1.3;
             this.pickNextTarget(a, 'walking');
             a.stateTimer = 3.2 + Math.random() * 3.5;
-          } else if (r < 0.54) {
+          } else if (r < 0.52) {
             a.state = 'walking';
             a.speed = a.baseSpeed * 0.8;
             this.pickNextTarget(a, 'walking');
             a.stateTimer = 3.2 + Math.random() * 3.5;
-          } else if (r < 0.70) {
+          } else if (r < 0.66) {
             a.state = 'moving_to_eat';
             a.speed = a.baseSpeed;
             this.pickNextTarget(a, 'eating');
             a.stateTimer = 7;
-          } else if (r < 0.82 && hasDrink) {
+          } else if (r < 0.78 && hasDrink) {
             a.state = 'moving_to_drink';
             a.speed = a.baseSpeed;
             this.pickNextTarget(a, 'drinking');
             a.stateTimer = 7;
-          } else if (r < 0.92) {
-            a.state = 'sitting';
-            a.stateTimer = 2.5 + Math.random() * 3.0;
+          } else if (r < 0.88) {
+            const partner = this.findSameSpeciesPartner(a);
+            if (partner) {
+              a.state = 'socializing';
+              a.socialPartner = partner;
+              a.stateTimer = 3.0 + Math.random() * 2.5;
+            } else {
+              a.state = 'sitting';
+              a.stateTimer = 2.5 + Math.random() * 3.0;
+            }
           } else {
             a.state = 'sleeping';
             a.stateTimer = 4.5 + Math.random() * 4.5;
           }
+        } else if (isFlyer && r < 0.24) {
+          a.state = 'flying';
+          a.speed = a.baseSpeed * 1.55;
+          this.pickNextTarget(a, 'walking');
+          a.stateTimer = 3.5 + Math.random() * 2.8;
         } else if (r < 0.44) {
           a.state = 'walking';
           const isSprinter = (a.speciesId === 'lion' || a.speciesId === 'tiger' || a.speciesId === 'cheetah' || a.speciesId === 'horse' || a.speciesId === 'ostrich' || a.speciesId === 'wolf') && Math.random() < 0.35;
           a.speed = isSprinter ? a.baseSpeed * 1.55 : a.baseSpeed;
           this.pickNextTarget(a, 'walking');
           a.stateTimer = 5 + Math.random() * 6;
-        } else if (r < 0.66) {
+        } else if (r < 0.64) {
           a.state = 'moving_to_eat';
           a.speed = a.baseSpeed;
           this.pickNextTarget(a, 'eating');
           a.stateTimer = 9;
-        } else if (r < 0.81 && hasDrink) {
+        } else if (r < 0.78 && hasDrink) {
           a.state = 'moving_to_drink';
           a.speed = a.baseSpeed;
           this.pickNextTarget(a, 'drinking');
           a.stateTimer = 9;
-        } else if (r < 0.92) {
-          a.state = 'idle_look';
-          a.stateTimer = 3.5 + Math.random() * 4;
+        } else if (r < 0.88) {
+          const partner = this.findSameSpeciesPartner(a);
+          if (partner) {
+            a.state = 'socializing';
+            a.socialPartner = partner;
+            a.stateTimer = 3.2 + Math.random() * 2.5;
+          } else {
+            a.state = 'idle_look';
+            a.stateTimer = 3.5 + Math.random() * 4;
+          }
         } else {
           a.state = 'sleeping';
           a.stateTimer = 5 + Math.random() * 6;
         }
       }
 
-      const isMoving = a.state === 'walking' || a.state === 'hopping' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
+      if (a.state === 'socializing' && a.socialPartner) {
+        const faceYaw = Math.atan2(a.socialPartner.x - a.x, a.socialPartner.z - a.z);
+        const diff = Math.atan2(Math.sin(faceYaw - a.yaw), Math.cos(faceYaw - a.yaw));
+        a.yaw += diff * Math.min(1, dt * 5.0);
+      }
+
+      const isMoving = a.state === 'walking' || a.state === 'hopping' || a.state === 'flying' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
       if (isMoving) {
         const dx = a.targetX - a.x;
         const dz = a.targetZ - a.z;
@@ -360,7 +427,7 @@ export class AnimalSystem {
         a.x = clamped.x;
         a.z = clamped.z;
       }
-      const isMoving = a.state === 'walking' || a.state === 'hopping' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
+      const isMoving = a.state === 'walking' || a.state === 'hopping' || a.state === 'flying' || a.state === 'moving_to_eat' || a.state === 'moving_to_drink';
       this.animateAnimal(a, dt, isMoving);
     }
   }
@@ -374,18 +441,21 @@ export class AnimalSystem {
     const isHopper = isRabbit || a.speciesId === 'kangaroo';
     const now = performance.now();
 
-    // Sleeping & sitting transitions
+    // Sleeping, sitting & bird flight transitions
     const targetSleep = a.state === 'sleeping' && !inWater ? 1 : 0;
     a.sleepBlend += (targetSleep - a.sleepBlend) * Math.min(1, dt * 3.5);
     const targetSit = a.state === 'sitting' ? 1 : 0;
     a.sitBlend = (a.sitBlend || 0) + (targetSit - (a.sitBlend || 0)) * Math.min(1, dt * 4.5);
+    const targetFly = a.state === 'flying' && !inWater ? 1 : 0;
+    a.flightBlend = (a.flightBlend || 0) + (targetFly - (a.flightBlend || 0)) * Math.min(1, dt * 4.0);
 
     const waterFloatY = inWater ? -0.18 + Math.max(0, terrainY) : terrainY;
     m.root.position.set(a.x, waterFloatY, a.z);
     m.root.rotation.y = a.yaw;
 
-    // Lower body when sleeping, or tilt upright when sitting
-    m.bodyPivot.position.y = -a.sleepBlend * (m.baseY * 0.48) + a.sitBlend * 0.04;
+    // Lower body when sleeping, tilt when sitting, or lift gently during aviary flight!
+    const flyHeight = a.flightBlend * (1.25 + Math.sin(now * 0.005 + a.walkPhase) * 0.28);
+    m.bodyPivot.position.y = -a.sleepBlend * (m.baseY * 0.48) + a.sitBlend * 0.04 + flyHeight;
     m.bodyPivot.rotation.z = isRabbit || m.isBird ? 0 : a.sleepBlend * 0.14;
     m.bodyPivot.rotation.x = isRabbit ? -a.sitBlend * 0.34 : (inWater && a.speciesId === 'penguin' ? 0.85 : 0);
 
@@ -453,6 +523,10 @@ export class AnimalSystem {
         const dip = a.speciesId === 'giraffe' && a.state === 'eating' ? -0.18 : (isRabbit ? 0.48 : 0.68);
         const chew = Math.sin(now * (isRabbit ? 0.014 : 0.006)) * (isRabbit ? 0.08 : 0.1);
         m.headPivot.rotation.x += (dip + chew - m.headPivot.rotation.x) * Math.min(1, dt * 5);
+      } else if (a.state === 'socializing') {
+        const nod = Math.sin(now * 0.007 + a.walkPhase) * 0.22;
+        m.headPivot.rotation.x += (nod - m.headPivot.rotation.x) * Math.min(1, dt * 6);
+        m.headPivot.rotation.y += (Math.sin(now * 0.003 + a.walkPhase) * 0.18 - m.headPivot.rotation.y) * Math.min(1, dt * 4);
       } else if (a.state === 'sitting' || a.state === 'idle_look') {
         const look = Math.sin(now * 0.0018 + a.walkPhase) * 0.38;
         const roarLift = a.speciesId === 'lion' && Math.sin(now * 0.002 + a.walkPhase) > 0.85 ? -0.28 : 0.04;
@@ -466,16 +540,18 @@ export class AnimalSystem {
       }
     }
 
-    // Bird wings flap & Peacock fan display
+    // Bird wings flap (energetic in flight!) & Peacock fan display
     if (m.wingL && m.wingR) {
-      const flap = (isMoving || a.state === 'idle_look') && Math.sin(now * 0.0015 + a.walkPhase) > 0.55
-        ? Math.sin(now * 0.018) * 0.55
-        : (inWater && a.speciesId === 'penguin' ? Math.sin(now * 0.012) * 0.45 : 0.05);
+      const flap = a.flightBlend > 0.25
+        ? Math.sin(now * 0.026 + a.walkPhase) * 0.85
+        : ((isMoving || a.state === 'idle_look' || a.state === 'socializing') && Math.sin(now * 0.0015 + a.walkPhase) > 0.55
+            ? Math.sin(now * 0.018) * 0.55
+            : (inWater && a.speciesId === 'penguin' ? Math.sin(now * 0.012) * 0.45 : 0.05));
       m.wingL.rotation.z = -flap;
       m.wingR.rotation.z = flap;
     }
     if (m.fanTail) {
-      const display = a.state === 'idle_look' ? 1.0 : 0.45;
+      const display = a.state === 'idle_look' || a.state === 'socializing' ? 1.0 : 0.45;
       m.fanTail.scale.setScalar(display);
     }
 

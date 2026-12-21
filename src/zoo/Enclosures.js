@@ -46,6 +46,15 @@ export class EnclosureSystem {
       color: '#cfa94e',
       roughness: 0.95
     });
+    this.stoneMat = new THREE.MeshStandardMaterial({ color: '#6e6a61', roughness: 0.88 });
+    this.bambooMat = new THREE.MeshStandardMaterial({ color: '#5c9338', roughness: 0.65 });
+    this.iceMat = new THREE.MeshStandardMaterial({ color: '#d7eef9', roughness: 0.35, metalness: 0.08 });
+    this.aviaryNetMat = new THREE.MeshBasicMaterial({
+      color: '#344955',
+      wireframe: true,
+      transparent: true,
+      opacity: 0.24
+    });
 
     for (const spec of ENCLOSURE_SPECS) {
       this.buildEnclosure(spec);
@@ -63,12 +72,15 @@ export class EnclosureSystem {
     }
     const grp = new THREE.Group();
     const { x: cx, z: cz } = spec.center;
-    const segCount = 44;
-    const wallHeight = spec.id === 'lion' || spec.id === 'tiger' ? 3.2 : 2.6;
+    const segCount = spec.rx >= 17 ? 38 : 26;
+    const isAviary = spec.fenceStyle === 'aviary';
+    const wallHeight = spec.id === 'lion' || spec.id === 'tiger' ? 3.2 : isAviary ? 3.4 : 2.6;
 
-    // Determine which perimeter segments face the zoo paths (mesh viewing) vs outer/privacy (concrete wall)
-    // Facing the center of the zoo (0, 0) gets steel mesh viewing fences + teal keeper gate!
-    const toCenterAngle = Math.atan2(-cz, -cx);
+    // Face transparent viewing mesh toward the enclosure's dedicated viewing deck!
+    const dk = spec.viewingCounter?.viewingDeck;
+    const toCenterAngle = dk
+      ? Math.atan2(dk.z - cz, dk.x - cx)
+      : Math.atan2(-cz, -cx);
 
     const pts = [];
     for (let i = 0; i < segCount; i++) {
@@ -177,82 +189,79 @@ export class EnclosureSystem {
       }
     }
 
-    // Add Habitat Props: Feeding Troughs, Raised Giraffe Feeders, Shaded Shelters, Fallen Logs
+    // Species-appropriate Habitat Props: Feeding Troughs, Raised Feeders, Climbing Towers, Perches, Icebergs, Basking Stones
     const feedPositions = [];
-    const fx = cx + spec.rx * 0.28;
-    const fz = cz - spec.rz * 0.18;
+    const fx = cx + spec.rx * 0.24;
+    const fz = cz - spec.rz * 0.16;
     feedPositions.push({ x: fx, z: fz });
 
     if (spec.id === 'giraffe') {
-      // Elevated wooden browse feeder for giraffes
       const feeder = this.createRaisedFeeder(fx, fz);
       grp.add(feeder);
-      const feeder2 = this.createRaisedFeeder(cx - 8, cz + 6);
+      const feeder2 = this.createRaisedFeeder(cx - 7, cz + 5);
       grp.add(feeder2);
-      feedPositions.push({ x: cx - 8, z: cz + 6 });
-    } else if (spec.id === 'lion' || spec.id === 'tiger') {
-      // Fallen log + flat basking stone slab
-      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 4.6, 10), this.woodMat);
+      feedPositions.push({ x: cx - 7, z: cz + 5 });
+    } else if (spec.id === 'lion' || spec.id === 'tiger' || spec.id === 'cheetah' || spec.id === 'wolf' || spec.id === 'fox') {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 4.0, 8), this.woodMat);
       log.rotation.z = Math.PI / 2;
       log.rotation.y = 0.5;
-      log.position.set(cx - 6, 0.45, cz + 4);
+      log.position.set(cx - spec.rx * 0.28, 0.42, cz + spec.rz * 0.2);
       log.castShadow = true;
       grp.add(log);
-      feedPositions.push({ x: cx - 4, z: cz + 2 });
-    } else if (spec.id === 'primate') {
-      // Climbing timber tower & horizontal branches for Monkeys & Gorillas
-      const climbTower = this.createClimbingStructure(cx + 2, cz + 1);
+      const rock = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.9, 0.65, 7), this.stoneMat);
+      rock.position.set(cx + spec.rx * 0.2, 0.32, cz + spec.rz * 0.22);
+      rock.castShadow = true;
+      grp.add(rock);
+      feedPositions.push({ x: cx - spec.rx * 0.2, z: cz + spec.rz * 0.1 });
+    } else if (spec.id === 'monkey' || spec.id === 'gorilla') {
+      const climbTower = this.createClimbingStructure(cx + 1.5, cz + 0.5);
       grp.add(climbTower);
-      feedPositions.push({ x: cx - 4, z: cz + 3 });
-    } else if (spec.id === 'penguin_cove') {
-      // Polar snow banks & sculpted icebergs beside the cold pool
-      const iceMat = new THREE.MeshStandardMaterial({ color: '#d7eef9', roughness: 0.35, metalness: 0.08 });
+      feedPositions.push({ x: cx - 3.5, z: cz + 2.5 });
+    } else if (spec.id === 'penguin') {
       for (const [ix, iz, r, h] of [[cx + 5, cz - 3, 2.2, 1.9], [cx + 7, cz + 2, 1.6, 1.2], [cx - 4, cz - 5, 1.9, 1.4]]) {
-        const berg = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), iceMat);
+        const berg = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), this.iceMat);
         berg.position.set(ix, h * 0.45, iz);
         berg.castShadow = true;
         grp.add(berg);
       }
       feedPositions.push({ x: cx + 2, z: cz - 1 });
-    } else if (spec.id === 'aviary') {
-      // Tall wooden bird perches & lush aviary trees
-      for (const [px, pz, h] of [[cx - 5, cz - 3, 2.6], [cx + 5, cz - 2, 2.9], [cx + 2, cz + 3, 2.2]]) {
+    } else if (isAviary) {
+      // Overhead protective wire aviary canopy dome + wooden perches inside bird habitat
+      const canopyGeo = new THREE.SphereGeometry(1.0, 14, 7, 0, Math.PI * 2, 0, Math.PI * 0.46);
+      const canopy = new THREE.Mesh(canopyGeo, this.aviaryNetMat);
+      canopy.scale.set(spec.rx * 0.99, 2.6, spec.rz * 0.99);
+      canopy.position.set(cx, wallHeight - 0.1, cz);
+      grp.add(canopy);
+      for (const [px, pz, h] of [[cx - 4.2, cz - 2.4, 2.3], [cx + 4.2, cz - 1.8, 2.6], [cx + 1.5, cz + 2.8, 2.0]]) {
         const perch = this.createBirdPerch(px, pz, h);
         grp.add(perch);
       }
-      feedPositions.push({ x: cx + 4, z: cz + 1 });
-    } else if (spec.id === 'reptile_lagoon') {
-      // Warm flat basking stones & mossy swamp log
-      const stoneMat = new THREE.MeshStandardMaterial({ color: '#6e6a61', roughness: 0.88 });
-      for (const [rx, rz, sx, sz] of [[cx - 5, cz - 2, 2.6, 1.8], [cx - 2, cz + 4, 2.1, 1.6]]) {
-        const slab = new THREE.Mesh(new THREE.CylinderGeometry(sx * 0.5, sx * 0.58, 0.35, 8), stoneMat);
+      feedPositions.push({ x: cx + 3.2, z: cz + 1 });
+    } else if (spec.category === 'Reptiles') {
+      for (const [rx, rz, sx, sz] of [[cx - 4.0, cz - 1.5, 2.4, 1.7], [cx - 1.5, cz + 3.2, 2.0, 1.5]]) {
+        const slab = new THREE.Mesh(new THREE.CylinderGeometry(sx * 0.5, sx * 0.58, 0.35, 8), this.stoneMat);
         slab.scale.set(1, 1, sz / sx);
         slab.position.set(rx, 0.16, rz);
         slab.receiveShadow = true;
         grp.add(slab);
       }
-      feedPositions.push({ x: cx - 5, z: cz + 1 });
-    } else if (spec.id === 'woodland_wilds') {
-      // Bamboo clump for Panda & Timber rocky den for Bears/Wolves/Foxes
-      const bambooMat = new THREE.MeshStandardMaterial({ color: '#5c9338', roughness: 0.65 });
-      for (let b = 0; b < 14; b++) {
-        const bx = cx + 6 + Math.cos(b * 1.3) * 3.0;
-        const bz = cz - 4 + Math.sin(b * 1.7) * 2.5;
-        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.8 + (b % 3) * 0.7, 6), bambooMat);
-        stalk.position.set(bx, 2.0, bz);
+      feedPositions.push({ x: cx - 3.8, z: cz + 1 });
+    } else if (spec.id === 'panda' || spec.id === 'bear') {
+      const stalkMat = this.bambooMat;
+      for (let b = 0; b < 12; b++) {
+        const bx = cx + 3.5 + Math.cos(b * 1.3) * 2.6;
+        const bz = cz - 3.2 + Math.sin(b * 1.7) * 2.2;
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.6 + (b % 3) * 0.6, 6), stalkMat);
+        stalk.position.set(bx, 1.9, bz);
         stalk.castShadow = true;
         grp.add(stalk);
       }
-      const trough = this.createHayTrough(fx, fz);
-      grp.add(trough);
-      feedPositions.push({ x: cx + 5, z: cz - 3 });
+      grp.add(this.createHayTrough(fx, fz));
+      feedPositions.push({ x: cx + 3.2, z: cz - 2.4 });
     } else {
-      // Wooden hay trough (visible in deer/elephant/zebra/savanna_east/river_giants enclosures!)
-      const trough = this.createHayTrough(fx, fz);
-      grp.add(trough);
-      const trough2 = this.createHayTrough(cx - 6, cz - 4);
-      grp.add(trough2);
-      feedPositions.push({ x: cx - 6, z: cz - 4 });
+      grp.add(this.createHayTrough(fx, fz));
+      grp.add(this.createHayTrough(cx - spec.rx * 0.25, cz - spec.rz * 0.18));
+      feedPositions.push({ x: cx - spec.rx * 0.25, z: cz - spec.rz * 0.18 });
     }
 
     // Shaded timber shelter at back of enclosure

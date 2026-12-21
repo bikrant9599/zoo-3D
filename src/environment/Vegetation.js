@@ -7,6 +7,7 @@ import {
   PINE_GARDEN_SPOTS,
   STREETLIGHT_SPOTS,
   WATER_BODIES,
+  ZOO_WALL_BOUNDS,
   distToCurvedRoads,
   distToPavedWalkways,
   ellipseDist,
@@ -27,15 +28,19 @@ function isInsideZooClearZone(x, z) {
   // North perimeter wall corridor outside lodge
   if (z > -76.8 && z < -74.2 && Math.abs(x) >= 13.0) return true;
   // Keep 4-sided perimeter wall edges clear
-  if (Math.abs(x) > 109.8 || z > 109.8) return true;
+  if (x < ZOO_WALL_BOUNDS.minX + 2.2 || x > ZOO_WALL_BOUNDS.maxX - 2.2 || z > ZOO_WALL_BOUNDS.maxZ - 2.2) return true;
   // Washrooms & Baby Care building + paved entrance apron
   if (Math.hypot(x - 63.5, z - 51.5) < 5.0 || Math.hypot(x - 64.8, z - 57.6) < 4.5) return true;
   // Central lake boardwalk deck
   if (Math.hypot(x - (-4), z - 5) < 5.6) return true;
   // Food court & washroom plaza
   if (x > 34 && x < 74 && z > 49 && z < 75) return true;
-  // Aquarium Oceanarium Pavilion pad
-  if (Math.abs(x - 97) < 14.0 && Math.abs(z - 48) < 12.2) return true;
+  // Aquarium Oceanarium Pavilion pads (9 individual aquariums)
+  for (const enc of ENCLOSURE_SPECS) {
+    if (enc.fenceStyle === 'aquarium' && Math.abs(x - enc.center.x) < 10.2 && Math.abs(z - enc.center.z) < 8.6) {
+      return true;
+    }
+  }
   // All 10 Shop footprints + customer service patios
   for (const s of SHOP_SPECS) {
     if (Math.hypot(x - s.center.x, z - s.center.z) < Math.max(s.w, s.d) * 0.72 + 1.2) return true;

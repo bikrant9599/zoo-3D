@@ -34,8 +34,8 @@ export class EnvironmentSystem {
   }
 
   buildTerrain() {
-    const size = 540;
-    const segs = 220;
+    const size = 700;
+    const segs = 240;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -62,7 +62,7 @@ export class EnvironmentSystem {
       tmp.copy(lushGrass).lerp(warmMeadow, n1 * 0.65 + n2 * 0.2);
 
       // Park core slight brighter lawn
-      if (Math.abs(x) < 110 && z > -100 && z < 98) {
+      if (Math.abs(x) < 174 && z > -100 && z < 198) {
         tmp.lerp(parkGrass, 0.35);
       }
 

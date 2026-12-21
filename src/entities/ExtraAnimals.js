@@ -93,6 +93,7 @@ function makePeacockPlumeMat() {
 
 export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpers) {
   const { makeLeg, addEyes } = helpers;
+  const isMale = helpers.gender !== 'F';
   const { root, bodyPivot, headPivot, tailPivot, legs } = parts;
 
   // === CHEETAH, FOX, WOLF ===
@@ -191,17 +192,18 @@ export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpe
       tailPivot.add(tip);
     }
     bodyPivot.add(tailPivot);
+    root.scale.setScalar(isMale ? 1.04 : 0.93);
     return;
   }
 
   // === MONKEY & GORILLA ===
   if (speciesId === 'monkey' || speciesId === 'gorilla') {
     const isGorilla = speciesId === 'gorilla';
-    const furMat = new THREE.MeshStandardMaterial({ color: isGorilla ? '#25272b' : '#855835', roughness: 0.88 });
+    const furMat = new THREE.MeshStandardMaterial({ color: isGorilla ? (isMale ? '#25272b' : '#303238') : '#855835', roughness: 0.88 });
     const faceMat = new THREE.MeshStandardMaterial({ color: isGorilla ? '#38383d' : '#dfb392', roughness: 0.75 });
     const silverMat = new THREE.MeshStandardMaterial({ color: '#9ca3ad', roughness: 0.85 });
 
-    const sc = isGorilla ? 1.28 : 0.72;
+    const sc = isGorilla ? (isMale ? 1.32 : 1.12) : (isMale ? 0.74 : 0.68);
     const bodyH = isGorilla ? 0.92 : 0.56;
     parts.baseY = bodyH;
     parts.isPrimate = true;
@@ -213,7 +215,7 @@ export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpe
     torso.castShadow = true;
     bodyPivot.add(torso);
 
-    if (isGorilla) {
+    if (isGorilla && isMale) {
       const back = new THREE.Mesh(new THREE.SphereGeometry(0.34 * sc, 12, 10), silverMat);
       back.scale.set(0.95, 0.85, 0.65);
       back.position.set(0, bodyH + 0.05 * sc, -0.18 * sc);
@@ -338,12 +340,13 @@ export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpe
       legs.push(leg);
     }
     bodyPivot.add(tailPivot);
+    root.scale.setScalar(isMale ? 1.05 : 0.93);
     return;
   }
 
   // === KANGAROO ===
   if (speciesId === 'kangaroo') {
-    const coatMat = new THREE.MeshStandardMaterial({ color: '#b66c41', roughness: 0.82 });
+    const coatMat = new THREE.MeshStandardMaterial({ color: isMale ? '#b66c41' : '#a88a74', roughness: 0.82 });
     const bellyMat = new THREE.MeshStandardMaterial({ color: '#ebd9c3', roughness: 0.86 });
     const bodyH = 0.82;
     parts.baseY = bodyH;
@@ -361,6 +364,13 @@ export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpe
     chest.position.set(0, bodyH + 0.16, 0.15);
     chest.rotation.x = 0.38;
     bodyPivot.add(chest);
+
+    if (!isMale) {
+      const pouch = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), coatMat);
+      pouch.scale.set(0.95, 0.9, 0.65);
+      pouch.position.set(0, bodyH - 0.02, 0.25);
+      bodyPivot.add(pouch);
+    }
 
     headPivot.position.set(0, bodyH + 0.65, 0.3);
     bodyPivot.add(headPivot);
@@ -492,21 +502,28 @@ export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpe
     tail.rotation.x = 0.2;
     tailPivot.add(tail);
     bodyPivot.add(tailPivot);
+    root.scale.setScalar(isMale ? 1.04 : 0.95);
     return;
   }
 
-  // === ALL 10 BIRD SPECIES ===
+  // === ALL 10 BIRD SPECIES (authentic Male & Female plumage & proportions) ===
   const birdDefs = {
-    duck: { body: '#6b5344', chest: '#703d2a', head: '#1c6b42', wing: '#5d6673', beak: '#e6b422', leg: '#e07a22', h: 0.24, sc: 0.55, neckLen: 0.18, wSpan: 0.42 },
-    swan: { body: '#f7f8fa', chest: '#f7f8fa', head: '#f7f8fa', wing: '#eef1f5', beak: '#e87624', leg: '#2a2d30', h: 0.38, sc: 0.85, neckLen: 0.62, wSpan: 0.75 },
-    parrot: { body: '#d62828', chest: '#d62828', head: '#d62828', wing: '#1d4ed8', beak: '#e8dcc4', leg: '#3b3733', h: 0.34, sc: 0.52, neckLen: 0.12, wSpan: 0.46 },
-    toucan: { body: '#1c1f24', chest: '#f5cb22', head: '#1c1f24', wing: '#15181c', beak: '#f77f00', leg: '#4b5563', h: 0.36, sc: 0.54, neckLen: 0.14, wSpan: 0.45 },
-    owl: { body: '#7c5d41', chest: '#cbb396', head: '#7c5d41', wing: '#5c422c', beak: '#d9a426', leg: '#9a7c58', h: 0.38, sc: 0.58, neckLen: 0.1, wSpan: 0.52 },
-    eagle: { body: '#4a3525', chest: '#4a3525', head: '#f4f4f2', wing: '#3b291c', beak: '#f5b922', leg: '#f5b922', h: 0.46, sc: 0.72, neckLen: 0.18, wSpan: 0.82 },
-    peacock: { body: '#14529e', chest: '#14529e', head: '#14529e', wing: '#5b4b38', beak: '#4b5563', leg: '#6b645c', h: 0.54, sc: 0.78, neckLen: 0.48, wSpan: 0.6 },
-    flamingo: { body: '#f28482', chest: '#f5cac3', head: '#f28482', wing: '#e56b6f', beak: '#1b1d21', leg: '#e58e88', h: 0.92, sc: 0.75, neckLen: 0.68, wSpan: 0.62 },
-    ostrich: { body: '#23252a', chest: '#23252a', head: '#d9a89c', wing: '#f2f2f2', beak: '#d49a6a', leg: '#c99789', h: 1.28, sc: 1.15, neckLen: 0.95, wSpan: 0.78 },
-    penguin: { body: '#1e242b', chest: '#f6f8fa', head: '#1e242b', wing: '#1e242b', beak: '#f59f00', leg: '#e67e22', h: 0.42, sc: 0.74, neckLen: 0.1, wSpan: 0.42 }
+    duck: isMale
+      ? { body: '#6b5344', chest: '#703d2a', head: '#1c6b42', wing: '#5d6673', beak: '#e6b422', leg: '#e07a22', h: 0.24, sc: 0.57, neckLen: 0.18, wSpan: 0.42 }
+      : { body: '#8a6d52', chest: '#9c7e62', head: '#826449', wing: '#6e5640', beak: '#c98838', leg: '#d47428', h: 0.23, sc: 0.52, neckLen: 0.16, wSpan: 0.39 },
+    swan: { body: '#f7f8fa', chest: '#f7f8fa', head: '#f7f8fa', wing: '#eef1f5', beak: '#e87624', leg: '#2a2d30', h: 0.38, sc: isMale ? 0.88 : 0.80, neckLen: 0.62, wSpan: 0.75 },
+    parrot: { body: isMale ? '#d62828' : '#c9433b', chest: isMale ? '#d62828' : '#d65545', head: isMale ? '#d62828' : '#c9433b', wing: isMale ? '#1d4ed8' : '#2563eb', beak: '#e8dcc4', leg: '#3b3733', h: 0.34, sc: isMale ? 0.54 : 0.50, neckLen: 0.12, wSpan: 0.46 },
+    toucan: { body: '#1c1f24', chest: '#f5cb22', head: '#1c1f24', wing: '#15181c', beak: '#f77f00', leg: '#4b5563', h: 0.36, sc: isMale ? 0.56 : 0.51, neckLen: 0.14, wSpan: 0.45 },
+    owl: { body: '#7c5d41', chest: '#cbb396', head: '#7c5d41', wing: '#5c422c', beak: '#d9a426', leg: '#9a7c58', h: 0.38, sc: isMale ? 0.55 : 0.62, neckLen: 0.1, wSpan: 0.52 },
+    eagle: { body: '#4a3525', chest: '#4a3525', head: '#f4f4f2', wing: '#3b291c', beak: '#f5b922', leg: '#f5b922', h: 0.46, sc: isMale ? 0.68 : 0.76, neckLen: 0.18, wSpan: 0.82 },
+    peacock: isMale
+      ? { body: '#14529e', chest: '#14529e', head: '#14529e', wing: '#5b4b38', beak: '#4b5563', leg: '#6b645c', h: 0.54, sc: 0.80, neckLen: 0.48, wSpan: 0.6 }
+      : { body: '#7e7356', chest: '#9b8e6e', head: '#5d6b47', wing: '#695c44', beak: '#4b5563', leg: '#6b645c', h: 0.50, sc: 0.68, neckLen: 0.42, wSpan: 0.52 },
+    flamingo: { body: isMale ? '#f28482' : '#f4a29e', chest: '#f5cac3', head: isMale ? '#f28482' : '#f4a29e', wing: '#e56b6f', beak: '#1b1d21', leg: '#e58e88', h: 0.92, sc: isMale ? 0.78 : 0.70, neckLen: 0.68, wSpan: 0.62 },
+    ostrich: isMale
+      ? { body: '#23252a', chest: '#23252a', head: '#d9a89c', wing: '#f2f2f2', beak: '#d49a6a', leg: '#c99789', h: 1.28, sc: 1.18, neckLen: 0.95, wSpan: 0.78 }
+      : { body: '#6e655c', chest: '#7b7269', head: '#c9a69b', wing: '#8b8378', beak: '#c49065', leg: '#b88f83', h: 1.20, sc: 1.06, neckLen: 0.88, wSpan: 0.72 },
+    penguin: { body: '#1e242b', chest: '#f6f8fa', head: '#1e242b', wing: '#1e242b', beak: '#f59f00', leg: '#e67e22', h: 0.42, sc: isMale ? 0.77 : 0.70, neckLen: 0.1, wSpan: 0.42 }
   };
 
   if (birdDefs[speciesId]) {
@@ -599,9 +616,9 @@ export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpe
       legs.push(leg);
     }
 
-    // Tail + Peacock Fan Train!
+    // Tail + Male Peacock Fan Train (Peahen has compact feathered tail!)
     tailPivot.position.set(0, bd.h - 0.04, -0.4 * bd.sc);
-    if (speciesId === 'peacock') {
+    if (speciesId === 'peacock' && isMale) {
       const fanMat = makePeacockPlumeMat();
       const fan = new THREE.Mesh(new THREE.CircleGeometry(0.95, 14, 0, Math.PI), new THREE.MeshStandardMaterial({
         map: fanMat.map,
@@ -614,7 +631,7 @@ export function buildExtraAnimalModel(speciesId, textures, variant, parts, helpe
       tailPivot.add(fan);
       parts.fanTail = fan;
     } else {
-      const tLen = speciesId === 'parrot' ? 0.45 * bd.sc : 0.25 * bd.sc;
+      const tLen = speciesId === 'parrot' || speciesId === 'peacock' ? 0.42 * bd.sc : 0.25 * bd.sc;
       const tail = new THREE.Mesh(new THREE.ConeGeometry(0.08 * bd.sc, tLen, 6), wingMat);
       tail.rotation.x = -Math.PI * 0.58;
       tail.position.set(0, -0.04, -tLen * 0.4);

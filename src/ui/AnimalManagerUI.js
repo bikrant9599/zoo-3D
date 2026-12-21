@@ -50,10 +50,15 @@ export class AnimalManagerUI {
     this.panelEl?.classList.add('hidden');
   }
 
-  getSpeciesCount(spec) {
+  getGenderCounts(spec) {
     return spec.aquatic
-      ? this.aquariumSystem.getCountBySpecies(spec.id)
-      : this.animalSystem.getCountBySpecies(spec.id);
+      ? this.aquariumSystem.getGenderCountsBySpecies(spec.id)
+      : this.animalSystem.getGenderCountsBySpecies(spec.id);
+  }
+
+  getSpeciesCount(spec) {
+    const g = this.getGenderCounts(spec);
+    return g.M + g.F;
   }
 
   render() {
@@ -62,7 +67,7 @@ export class AnimalManagerUI {
     const totalSpeciesUnlocked = ANIMAL_SPECS.filter((s) => this.getSpeciesCount(s) > 0).length;
     const totalAnimals = this.animalSystem.animals.length + this.aquariumSystem.getTotalCount();
     if (this.summaryEl) {
-      this.summaryEl.innerHTML = `Species Unlocked: <b>${totalSpeciesUnlocked} / ${ANIMAL_SPECS.length}</b> • Total Animals: <b>${totalAnimals}</b> • Balance: <b class="cash">₹${this.worldState.cash.toLocaleString()}</b>`;
+      this.summaryEl.innerHTML = `Dedicated Habitats: <b>${totalSpeciesUnlocked} / ${ANIMAL_SPECS.length}</b> • Total Animals: <b>${totalAnimals}</b> • Balance: <b class="cash">₹${this.worldState.cash.toLocaleString()}</b>`;
     }
 
     const filtered = this.activeCategory === 'All'
@@ -72,11 +77,19 @@ export class AnimalManagerUI {
     this.gridEl.innerHTML = '';
     for (const spec of filtered) {
       const enc = ENCLOSURE_SPECS.find((e) => e.id === spec.enclosureId);
-      const count = this.getSpeciesCount(spec);
+      const genders = this.getGenderCounts(spec);
+      const count = genders.M + genders.F;
+      const maxCap = spec.maxCapacity || 8;
+      const isFull = count >= maxCap;
       const unlocked = count > 0 || this.worldState.unlockedSpecies.has(spec.id);
       const canAfford = this.worldState.cash >= spec.cost;
-      const health = count > 0 ? Math.round(88 + (this.worldState.rabbitCare.foodLevel * 0.12)) : 100;
-      const happy = count > 0 ? Math.round(85 + (this.worldState.rabbitCare.cleanliness * 0.15)) : 100;
+      const care = this.worldState.getEnclosureCare(enc ? enc.id : spec.id);
+
+      const feeding = Math.round(care.foodLevel);
+      const condition = Math.round(care.cleanliness);
+      const health = count > 0 ? Math.min(100, Math.round(76 + care.foodLevel * 0.14 + care.waterLevel * 0.10)) : 100;
+      const pairBonus = genders.M > 0 && genders.F > 0 ? 6 : 0;
+      const happy = count > 0 ? Math.min(100, Math.round(74 + care.cleanliness * 0.14 + care.foodLevel * 0.06 + pairBonus)) : 100;
 
       const card = document.createElement('div');
       card.className = `animal-card ${count > 0 ? 'active-species' : ''}`;
@@ -89,21 +102,40 @@ export class AnimalManagerUI {
           <span class="ac-badge">${spec.category}</span>
         </div>
         <div class="ac-meta">
-          <div>Habitat: <b>${enc ? enc.name : spec.biome}</b></div>
+          <div>Enclosure: <b>${enc ? enc.name : spec.biome}</b> (1 Species Only)</div>
           <div>Diet: <b>${spec.diet}</b> • Fee: <b>₹${enc?.viewingFee || 60}</b></div>
-          <div>Owned: <b class="${count > 0 ? 'owned-yes' : ''}">${count}</b> • Status: <b>${count > 0 ? `Healthy (${health}% HP / ${happy}% Happy)` : 'Locked'}</b></div>
+        </div>
+        <div class="ac-genders">
+          <span class="g-pill male">♂ Males: <b>${genders.M}</b></span>
+          <span class="g-pill female">♀ Females: <b>${genders.F}</b></span>
+          <span class="g-pill total ${isFull ? 'full' : ''}">Pop: <b>${count}/${maxCap}</b></span>
+        </div>
+        <div class="ac-stats">
+          <span>❤️ Health: <b>${count > 0 ? `${health}%` : '—'}</b></span>
+          <span>😊 Happy: <b>${count > 0 ? `${happy}%` : '—'}</b></span>
+          <span>🥗 Food: <b>${count > 0 ? `${feeding}%` : 'Ready'}</b></span>
+          <span>🏡 Habitat: <b>${count > 0 ? `${condition}%` : 'Clean'}</b></span>
         </div>
         <div class="ac-actions">
-          <button class="ac-buy-btn" ${!canAfford ? 'disabled' : ''}>
-            ${unlocked ? `Add ${spec.name}` : `Unlock & Buy`} • ₹${spec.cost.toLocaleString()}
+          <button class="ac-buy-btn male" ${!canAfford || isFull ? 'disabled' : ''}>
+            ${isFull ? 'Full' : unlocked ? `+♂ Male` : `♂ Male`} • ₹${spec.cost.toLocaleString()}
           </button>
-          <button class="ac-view-btn" title="View Habitat">View</button>
+          <button class="ac-buy-btn female" ${!canAfford || isFull ? 'disabled' : ''}>
+            ${isFull ? 'Full' : unlocked ? `+♀ Female` : `♀ Female`} • ₹${spec.cost.toLocaleString()}
+          </button>
+          <button class="ac-view-btn" title="Focus Camera on ${enc ? enc.name : spec.name}">View</button>
         </div>
       `;
 
-      const buyBtn = card.querySelector('.ac-buy-btn');
-      buyBtn?.addEventListener('click', () => {
-        this.onBuySpecies(spec);
+      const buyMaleBtn = card.querySelector('.ac-buy-btn.male');
+      buyMaleBtn?.addEventListener('click', () => {
+        this.onBuySpecies(spec, 'M');
+        this.render();
+      });
+
+      const buyFemaleBtn = card.querySelector('.ac-buy-btn.female');
+      buyFemaleBtn?.addEventListener('click', () => {
+        this.onBuySpecies(spec, 'F');
         this.render();
       });
 

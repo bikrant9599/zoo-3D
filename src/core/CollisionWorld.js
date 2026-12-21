@@ -15,8 +15,8 @@ export const STATIC_AABBS = [
   { id: 'lodge_west', cx: -8.6, cz: -75.5, hw: 4.4, hd: 4.2 },
   { id: 'lodge_east', cx: 8.6, cz: -75.5, hw: 4.4, hd: 4.2 },
   // Zoo Perimeter North Boundary Wings connecting Lodge Wings to West/East Perimeter Walls
-  { id: 'wall_n_west', cx: -62.5, cz: -75.5, hw: 49.5, hd: 0.45 },
-  { id: 'wall_n_east', cx: 62.5, cz: -75.5, hw: 49.5, hd: 0.45 },
+  { id: 'wall_n_west', cx: (ZOO_WALL_BOUNDS.minX + -13.0) * 0.5, cz: -75.5, hw: (-13.0 - ZOO_WALL_BOUNDS.minX) * 0.5, hd: 0.45 },
+  { id: 'wall_n_east', cx: (13.0 + ZOO_WALL_BOUNDS.maxX) * 0.5, cz: -75.5, hw: (ZOO_WALL_BOUNDS.maxX - 13.0) * 0.5, hd: 0.45 },
   // Ticket Booth
   { id: 'ticket_booth', cx: 1.5, cz: -79.2, hw: 1.25, hd: 1.15 },
   // Washrooms & Baby Care (cleanly off the east road, facing south toward plaza 66,62)

@@ -74,7 +74,7 @@ class ZooTycoonApp {
       worldState: this.worldState,
       animalSystem: this.animalSystem,
       aquariumSystem: this.aquariumSystem,
-      onBuySpecies: (spec) => this.doBuySpecies(spec),
+      onBuySpecies: (spec, gender) => this.doBuySpecies(spec, gender),
       onFocusEnclosure: (enc) => {
         if (enc.cameraPos && enc.cameraTarget) {
           this.camCtrl.focusCameraView(
@@ -202,23 +202,35 @@ class ZooTycoonApp {
       if (!cState) continue;
       const nearCollect = Math.hypot(mx - vc.managerCollectPos.x, mz - vc.managerCollectPos.z) < 3.4;
       const nearBooth = Math.hypot(mx - vc.boothPos.x, mz - vc.boothPos.z) < 3.6;
-      if (nearCollect || nearBooth) {
+      const dk = vc.viewingDeck;
+      const nearDeck = dk && Math.abs(mx - dk.x) < dk.w * 0.5 + 1.8 && Math.abs(mz - dk.z) < dk.d * 0.5 + 1.8;
+      if (nearCollect || nearBooth || nearDeck) {
         const waiting = cState.cash;
         const isUnlocked = enc.active !== false;
-        return {
-          key: `vc_${enc.id}_${waiting}_${isUnlocked}`,
-          meta: isUnlocked
-            ? `${cState.counterName} (Fee: ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`
-            : `${cState.counterName} — <b>Locked</b> (Unlock animals via 🐾 Animals [M])`,
-          buttons: waiting > 0
-            ? [{ label: `Collect ${cState.animalName} Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
-            : !isUnlocked
-              ? [{ label: 'Open Animal Market', key: 'E', cls: 'teal', fn: () => this.animalManagerUI.open() }]
-              : [],
-          primaryAction: waiting > 0
-            ? () => this.collectEnclosureCash(enc.id)
-            : (!isUnlocked ? () => this.animalManagerUI.open() : null)
-        };
+        const eCare = this.worldState.getEnclosureCare(enc.id);
+        const gCounts = enc.fenceStyle === 'aquarium'
+          ? this.aquariumSystem.getGenderCountsBySpecies(enc.id)
+          : this.animalSystem.getGenderCountsBySpecies(enc.id);
+        if (nearCollect || nearBooth || waiting > 0 || !isUnlocked) {
+          return {
+            key: `vc_${enc.id}_${waiting}_${isUnlocked}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
+            meta: isUnlocked
+              ? `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`
+              : `${cState.counterName} — <b>Locked</b> (Unlock animals via 🐾 Animals [M])`,
+            buttons: waiting > 0
+              ? [{ label: `Collect ${cState.animalName} Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
+              : !isUnlocked
+                ? [{ label: 'Open Animal Market', key: 'E', cls: 'teal', fn: () => this.animalManagerUI.open() }]
+                : [
+                    { label: `Feed ${cState.animalName} (${Math.round(eCare.foodLevel)}%)`, key: 'E', cls: '', fn: () => this.doCareEnclosure(enc, 'feed') },
+                    { label: `Clean Habitat (${Math.round(eCare.cleanliness)}%)`, key: 'B', cls: 'teal', fn: () => this.doCareEnclosure(enc, 'clean') }
+                  ],
+            primaryAction: waiting > 0
+              ? () => this.collectEnclosureCash(enc.id)
+              : (!isUnlocked ? () => this.animalManagerUI.open() : () => this.doCareEnclosure(enc, 'feed')),
+            secondaryAction: isUnlocked && waiting === 0 ? () => this.doCareEnclosure(enc, 'clean') : null
+          };
+        }
       }
     }
 
@@ -351,6 +363,23 @@ class ZooTycoonApp {
     this.showToast('🧹 Fluffy Rabbit Meadow cleaned and tidied!');
   }
 
+  doCareEnclosure(enc, type) {
+    if (!enc) return;
+    if (type === 'feed') {
+      this.worldState.feedEnclosure(enc.id);
+      this.worldState.refillEnclosureWater(enc.id);
+      this.manager.triggerAction('feed', enc.center.x, enc.center.z);
+      this.audio.playActionChime('feed');
+      this.showToast(`🥗 Fed & watered ${enc.shortName || enc.name} habitat to 100%!`);
+    } else {
+      this.worldState.cleanEnclosure(enc.id);
+      this.manager.triggerAction('clean', enc.center.x, enc.center.z);
+      this.audio.playActionChime('clean');
+      this.showToast(`🧹 Cleaned ${enc.name} habitat to 100%!`);
+    }
+    this.animalManagerUI.render();
+  }
+
   doGreetVisitor(visitor) {
     this.visitorSystem.greetVisitor(visitor, this.manager.x, this.manager.z);
     this.manager.triggerAction('greet', visitor.x, visitor.z);
@@ -367,12 +396,26 @@ class ZooTycoonApp {
     this.showToast(`🏪 Collected ₹${amt.toLocaleString()} from ${sState.name}!`);
   }
 
-  doBuySpecies(spec) {
+  doBuySpecies(spec, gender = 'M') {
     if (!spec) return;
     const enc = ENCLOSURE_SPECS.find((e) => e.id === spec.enclosureId);
-    if (!enc) return;
+    // Strict rule: Every animal must ONLY be assigned to its own single-species enclosure!
+    if (!enc || enc.id !== spec.id) {
+      this.showToast(`⚠️ ${spec.name} cannot be placed in a mismatched enclosure!`);
+      return;
+    }
+
+    const currentCount = spec.aquatic
+      ? this.aquariumSystem.getCountBySpecies(spec.id)
+      : this.animalSystem.getCountBySpecies(spec.id);
+    const maxCap = spec.maxCapacity || 8;
+    if (currentCount >= maxCap) {
+      this.showToast(`⚠️ ${enc.name} is full (${currentCount}/${maxCap} ${spec.name}s)!`);
+      return;
+    }
+
     if (!this.worldState.spendCash(spec.cost)) {
-      this.showToast(`⚠️ Need ₹${spec.cost.toLocaleString()} to unlock & buy ${spec.name}.`);
+      this.showToast(`⚠️ Need ₹${spec.cost.toLocaleString()} to buy ${gender === 'F' ? 'Female' : 'Male'} ${spec.name}.`);
       return;
     }
 
@@ -380,24 +423,32 @@ class ZooTycoonApp {
     this.worldState.unlockSpecies(spec.id);
 
     if (spec.aquatic) {
-      this.aquariumSystem.spawnAquaticAnimal(spec.id);
-      enc.animalCount = this.aquariumSystem.getTotalCount();
+      this.aquariumSystem.spawnAquaticAnimal(spec.id, gender);
+      enc.animalCount = this.aquariumSystem.getCountBySpecies(spec.id);
     } else {
-      this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id);
-      enc.animalCount = this.animalSystem.animals.filter((a) => a.enclosure.id === enc.id).length;
+      this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id, gender);
+      enc.animalCount = this.animalSystem.getCountBySpecies(spec.id);
     }
 
+    const gCounts = spec.aquatic
+      ? this.aquariumSystem.getGenderCountsBySpecies(spec.id)
+      : this.animalSystem.getGenderCountsBySpecies(spec.id);
+    this.worldState.setSpeciesGenderCounts(spec.id, gCounts.M, gCounts.F);
     this.viewingCounters.refreshCounterSign(enc.id);
-    this.worldState.setSpeciesCount(
-      spec.id,
-      spec.aquatic ? this.aquariumSystem.getCountBySpecies(spec.id) : this.animalSystem.getCountBySpecies(spec.id)
-    );
     this.audio.playActionChime('feed');
-    this.showToast(`🐾 Added ${spec.name} to ${enc.name}!`);
+    const gLabel = gender === 'F' ? '♀ Female' : '♂ Male';
+    this.showToast(`🐾 Added ${gLabel} ${spec.name} to ${enc.name} (${gCounts.M}M / ${gCounts.F}F)!`);
   }
 
   doBuyRabbit(rabbitSpec) {
     if (!rabbitSpec) return;
+    const gCounts = this.animalSystem.getGenderCountsBySpecies('rabbit');
+    const nextGender = gCounts.M <= gCounts.F ? 'M' : 'F';
+    const currentCount = gCounts.M + gCounts.F;
+    if (currentCount >= 12) {
+      this.showToast(`⚠️ Fluffy Rabbit Meadow is full (${currentCount}/12 Rabbits)!`);
+      return;
+    }
     const cost = rabbitSpec.cost || 350;
     if (!this.worldState.spendCash(cost)) {
       this.showToast(`⚠️ Need ₹${cost} to add another Rabbit.`);
@@ -405,11 +456,13 @@ class ZooTycoonApp {
     }
     const spawnX = THREE.MathUtils.clamp(this.manager.x + (Math.random() - 0.5) * 2, 16, 35);
     const spawnZ = THREE.MathUtils.clamp(this.manager.z - 2, -70, -56);
-    const rabbit = this.animalSystem.spawnSingleAnimal(rabbitSpec, null, spawnX, spawnZ);
-    rabbitSpec.animalCount = this.animalSystem.getRabbits().length;
+    const rabbit = this.animalSystem.spawnSingleAnimal(rabbitSpec, null, spawnX, spawnZ, 'rabbit', nextGender);
+    const updated = this.animalSystem.getGenderCountsBySpecies('rabbit');
+    rabbitSpec.animalCount = updated.M + updated.F;
+    this.worldState.setSpeciesGenderCounts('rabbit', updated.M, updated.F);
     this.manager.triggerAction('feed', spawnX, spawnZ);
     this.audio.playActionChime('feed');
-    this.showToast(`🐰 Added ${rabbit.name} to Fluffy Rabbit Meadow! (${rabbitSpec.animalCount} Rabbits)`);
+    this.showToast(`🐰 Added ${rabbit?.name || 'Rabbit'} to Fluffy Rabbit Meadow! (${updated.M}M / ${updated.F}F)`);
   }
 
   updateInteractionPromptUI() {
