@@ -1,34 +1,68 @@
+import {
+  SAVE_STORAGE_KEY,
+  STARTER_ENCLOSURE_ID,
+  STARTER_SHOP_ID,
+  STARTING_BALANCE,
+  getEnclosureUnlockPrice,
+  getEnclosureViewingPrice,
+  getShopUnlockPrice
+} from '../data/ProgressionConfig.js';
+
+function getStorage() {
+  try {
+    return typeof globalThis !== 'undefined' && globalThis.localStorage ? globalThis.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export class WorldState {
   constructor() {
-    this.cash = 25000;
-    this.ticketPrice = 100; // Main Zoo Entry Fee ONLY
+    this.ticketPrice = 100; // Main Zoo Entry Fee ONLY (separate from animal viewing & shops!)
+    this.listeners = new Set();
+    this._txSeq = 1;
+    this._pendingLoadedEnc = {};
+    this._pendingLoadedShop = {};
+    this._pendingLoadedTrain = {};
 
-    // 1. Main Entrance Counter Cash (Entry Fees only, never animal viewing fees!)
+    this.resetDefaults();
+    this.hasSavedProgress = this.load();
+  }
+
+  resetDefaults() {
+    this.cash = STARTING_BALANCE;
+    this.totalEarned = 0; // Total money manually collected into available balance
+    this.totalSpent = 0;  // Total money spent on unlocking enclosures, shops & animals
+
+    // 1. Main Entrance Counter Cash (Entry Fees only)
     this.ticketCounterCash = 0;
 
-    // 2. Per-Enclosure Animal Viewing Counters (keyed by enclosureId for automatic future expansion)
+    // 2. Per-Enclosure Animal Viewing Counters (keyed by enclosureId)
     this.enclosureCounters = {};
 
-    // 3. Individual Shop Cashier Counters (keyed by shopId, completely separate from Entry & Viewing!)
+    // 3. Individual Shop Cashier Counters (keyed by shopId)
     this.shopCounters = {};
 
-    // 3B. Separate Sightseeing Train Station Ticket Counters (never auto-transferred!)
+    // 4. Separate Sightseeing Train Station Ticket Counters
     this.trainCounters = {};
 
-    // 4. Unlocked Species & Male/Female Population Tracking (only Rabbit unlocked initially: 2M + 2F = 4!)
-    this.unlockedSpecies = new Set(['rabbit']);
-    this.speciesCounts = { rabbit: 4 };
+    // 5. Strict Business Progression: ONLY Rabbit enclosure + Gift Shop unlocked at start!
+    this.unlockedEnclosures = new Set([STARTER_ENCLOSURE_ID]);
+    this.unlockedShops = new Set([STARTER_SHOP_ID]);
+    this.unlockedSpecies = new Set([STARTER_ENCLOSURE_ID]);
+
+    this.speciesCounts = { [STARTER_ENCLOSURE_ID]: 4 };
     this.speciesGenderCounts = {
-      rabbit: { M: 2, F: 2 }
+      [STARTER_ENCLOSURE_ID]: { M: 2, F: 2 }
     };
 
     this.day = 1;
-    this.timeOfDay = 10.25; // 0..24 hours
+    this.timeOfDay = 10.25; // Daytime 8:30 AM..4:30 PM
     this.simSpeed = 1;
     this.rating = 4.8;
     this.totalTicketsSold = 0;
+    this.transactions = [];
 
-    // Per-Enclosure Care Metrics (0..100); rabbitCare kept as live reference for existing handlers
     this.rabbitCare = {
       foodLevel: 76,
       waterLevel: 78,
@@ -38,7 +72,9 @@ export class WorldState {
       rabbit: this.rabbitCare
     };
 
-    this.listeners = new Set();
+    this._pendingLoadedEnc = {};
+    this._pendingLoadedShop = {};
+    this._pendingLoadedTrain = {};
   }
 
   onChange(fn) {
@@ -52,31 +88,142 @@ export class WorldState {
     }
   }
 
-  // Register a separate viewing counter for any animal enclosure (active immediately upon animal unlock)
+  _logTx(type, targetId, label, amount) {
+    this.transactions.unshift({
+      id: `tx_${Date.now().toString(36)}_${this._txSeq++}`,
+      type,
+      targetId,
+      label,
+      amount,
+      balanceAfter: this.cash,
+      day: this.day,
+      time: this.timeOfDay
+    });
+    if (this.transactions.length > 200) {
+      this.transactions.length = 200;
+    }
+  }
+
+  // === Progression Queries ===
+  isEnclosureUnlocked(enclosureId) {
+    return enclosureId === STARTER_ENCLOSURE_ID || this.unlockedEnclosures.has(enclosureId);
+  }
+
+  isShopUnlocked(shopId) {
+    return shopId === STARTER_SHOP_ID || this.unlockedShops.has(shopId);
+  }
+
+  getUnlockedEnclosureCount() {
+    return this.unlockedEnclosures.size;
+  }
+
+  getUnlockedShopCount() {
+    return this.unlockedShops.size;
+  }
+
+  // === Atomic Individual Unlocking (NO auto-unlock, NO double purchase, strictly ONE at a time!) ===
+  unlockEnclosure(enclosureId, displayName = enclosureId) {
+    if (!enclosureId) return { ok: false, reason: 'invalid' };
+    if (this.isEnclosureUnlocked(enclosureId)) {
+      return { ok: false, reason: 'already_unlocked' };
+    }
+    const price = getEnclosureUnlockPrice(enclosureId);
+    if (this.cash < price) {
+      return { ok: false, reason: 'insufficient_funds', price, shortfall: price - this.cash };
+    }
+    this.cash -= price;
+    this.totalSpent += price;
+    this.unlockedEnclosures.add(enclosureId);
+    this.unlockedSpecies.add(enclosureId);
+    this._logTx('unlock_enclosure', enclosureId, `Unlocked ${displayName}`, -price);
+    this.emit('enclosureUnlocked', { enclosureId, price, balanceAfter: this.cash });
+    this.save();
+    return { ok: true, amount: price, balanceAfter: this.cash };
+  }
+
+  unlockShop(shopId, displayName = shopId) {
+    if (!shopId) return { ok: false, reason: 'invalid' };
+    if (this.isShopUnlocked(shopId)) {
+      return { ok: false, reason: 'already_unlocked' };
+    }
+    const price = getShopUnlockPrice(shopId);
+    if (this.cash < price) {
+      return { ok: false, reason: 'insufficient_funds', price, shortfall: price - this.cash };
+    }
+    this.cash -= price;
+    this.totalSpent += price;
+    this.unlockedShops.add(shopId);
+    this._logTx('unlock_shop', shopId, `Unlocked ${displayName}`, -price);
+    this.emit('shopUnlocked', { shopId, price, balanceAfter: this.cash });
+    this.save();
+    return { ok: true, amount: price, balanceAfter: this.cash };
+  }
+
+  // === Counter Registrations (auto-hydrate saved balances!) ===
   registerEnclosureCounter(spec) {
     if (!spec || !spec.viewingCounter) return null;
     if (!this.enclosureCounters[spec.id]) {
+      const viewingFee = getEnclosureViewingPrice(spec.id);
+      const saved = this._pendingLoadedEnc[spec.id];
       this.enclosureCounters[spec.id] = {
         id: spec.id,
         animalName: spec.shortName || spec.species,
         counterName: `${spec.shortName || spec.species} Viewing Counter`,
-        viewingFee: spec.viewingFee || 50,
-        cash: 0,
-        ticketsSold: 0
+        viewingFee,
+        unlockPrice: getEnclosureUnlockPrice(spec.id),
+        cash: saved ? Math.max(0, Math.round(saved.cash || 0)) : 0,
+        ticketsSold: saved ? Math.max(0, Math.round(saved.ticketsSold || 0)) : 0
       };
+      delete this._pendingLoadedEnc[spec.id];
     }
     return this.enclosureCounters[spec.id];
   }
 
-  // Main Entrance Entry Fee ONLY (never includes animal viewing fees)
+  registerShopCounter(shop) {
+    if (!shop) return null;
+    if (!this.shopCounters[shop.id]) {
+      const saved = this._pendingLoadedShop[shop.id];
+      this.shopCounters[shop.id] = {
+        id: shop.id,
+        name: shop.name,
+        type: shop.type,
+        itemLabel: shop.itemLabel,
+        itemPrice: shop.itemPrice,
+        unlockPrice: getShopUnlockPrice(shop.id),
+        cash: saved ? Math.max(0, Math.round(saved.cash || 0)) : 0,
+        salesCount: saved ? Math.max(0, Math.round(saved.salesCount || 0)) : 0
+      };
+      delete this._pendingLoadedShop[shop.id];
+    }
+    return this.shopCounters[shop.id];
+  }
+
+  registerTrainCounter(station) {
+    if (!station) return null;
+    if (!this.trainCounters[station.id]) {
+      const saved = this._pendingLoadedTrain[station.id];
+      this.trainCounters[station.id] = {
+        id: station.id,
+        name: station.name,
+        shortName: station.shortName,
+        ticketPrice: station.ticketPrice || 60,
+        cash: saved ? Math.max(0, Math.round(saved.cash || 0)) : 0,
+        ticketsSold: saved ? Math.max(0, Math.round(saved.ticketsSold || 0)) : 0
+      };
+      delete this._pendingLoadedTrain[station.id];
+    }
+    return this.trainCounters[station.id];
+  }
+
+  // === Customer Payments (strictly stay at their respective counters until manually collected!) ===
   recordEntryPayment(amount = this.ticketPrice) {
     this.ticketCounterCash += amount;
     this.totalTicketsSold += 1;
     this.emit('pendingCash', { source: 'entry', amount });
   }
 
-  // Individual Enclosure Viewing Fee ONLY (never goes to main entrance or balance automatically)
   recordViewingPayment(enclosureId) {
+    if (!this.isEnclosureUnlocked(enclosureId)) return 0;
     const c = this.enclosureCounters[enclosureId];
     if (!c) return 0;
     c.cash += c.viewingFee;
@@ -85,83 +232,14 @@ export class WorldState {
     return c.viewingFee;
   }
 
-  collectTicketCounter() {
-    const amt = this.ticketCounterCash;
-    if (amt <= 0) return 0;
-    this.ticketCounterCash = 0;
-    this.cash += amt;
-    this.emit('collect', { source: 'entry', amount: amt });
-    return amt;
-  }
-
-  collectEnclosureCounter(enclosureId) {
-    const c = this.enclosureCounters[enclosureId];
-    if (!c || c.cash <= 0) return 0;
-    const amt = c.cash;
-    c.cash = 0;
-    this.cash += amt;
-    this.emit('collect', { source: enclosureId, amount: amt });
-    return amt;
-  }
-
-  // Register an individual Shop cash register
-  registerShopCounter(shop) {
-    if (!shop) return null;
-    if (!this.shopCounters[shop.id]) {
-      this.shopCounters[shop.id] = {
-        id: shop.id,
-        name: shop.name,
-        type: shop.type,
-        itemLabel: shop.itemLabel,
-        itemPrice: shop.itemPrice,
-        cash: 0,
-        salesCount: 0
-      };
-    }
-    return this.shopCounters[shop.id];
-  }
-
   recordShopPurchase(shopId) {
+    if (!this.isShopUnlocked(shopId)) return 0;
     const s = this.shopCounters[shopId];
     if (!s) return 0;
     s.cash += s.itemPrice;
     s.salesCount += 1;
     this.emit('pendingCash', { source: shopId, amount: s.itemPrice });
     return s.itemPrice;
-  }
-
-  collectShopCounter(shopId) {
-    const s = this.shopCounters[shopId];
-    if (!s || s.cash <= 0) return 0;
-    const amt = s.cash;
-    s.cash = 0;
-    this.cash += amt;
-    this.emit('collect', { source: shopId, amount: amt });
-    return amt;
-  }
-
-  getTotalShopCash() {
-    let sum = 0;
-    for (const s of Object.values(this.shopCounters)) {
-      sum += s.cash;
-    }
-    return sum;
-  }
-
-  // Separate Train Station Ticket Counters (strictly isolated from Entry, Viewing & Shop cash!)
-  registerTrainCounter(station) {
-    if (!station) return null;
-    if (!this.trainCounters[station.id]) {
-      this.trainCounters[station.id] = {
-        id: station.id,
-        name: station.name,
-        shortName: station.shortName,
-        ticketPrice: station.ticketPrice || 60,
-        cash: 0,
-        ticketsSold: 0
-      };
-    }
-    return this.trainCounters[station.id];
   }
 
   recordTrainTicketPayment(stationId) {
@@ -173,29 +251,76 @@ export class WorldState {
     return tc.ticketPrice;
   }
 
+  // === Manual Money Collection (atomic reset -> prevents double collection!) ===
+  collectTicketCounter() {
+    const amt = this.ticketCounterCash;
+    if (amt <= 0) return 0;
+    this.ticketCounterCash = 0;
+    this.cash += amt;
+    this.totalEarned += amt;
+    this._logTx('collect_entry', 'entry', 'Collected Main Entry Fees', amt);
+    this.emit('collect', { source: 'entry', amount: amt });
+    this.save();
+    return amt;
+  }
+
+  collectEnclosureCounter(enclosureId) {
+    const c = this.enclosureCounters[enclosureId];
+    if (!c || c.cash <= 0) return 0;
+    const amt = c.cash;
+    c.cash = 0;
+    this.cash += amt;
+    this.totalEarned += amt;
+    this._logTx('collect_viewing', enclosureId, `Collected ${c.counterName}`, amt);
+    this.emit('collect', { source: enclosureId, amount: amt });
+    this.save();
+    return amt;
+  }
+
+  collectShopCounter(shopId) {
+    const s = this.shopCounters[shopId];
+    if (!s || s.cash <= 0) return 0;
+    const amt = s.cash;
+    s.cash = 0;
+    this.cash += amt;
+    this.totalEarned += amt;
+    this._logTx('collect_shop', shopId, `Collected ${s.name}`, amt);
+    this.emit('collect', { source: shopId, amount: amt });
+    this.save();
+    return amt;
+  }
+
   collectTrainCounter(stationId) {
     const tc = this.trainCounters[stationId];
     if (!tc || tc.cash <= 0) return 0;
     const amt = tc.cash;
     tc.cash = 0;
     this.cash += amt;
+    this.totalEarned += amt;
+    this._logTx('collect_train', stationId, `Collected ${tc.name}`, amt);
     this.emit('collect', { source: `train_${stationId}`, amount: amt });
+    this.save();
     return amt;
-  }
-
-  getTotalTrainCash() {
-    let sum = 0;
-    for (const tc of Object.values(this.trainCounters)) {
-      sum += tc.cash;
-    }
-    return sum;
   }
 
   getTotalViewingCash() {
     let sum = 0;
-    for (const c of Object.values(this.enclosureCounters)) {
-      sum += c.cash;
-    }
+    for (const c of Object.values(this.enclosureCounters)) sum += c.cash;
+    for (const p of Object.values(this._pendingLoadedEnc)) sum += p.cash || 0;
+    return sum;
+  }
+
+  getTotalShopCash() {
+    let sum = 0;
+    for (const s of Object.values(this.shopCounters)) sum += s.cash;
+    for (const p of Object.values(this._pendingLoadedShop)) sum += p.cash || 0;
+    return sum;
+  }
+
+  getTotalTrainCash() {
+    let sum = 0;
+    for (const tc of Object.values(this.trainCounters)) sum += tc.cash;
+    for (const p of Object.values(this._pendingLoadedTrain)) sum += p.cash || 0;
     return sum;
   }
 
@@ -203,6 +328,7 @@ export class WorldState {
     return this.ticketCounterCash + this.getTotalViewingCash() + this.getTotalShopCash() + this.getTotalTrainCash();
   }
 
+  // Legacy helper kept for AnimalSystem species tracking (does NOT bypass payment!)
   unlockSpecies(speciesId) {
     this.unlockedSpecies.add(speciesId);
     this.emit('unlock', speciesId);
@@ -225,9 +351,7 @@ export class WorldState {
 
   setSpeciesGenderCounts(speciesId, males, females) {
     this.speciesGenderCounts[speciesId] = { M: males, F: females };
-    const total = males + females;
-    this.speciesCounts[speciesId] = total;
-    if (total > 0) this.unlockedSpecies.add(speciesId);
+    this.speciesCounts[speciesId] = males + females;
   }
 
   setSpeciesCount(speciesId, count) {
@@ -236,13 +360,15 @@ export class WorldState {
       const m = Math.ceil(count / 2);
       this.speciesGenderCounts[speciesId] = { M: m, F: count - m };
     }
-    if (count > 0) this.unlockedSpecies.add(speciesId);
   }
 
-  spendCash(amount) {
-    if (this.cash < amount) return false;
+  spendCash(amount, label = 'Purchase') {
+    if (amount < 0 || this.cash < amount) return false;
     this.cash -= amount;
-    this.emit('cash', { amount: -amount, reason: 'purchase' });
+    this.totalSpent += amount;
+    this._logTx('expense', 'care', label, -amount);
+    this.emit('cash', { amount: -amount, reason: label });
+    this.save();
     return true;
   }
 
@@ -283,7 +409,6 @@ export class WorldState {
     const simDt = dt * this.simSpeed;
     const prev = this.timeOfDay;
     this.timeOfDay += simDt * 0.035;
-    // Daytime-only clock (8:30 AM -> 4:30 PM -> next Day 8:30 AM; zero nighttime!)
     if (this.timeOfDay >= 16.5) {
       this.timeOfDay = 8.5;
       this.day += 1;
@@ -296,6 +421,7 @@ export class WorldState {
 
     for (const [eid, care] of Object.entries(this.enclosureCare)) {
       if (eid === 'rabbit') continue;
+      if (!this.isEnclosureUnlocked(eid)) continue;
       if ((this.speciesCounts[eid] || 0) <= 0) continue;
       care.foodLevel = Math.max(25, care.foodLevel - simDt * 0.1);
       care.waterLevel = Math.max(25, care.waterLevel - simDt * 0.09);
@@ -305,5 +431,102 @@ export class WorldState {
     if (Math.floor(prev * 10) !== Math.floor(this.timeOfDay * 10)) {
       this.emit('time', this.timeOfDay);
     }
+  }
+
+  // === Full Save / Load Persistence (localStorage) ===
+  serialize() {
+    const encData = { ...this._pendingLoadedEnc };
+    for (const [id, c] of Object.entries(this.enclosureCounters)) {
+      encData[id] = { cash: c.cash, ticketsSold: c.ticketsSold };
+    }
+    const shopData = { ...this._pendingLoadedShop };
+    for (const [id, s] of Object.entries(this.shopCounters)) {
+      shopData[id] = { cash: s.cash, salesCount: s.salesCount };
+    }
+    const trainData = { ...this._pendingLoadedTrain };
+    for (const [id, tc] of Object.entries(this.trainCounters)) {
+      trainData[id] = { cash: tc.cash, ticketsSold: tc.ticketsSold };
+    }
+    return {
+      version: 1,
+      cash: Math.max(0, Math.round(this.cash)),
+      totalEarned: Math.max(0, Math.round(this.totalEarned)),
+      totalSpent: Math.max(0, Math.round(this.totalSpent)),
+      ticketCounterCash: Math.max(0, Math.round(this.ticketCounterCash)),
+      totalTicketsSold: Math.max(0, Math.round(this.totalTicketsSold)),
+      day: Math.max(1, Math.round(this.day)),
+      timeOfDay: this.timeOfDay,
+      unlockedEnclosures: Array.from(this.unlockedEnclosures),
+      unlockedShops: Array.from(this.unlockedShops),
+      enclosureCounters: encData,
+      shopCounters: shopData,
+      trainCounters: trainData,
+      speciesGenderCounts: this.speciesGenderCounts,
+      enclosureCare: this.enclosureCare,
+      transactions: this.transactions.slice(0, 200)
+    };
+  }
+
+  save() {
+    const store = getStorage();
+    if (!store) return false;
+    try {
+      store.setItem(SAVE_STORAGE_KEY, JSON.stringify(this.serialize()));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  load() {
+    const store = getStorage();
+    if (!store) return false;
+    try {
+      const raw = store.getItem(SAVE_STORAGE_KEY);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (!d || d.version !== 1) return false;
+
+      this.cash = Math.max(0, Math.round(Number(d.cash) || 0));
+      this.totalEarned = Math.max(0, Math.round(Number(d.totalEarned) || 0));
+      this.totalSpent = Math.max(0, Math.round(Number(d.totalSpent) || 0));
+      this.ticketCounterCash = Math.max(0, Math.round(Number(d.ticketCounterCash) || 0));
+      this.totalTicketsSold = Math.max(0, Math.round(Number(d.totalTicketsSold) || 0));
+      this.day = Math.max(1, Math.round(Number(d.day) || 1));
+      this.timeOfDay = Math.min(16.4, Math.max(8.5, Number(d.timeOfDay) || 10.25));
+
+      this.unlockedEnclosures = new Set([STARTER_ENCLOSURE_ID, ...(Array.isArray(d.unlockedEnclosures) ? d.unlockedEnclosures : [])]);
+      this.unlockedShops = new Set([STARTER_SHOP_ID, ...(Array.isArray(d.unlockedShops) ? d.unlockedShops : [])]);
+      this.unlockedSpecies = new Set(this.unlockedEnclosures);
+
+      this._pendingLoadedEnc = d.enclosureCounters && typeof d.enclosureCounters === 'object' ? { ...d.enclosureCounters } : {};
+      this._pendingLoadedShop = d.shopCounters && typeof d.shopCounters === 'object' ? { ...d.shopCounters } : {};
+      this._pendingLoadedTrain = d.trainCounters && typeof d.trainCounters === 'object' ? { ...d.trainCounters } : {};
+
+      if (d.speciesGenderCounts && typeof d.speciesGenderCounts === 'object') {
+        this.speciesGenderCounts = { ...d.speciesGenderCounts };
+        for (const [sp, gc] of Object.entries(this.speciesGenderCounts)) {
+          this.speciesCounts[sp] = (gc?.M || 0) + (gc?.F || 0);
+        }
+      }
+      if (d.enclosureCare && typeof d.enclosureCare === 'object') {
+        this.enclosureCare = { ...this.enclosureCare, ...d.enclosureCare };
+        if (this.enclosureCare.rabbit) this.rabbitCare = this.enclosureCare.rabbit;
+      }
+      this.transactions = Array.isArray(d.transactions) ? d.transactions.slice(0, 200) : [];
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  resetSave() {
+    const store = getStorage();
+    if (store) {
+      try { store.removeItem(SAVE_STORAGE_KEY); } catch {}
+    }
+    this.resetDefaults();
+    this.hasSavedProgress = false;
+    this.emit('reset', null);
   }
 }

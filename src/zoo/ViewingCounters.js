@@ -1,24 +1,41 @@
 import * as THREE from 'three';
 import { ENCLOSURE_SPECS, distToCurvedRoads, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
+import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
+import { formatINR } from '../data/ProgressionConfig.js';
 
-function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942') {
+function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942', line3 = '') {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 160;
+  c.height = 176;
   const ctx = c.getContext('2d');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 160);
+  ctx.fillRect(0, 0, 512, 176);
   ctx.strokeStyle = accent;
   ctx.lineWidth = 8;
-  ctx.strokeRect(8, 8, 496, 144);
+  ctx.strokeRect(8, 8, 496, 160);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 38px Outfit, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(title, 256, 70);
-  ctx.fillStyle = accent;
-  ctx.font = 'bold 30px Inter, sans-serif';
-  ctx.fillText(subtitle, 256, 120);
+  let fs = 36;
+  ctx.font = `bold ${fs}px Outfit, sans-serif`;
+  while (ctx.measureText(title).width > 460 && fs > 22) {
+    fs -= 2;
+    ctx.font = `bold ${fs}px Outfit, sans-serif`;
+  }
+  if (line3) {
+    ctx.fillText(title, 256, 56);
+    ctx.fillStyle = '#e5e7eb';
+    ctx.font = 'bold 28px Inter, sans-serif';
+    ctx.fillText(subtitle, 256, 102);
+    ctx.fillStyle = accent;
+    ctx.font = 'bold 26px Inter, sans-serif';
+    ctx.fillText(line3, 256, 144);
+  } else {
+    ctx.fillText(title, 256, 76);
+    ctx.fillStyle = accent;
+    ctx.font = 'bold 29px Inter, sans-serif';
+    ctx.fillText(subtitle, 256, 130);
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -52,7 +69,10 @@ export class ViewingCounterSystem {
         this.createViewingCounterForEnclosure(spec);
       }
     }
-    batchStaticMeshes(this.rootGroup);
+    // Batch per counter group so locked counters turn grayscale individually!
+    for (const vis of this.counters.values()) {
+      batchStaticMeshes(vis.group);
+    }
   }
 
   createViewingCounterForEnclosure(spec) {
@@ -106,18 +126,27 @@ export class ViewingCounterSystem {
     roof.castShadow = true;
     booth.add(roof);
 
-    // Visible Payment Signboard: Animal Name + Viewing Fee (updates live when unlocked!)
-    const isUnlocked = spec.active !== false;
-    const signTex = makeCounterSignTexture(
-      `${state.animalName.toUpperCase()} VIEWING`,
-      isUnlocked ? `FEE: ₹${state.viewingFee} • PAY HERE` : `LOCKED • BUY ANIMAL TO OPEN`,
-      isUnlocked ? '#163029' : '#262b31',
-      isUnlocked ? '#34d399' : '#f5b942'
-    );
-    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 });
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.66, 0.1), signMat);
+    // Visible Payment Signboard: LOCKED + Unlocking Price when locked, Animal Name + Viewing Fee when unlocked!
+    const isUnlocked = this.worldState.isEnclosureUnlocked(spec.id);
+    const signTex = isUnlocked
+      ? makeCounterSignTexture(
+          `${state.animalName.toUpperCase()} VIEWING`,
+          `FEE: ${formatINR(state.viewingFee)} • PAY HERE`,
+          '#163029',
+          '#34d399'
+        )
+      : makeCounterSignTexture(
+          `${state.animalName.toUpperCase()} ENCLOSURE`,
+          'LOCKED',
+          '#1d1f23',
+          '#e5e7eb',
+          `UNLOCK FOR ${formatINR(state.unlockPrice)}`
+        );
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.78, 0.1), signMat);
     sign.position.set(0, 2.38, 0.74);
     sign.userData.dynamic = true;
+    sign.userData.noGrayscale = true;
     booth.add(sign);
 
     // Physical Cash Tray & Stacks on counter ledge
@@ -419,6 +448,7 @@ export class ViewingCounterSystem {
 
     this.rootGroup.add(grp);
     this.counters.set(spec.id, {
+      group: grp,
       spec,
       vc,
       signMat,
@@ -436,15 +466,24 @@ export class ViewingCounterSystem {
     const vis = this.counters.get(enclosureId);
     const state = this.worldState.enclosureCounters[enclosureId];
     if (!vis || !state) return;
-    const isUnlocked = vis.spec.active !== false;
+    const isUnlocked = this.worldState.isEnclosureUnlocked(enclosureId);
+    setGroupGrayscale(vis.group, !isUnlocked);
     if (vis.lastActive === isUnlocked) return;
     vis.lastActive = isUnlocked;
-    vis.signMat.map = makeCounterSignTexture(
-      `${state.animalName.toUpperCase()} VIEWING`,
-      isUnlocked ? `FEE: ₹${state.viewingFee} • PAY HERE` : `LOCKED • BUY ANIMAL TO OPEN`,
-      isUnlocked ? '#163029' : '#262b31',
-      isUnlocked ? '#34d399' : '#f5b942'
-    );
+    vis.signMat.map = isUnlocked
+      ? makeCounterSignTexture(
+          `${state.animalName.toUpperCase()} VIEWING`,
+          `FEE: ${formatINR(state.viewingFee)} • PAY HERE`,
+          '#163029',
+          '#34d399'
+        )
+      : makeCounterSignTexture(
+          `${state.animalName.toUpperCase()} ENCLOSURE`,
+          'LOCKED',
+          '#1d1f23',
+          '#e5e7eb',
+          `UNLOCK FOR ${formatINR(state.unlockPrice)}`
+        );
     vis.signMat.needsUpdate = true;
   }
 

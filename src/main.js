@@ -18,6 +18,7 @@ import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
 import { ANIMAL_SPECS } from './data/AnimalCatalog.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
+import { formatINR, getEnclosureUnlockPrice, getEnclosureViewingPrice, getShopUnlockPrice } from './data/ProgressionConfig.js';
 
 class ZooTycoonApp {
   constructor() {
@@ -30,17 +31,28 @@ class ZooTycoonApp {
     this.activeZone = null;
     this.lastPromptKey = '';
     this.markerRings = [];
+    this.encRings = new Map();
+    this.shopRings = new Map();
     this._hudCache = {};
     this._frameCount = 0;
     this._dpr = Math.min(window.devicePixelRatio, 1.25);
     this._maxDpr = this._dpr;
     this._fpsAccum = 0;
     this._fpsFrames = 0;
+    this._autoSaveTimer = 0;
+    this._confirmAction = null;
+    this._ledgerTab = 'enclosures';
+    this._ledgerOpen = false;
 
     this.initRendererAndScene();
     this.buildWorld();
     this.bindUI();
-    this.showToast('🚂 Welcome! All 45 species & 2 Safari Express sightseeing trains are live — walk with WASD (V for Aerial View)!');
+    window.addEventListener('beforeunload', () => this.worldState.save());
+    if (this.worldState.hasSavedProgress) {
+      this.showToast(`💾 Loaded saved zoo! ${this.worldState.getUnlockedEnclosureCount()}/45 Enclosures • ${this.worldState.getUnlockedShopCount()}/10 Shops unlocked.`);
+    } else {
+      this.showToast('🐰 Start small: Rabbit Meadow (₹300/guest) & Gift Shop are open! Collect cash to unlock more enclosures & shops.');
+    }
     this.animate();
   }
 
@@ -75,86 +87,119 @@ class ZooTycoonApp {
     this.trainSystem = new SafariTrainSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
-    this.populateAllZooHabitats();
+    this.buildWorldInteractionRings();
+    this.applyProgressionState();
     this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem, this.trainSystem);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.manager.trainSystem = this.trainSystem;
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
-
-    this.buildWorldInteractionRings();
   }
 
-  populateAllZooHabitats() {
+  getDefaultGendersForSpec(spec) {
+    if (spec.id === 'rabbit') return ['M', 'F', 'M', 'F'];
+    if (spec.aquatic) return spec.maxCapacity >= 10 ? ['M', 'F', 'M', 'F'] : ['M', 'F', 'F'];
+    if (spec.category === 'Birds') return ['M', 'F', 'M', 'F'];
+    return spec.maxCapacity <= 5 ? ['M', 'F'] : ['M', 'F', 'F'];
+  }
+
+  spawnSpeciesPopulation(spec, enc, savedGenders = null) {
+    if (!spec || !enc) return;
+    const isAqua = Boolean(spec.aquatic);
+    const current = isAqua
+      ? this.aquariumSystem.getGenderCountsBySpecies(spec.id)
+      : this.animalSystem.getGenderCountsBySpecies(spec.id);
+
+    if (savedGenders && (savedGenders.M > 0 || savedGenders.F > 0)) {
+      const needM = Math.max(0, savedGenders.M - current.M);
+      const needF = Math.max(0, savedGenders.F - current.F);
+      for (let i = 0; i < needM; i++) {
+        if (isAqua) this.aquariumSystem.spawnAquaticAnimal(spec.id, 'M');
+        else this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id, 'M');
+      }
+      for (let i = 0; i < needF; i++) {
+        if (isAqua) this.aquariumSystem.spawnAquaticAnimal(spec.id, 'F');
+        else this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id, 'F');
+      }
+    } else if (current.M + current.F === 0) {
+      for (const g of this.getDefaultGendersForSpec(spec)) {
+        if (isAqua) this.aquariumSystem.spawnAquaticAnimal(spec.id, g);
+        else this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id, g);
+      }
+    }
+
+    const updated = isAqua
+      ? this.aquariumSystem.getGenderCountsBySpecies(spec.id)
+      : this.animalSystem.getGenderCountsBySpecies(spec.id);
+    enc.animalCount = updated.M + updated.F;
+    this.worldState.setSpeciesGenderCounts(spec.id, updated.M, updated.F);
+  }
+
+  applyProgressionState() {
+    // STRICT RULE: Only unlocked enclosures & shops are colorful/active/populated!
     for (const spec of ANIMAL_SPECS) {
       const enc = ENCLOSURE_SPECS.find((e) => e.id === spec.enclosureId);
       if (!enc) continue;
-      enc.active = true;
-      this.worldState.unlockSpecies(spec.id);
+      const unlocked = this.worldState.isEnclosureUnlocked(enc.id);
+      enc.active = unlocked;
 
-      // Balanced natural population of Males + Females inside each species' dedicated habitat
-      const gendersToSpawn = spec.id === 'rabbit'
-        ? [] // Rabbit already starts with 2 Males + 2 Females
-        : spec.aquatic
-          ? (spec.maxCapacity >= 10 ? ['M', 'F', 'M', 'F'] : ['M', 'F', 'F'])
-          : spec.category === 'Birds'
-            ? ['M', 'F', 'M', 'F']
-            : (spec.maxCapacity <= 5 ? ['M', 'F'] : ['M', 'F', 'F']);
-
-      for (const g of gendersToSpawn) {
-        if (spec.aquatic) {
-          this.aquariumSystem.spawnAquaticAnimal(spec.id, g);
-        } else {
-          this.animalSystem.spawnSingleAnimal(enc, null, null, null, spec.id, g);
-        }
+      if (spec.aquatic) {
+        this.aquariumSystem.setAquariumLocked(spec.id, !unlocked);
+      } else {
+        this.enclosureSystem.setEnclosureLocked(enc.id, !unlocked);
       }
-
-      const gCounts = spec.aquatic
-        ? this.aquariumSystem.getGenderCountsBySpecies(spec.id)
-        : this.animalSystem.getGenderCountsBySpecies(spec.id);
-      enc.animalCount = gCounts.M + gCounts.F;
-      this.worldState.setSpeciesGenderCounts(spec.id, gCounts.M, gCounts.F);
       this.viewingCounters.refreshCounterSign(enc.id);
+
+      const ring = this.encRings.get(enc.id);
+      if (ring) ring.material = unlocked ? this.ringMatGold : this.ringMatGray;
+
+      if (unlocked) {
+        const savedG = this.worldState.speciesGenderCounts[spec.id];
+        this.spawnSpeciesPopulation(spec, enc, savedG);
+      } else {
+        enc.animalCount = 0;
+        this.worldState.setSpeciesGenderCounts(spec.id, 0, 0);
+      }
+    }
+
+    for (const shop of this.shopSystem.shops) {
+      const unlocked = this.worldState.isShopUnlocked(shop.spec.id);
+      this.shopSystem.setShopLocked(shop.spec.id, !unlocked);
+      const ring = this.shopRings.get(shop.spec.id);
+      if (ring) ring.material = unlocked ? this.ringMatGold : this.ringMatGray;
     }
   }
 
   buildWorldInteractionRings() {
-    const spots = [
-      { x: 1.5, z: -76.4, color: '#f5b942' }, // Main Entrance Entry Counter
-      { x: 26.5, z: -53.0, color: '#34d399' } // Rabbit Enclosure keeper gate
-    ];
-    for (const enc of ENCLOSURE_SPECS) {
-      if (enc.viewingCounter) {
-        spots.push({
-          x: enc.viewingCounter.managerCollectPos.x,
-          z: enc.viewingCounter.managerCollectPos.z,
-          color: '#f5b942'
-        });
-      }
-    }
-    for (const shop of this.shopSystem.shops) {
-      spots.push({
-        x: shop.collectSpot.x,
-        z: shop.collectSpot.z,
-        color: '#f5b942'
-      });
-    }
-    for (const st of this.trainSystem.stations) {
-      spots.push({
-        x: st.managerCollectPos.x,
-        z: st.managerCollectPos.z,
-        color: '#f5b942'
-      });
-    }
-    // Share 1 RingGeometry + 2 materials across all 60 interaction rings (cuts 58 draw state objects!)
+    // Share 1 RingGeometry + 3 materials across all interaction rings (gold=active, gray=locked, green=keeper)
     const ringGeo = new THREE.RingGeometry(0.85, 1.05, 20);
     this.ringMatGold = new THREE.MeshBasicMaterial({ color: '#f5b942', side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
     this.ringMatGreen = new THREE.MeshBasicMaterial({ color: '#34d399', side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
-    for (const s of spots) {
-      const ring = new THREE.Mesh(ringGeo, s.color === '#34d399' ? this.ringMatGreen : this.ringMatGold);
+    this.ringMatGray = new THREE.MeshBasicMaterial({ color: '#cbd5e1', side: THREE.DoubleSide, transparent: true, opacity: 0.45 });
+
+    const addRing = (x, z, mat) => {
+      const ring = new THREE.Mesh(ringGeo, mat);
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(s.x, 0.08, s.z);
+      ring.position.set(x, 0.08, z);
       this.scene.add(ring);
       this.markerRings.push(ring);
+      return ring;
+    };
+
+    addRing(1.5, -76.4, this.ringMatGold); // Main Entrance Entry Counter
+    addRing(26.5, -53.0, this.ringMatGreen); // Rabbit Enclosure keeper gate
+
+    for (const enc of ENCLOSURE_SPECS) {
+      if (enc.viewingCounter) {
+        const r = addRing(enc.viewingCounter.managerCollectPos.x, enc.viewingCounter.managerCollectPos.z, this.ringMatGray);
+        this.encRings.set(enc.id, r);
+      }
+    }
+    for (const shop of this.shopSystem.shops) {
+      const r = addRing(shop.collectSpot.x, shop.collectSpot.z, this.ringMatGray);
+      this.shopRings.set(shop.spec.id, r);
+    }
+    for (const st of this.trainSystem.stations) {
+      addRing(st.managerCollectPos.x, st.managerCollectPos.z, this.ringMatGold);
     }
   }
 
@@ -188,14 +233,187 @@ class ZooTycoonApp {
       audioBtn.textContent = muted ? '🔇' : '🔊';
     });
 
-    // Keyboard interaction shortcuts: E = primary action, B = secondary action
+    // Business Ledger Drawer toggle (L)
+    document.getElementById('btn-ledger-toggle').addEventListener('click', () => this.toggleLedger());
+    document.getElementById('btn-ledger-close').addEventListener('click', () => this.toggleLedger(false));
+    for (const tab of document.querySelectorAll('.ledger-tab')) {
+      tab.addEventListener('click', () => {
+        this._ledgerTab = tab.dataset.tab;
+        for (const t of document.querySelectorAll('.ledger-tab')) t.classList.toggle('active', t === tab);
+        this.renderLedger();
+      });
+    }
+    document.getElementById('btn-reset-save').addEventListener('click', () => this.openResetConfirmation());
+
+    // Confirmation Modal wiring
+    const backdrop = document.getElementById('confirm-backdrop');
+    document.getElementById('confirm-cancel').addEventListener('click', () => this.closeConfirmModal());
+    document.getElementById('confirm-ok').addEventListener('click', () => {
+      const fn = this._confirmAction;
+      this.closeConfirmModal();
+      if (fn) fn();
+    });
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) this.closeConfirmModal();
+    });
+
+    // Keyboard interaction shortcuts: E = primary, B = secondary, L = ledger, Enter = confirm, Escape = close
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
-      if (k === 'e' && this.activeZone?.primaryAction) {
+      if (this._confirmAction !== null || !backdrop.classList.contains('hidden')) {
+        if (k === 'escape') this.closeConfirmModal();
+        else if (k === 'enter' && !document.getElementById('confirm-ok').disabled) {
+          const fn = this._confirmAction;
+          this.closeConfirmModal();
+          if (fn) fn();
+        }
+        return;
+      }
+      if (k === 'l') {
+        this.toggleLedger();
+      } else if (k === 'escape' && this._ledgerOpen) {
+        this.toggleLedger(false);
+      } else if (k === 'e' && this.activeZone?.primaryAction) {
         this.activeZone.primaryAction();
       } else if (k === 'b' && this.activeZone?.secondaryAction) {
         this.activeZone.secondaryAction();
+      }
+    });
+  }
+
+  openConfirmModal({ title, rows, warning = '', okLabel = 'Confirm', okClass = '', disabled = false, onConfirm }) {
+    document.getElementById('confirm-title').textContent = title;
+    const body = document.getElementById('confirm-body');
+    body.innerHTML = rows.map((r) => `<div class="confirm-row"><span>${r.label}</span><b class="${r.cls || ''}">${r.value}</b></div>`).join('');
+    const warnEl = document.getElementById('confirm-warning');
+    if (warning) {
+      warnEl.textContent = warning;
+      warnEl.classList.remove('hidden');
+    } else {
+      warnEl.classList.add('hidden');
+    }
+    const okBtn = document.getElementById('confirm-ok');
+    okBtn.textContent = okLabel;
+    okBtn.className = `act-btn ${okClass}`.trim();
+    okBtn.disabled = disabled;
+    this._confirmAction = disabled ? null : onConfirm;
+    document.getElementById('confirm-backdrop').classList.remove('hidden');
+  }
+
+  closeConfirmModal() {
+    this._confirmAction = null;
+    document.getElementById('confirm-backdrop').classList.add('hidden');
+  }
+
+  toggleLedger(forceState) {
+    this._ledgerOpen = typeof forceState === 'boolean' ? forceState : !this._ledgerOpen;
+    document.getElementById('ledger-drawer').classList.toggle('hidden', !this._ledgerOpen);
+    if (this._ledgerOpen) this.renderLedger();
+  }
+
+  directionHint(x, z) {
+    const dx = x - this.manager.x;
+    const dz = z - this.manager.z;
+    const d = Math.round(Math.hypot(dx, dz));
+    const ns = Math.abs(dz) > 6 ? (dz < 0 ? 'N' : 'S') : '';
+    const ew = Math.abs(dx) > 6 ? (dx > 0 ? 'E' : 'W') : '';
+    return `${d}m${ns || ew ? ` ${ns}${ew}` : ''}`;
+  }
+
+  renderLedger() {
+    const sumEl = document.getElementById('ledger-summary');
+    const listEl = document.getElementById('ledger-list');
+    const uncollected = this.worldState.getCounterCash();
+    sumEl.innerHTML = `
+      <div class="ledger-stat">Available Balance<b class="green">${formatINR(this.worldState.cash)}</b></div>
+      <div class="ledger-stat">Uncollected Cash<b class="gold">${formatINR(uncollected)}</b></div>
+      <div class="ledger-stat">Total Earned<b class="green">${formatINR(this.worldState.totalEarned)}</b></div>
+      <div class="ledger-stat">Total Spent<b>${formatINR(this.worldState.totalSpent)}</b></div>
+      <div class="ledger-stat">Enclosures Unlocked<b>${this.worldState.getUnlockedEnclosureCount()} / ${ANIMAL_SPECS.length}</b></div>
+      <div class="ledger-stat">Shops Unlocked<b>${this.worldState.getUnlockedShopCount()} / ${this.shopSystem.shops.length}</b></div>
+    `;
+
+    if (this._ledgerTab === 'enclosures') {
+      const items = [...ENCLOSURE_SPECS].sort((a, b) => {
+        const ua = this.worldState.isEnclosureUnlocked(a.id) ? 0 : 1;
+        const ub = this.worldState.isEnclosureUnlocked(b.id) ? 0 : 1;
+        if (ua !== ub) return ua - ub;
+        return getEnclosureUnlockPrice(a.id) - getEnclosureUnlockPrice(b.id);
+      });
+      listEl.innerHTML = items.map((enc) => {
+        const unlocked = this.worldState.isEnclosureUnlocked(enc.id);
+        const uPrice = getEnclosureUnlockPrice(enc.id);
+        const vPrice = getEnclosureViewingPrice(enc.id);
+        const cState = this.worldState.enclosureCounters[enc.id];
+        const waiting = cState?.cash || 0;
+        const hint = enc.viewingCounter ? this.directionHint(enc.viewingCounter.managerCollectPos.x, enc.viewingCounter.managerCollectPos.z) : '';
+        return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
+          <div>
+            <div class="ledger-item-title">${enc.shortName || enc.name}</div>
+            <div class="ledger-item-meta">${unlocked
+              ? `Ticket ${formatINR(vPrice)} • Cash ${formatINR(waiting)} • ${hint}`
+              : `Unlock ${formatINR(uPrice)} • Ticket ${formatINR(vPrice)} • ${hint}`}</div>
+          </div>
+          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'UNLOCKED' : 'LOCKED'}</span>
+        </div>`;
+      }).join('');
+    } else if (this._ledgerTab === 'shops') {
+      const items = [...this.shopSystem.shops].sort((a, b) => {
+        const ua = this.worldState.isShopUnlocked(a.spec.id) ? 0 : 1;
+        const ub = this.worldState.isShopUnlocked(b.spec.id) ? 0 : 1;
+        if (ua !== ub) return ua - ub;
+        return getShopUnlockPrice(a.spec.id) - getShopUnlockPrice(b.spec.id);
+      });
+      listEl.innerHTML = items.map((shop) => {
+        const unlocked = this.worldState.isShopUnlocked(shop.spec.id);
+        const uPrice = getShopUnlockPrice(shop.spec.id);
+        const sState = this.worldState.shopCounters[shop.spec.id];
+        const waiting = sState?.cash || 0;
+        const hint = this.directionHint(shop.collectSpot.x, shop.collectSpot.z);
+        return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
+          <div>
+            <div class="ledger-item-title">${shop.spec.name}</div>
+            <div class="ledger-item-meta">${unlocked
+              ? `${shop.spec.type} • ${formatINR(shop.spec.itemPrice)} • Cash ${formatINR(waiting)} • ${hint}`
+              : `Unlock ${formatINR(uPrice)} • ${shop.spec.type} • ${hint}`}</div>
+          </div>
+          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'UNLOCKED' : 'LOCKED'}</span>
+        </div>`;
+      }).join('');
+    } else {
+      const txs = this.worldState.transactions;
+      if (!txs.length) {
+        listEl.innerHTML = `<div class="ledger-item"><div class="ledger-item-meta">No collections or unlocks recorded yet. Collect cash from counters to begin!</div></div>`;
+      } else {
+        listEl.innerHTML = txs.slice(0, 60).map((tx) => {
+          const isPos = tx.amount >= 0;
+          return `<div class="ledger-item">
+            <div>
+              <div class="ledger-item-title">${tx.label}</div>
+              <div class="ledger-item-meta">Day ${tx.day} • Balance ${formatINR(tx.balanceAfter)}</div>
+            </div>
+            <span class="ledger-badge ${isPos ? 'open' : 'lock'}">${isPos ? '+' : '-'}${formatINR(Math.abs(tx.amount))}</span>
+          </div>`;
+        }).join('');
+      }
+    }
+  }
+
+  openResetConfirmation() {
+    this.openConfirmModal({
+      title: 'Start a New Zoo?',
+      rows: [
+        { label: 'Reset Enclosures', value: 'Only Rabbit unlocked' },
+        { label: 'Reset Shops', value: 'Only Gift Shop unlocked' },
+        { label: 'Starting Balance', value: formatINR(5000), cls: 'gold' }
+      ],
+      warning: 'This permanently clears your saved progress and reloads the game.',
+      okLabel: 'Reset & Restart',
+      okClass: '',
+      onConfirm: () => {
+        this.worldState.resetSave();
+        window.location.reload();
       }
     });
   }
@@ -222,58 +440,97 @@ class ZooTycoonApp {
       };
     }
 
-    // 1B. Individual Animal Viewing Counters (all 15 habitats + Aquarium)
+    // 1B. Individual Animal Viewing Counters (LOCKED = Unlock flow, UNLOCKED = Collect/Care flow!)
     for (const enc of ENCLOSURE_SPECS) {
       if (!enc.viewingCounter) continue;
       const vc = enc.viewingCounter;
       const cState = this.worldState.enclosureCounters[enc.id];
       if (!cState) continue;
-      const nearCollect = Math.hypot(mx - vc.managerCollectPos.x, mz - vc.managerCollectPos.z) < 3.4;
-      const nearBooth = Math.hypot(mx - vc.boothPos.x, mz - vc.boothPos.z) < 3.6;
+      const nearCollect = Math.hypot(mx - vc.managerCollectPos.x, mz - vc.managerCollectPos.z) < 3.6;
+      const nearBooth = Math.hypot(mx - vc.boothPos.x, mz - vc.boothPos.z) < 3.8;
       const dk = vc.viewingDeck;
       const nearDeck = dk && Math.abs(mx - dk.x) < dk.w * 0.5 + 1.8 && Math.abs(mz - dk.z) < dk.d * 0.5 + 1.8;
-      if (nearCollect || nearBooth || nearDeck) {
-        const waiting = cState.cash;
-        const eCare = this.worldState.getEnclosureCare(enc.id);
-        const gCounts = enc.fenceStyle === 'aquarium'
-          ? this.aquariumSystem.getGenderCountsBySpecies(enc.id)
-          : this.animalSystem.getGenderCountsBySpecies(enc.id);
-        if (nearCollect || nearBooth || waiting > 0) {
-          return {
-            key: `vc_${enc.id}_${waiting}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
-            meta: `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ₹${cState.viewingFee}): <b>₹${waiting.toLocaleString()}</b> waiting`,
-            buttons: waiting > 0
-              ? [{ label: `Collect ${cState.animalName} Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
-              : [
-                  { label: `Feed ${cState.animalName} (${Math.round(eCare.foodLevel)}%)`, key: 'E', cls: '', fn: () => this.doCareEnclosure(enc, 'feed') },
-                  { label: `Clean Habitat (${Math.round(eCare.cleanliness)}%)`, key: 'B', cls: 'teal', fn: () => this.doCareEnclosure(enc, 'clean') }
-                ],
-            primaryAction: waiting > 0
-              ? () => this.collectEnclosureCash(enc.id)
-              : () => this.doCareEnclosure(enc, 'feed'),
-            secondaryAction: waiting === 0 ? () => this.doCareEnclosure(enc, 'clean') : null
-          };
-        }
+      if (!nearCollect && !nearBooth && !nearDeck) continue;
+
+      const unlocked = this.worldState.isEnclosureUnlocked(enc.id);
+      if (!unlocked) {
+        const uPrice = getEnclosureUnlockPrice(enc.id);
+        const vPrice = getEnclosureViewingPrice(enc.id);
+        const canAfford = this.worldState.cash >= uPrice;
+        return {
+          key: `lock_enc_${enc.id}_${canAfford ? 1 : 0}_${this.worldState.cash}`,
+          meta: `<b>${enc.name}</b> • LOCKED • Unlock <b>${formatINR(uPrice)}</b> • Viewing Fee ${formatINR(vPrice)}`,
+          buttons: [
+            {
+              label: `Unlock ${cState.animalName} (${formatINR(uPrice)})`,
+              key: 'E',
+              cls: canAfford ? '' : 'locked-btn',
+              fn: () => this.openUnlockEnclosureModal(enc)
+            }
+          ],
+          primaryAction: () => this.openUnlockEnclosureModal(enc)
+        };
+      }
+
+      const waiting = cState.cash;
+      const eCare = this.worldState.getEnclosureCare(enc.id);
+      const gCounts = enc.fenceStyle === 'aquarium'
+        ? this.aquariumSystem.getGenderCountsBySpecies(enc.id)
+        : this.animalSystem.getGenderCountsBySpecies(enc.id);
+      if (nearCollect || nearBooth || waiting > 0) {
+        return {
+          key: `vc_${enc.id}_${waiting}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
+          meta: `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ${formatINR(cState.viewingFee)}): <b>${formatINR(waiting)}</b> waiting`,
+          buttons: waiting > 0
+            ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
+            : [
+                { label: `Feed ${cState.animalName} (${Math.round(eCare.foodLevel)}%)`, key: 'E', cls: '', fn: () => this.doCareEnclosure(enc, 'feed') },
+                { label: `Clean Habitat (${Math.round(eCare.cleanliness)}%)`, key: 'B', cls: 'teal', fn: () => this.doCareEnclosure(enc, 'clean') }
+              ],
+          primaryAction: waiting > 0
+            ? () => this.collectEnclosureCash(enc.id)
+            : () => this.doCareEnclosure(enc, 'feed'),
+          secondaryAction: waiting === 0 ? () => this.doCareEnclosure(enc, 'clean') : null
+        };
       }
     }
 
-    // 1C. Individual Shop Cash Registers (all 10 Shops!)
+    // 1C. Individual Shop Cash Registers (LOCKED = Unlock flow, UNLOCKED = Collect flow!)
     for (const shop of this.shopSystem.shops) {
       const sState = this.worldState.shopCounters[shop.spec.id];
       if (!sState) continue;
       const nearCollect = Math.hypot(mx - shop.collectSpot.x, mz - shop.collectSpot.z) < 3.6;
       const nearService = Math.hypot(mx - shop.serviceSpot.x, mz - shop.serviceSpot.z) < 3.8;
-      if (nearCollect || nearService) {
-        const waiting = sState.cash;
+      if (!nearCollect && !nearService) continue;
+
+      const unlocked = this.worldState.isShopUnlocked(shop.spec.id);
+      if (!unlocked) {
+        const uPrice = getShopUnlockPrice(shop.spec.id);
+        const canAfford = this.worldState.cash >= uPrice;
         return {
-          key: `shop_${shop.spec.id}_${waiting}`,
-          meta: `${sState.name} (${sState.type} • ${sState.salesCount} sold): <b>₹${waiting.toLocaleString()}</b> waiting`,
-          buttons: waiting > 0
-            ? [{ label: `Collect Shop Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }]
-            : [],
-          primaryAction: waiting > 0 ? () => this.collectShopCash(shop) : null
+          key: `lock_shop_${shop.spec.id}_${canAfford ? 1 : 0}_${this.worldState.cash}`,
+          meta: `<b>${shop.spec.name}</b> (${shop.spec.type}) • LOCKED • Unlock <b>${formatINR(uPrice)}</b>`,
+          buttons: [
+            {
+              label: `Unlock ${shop.spec.type} (${formatINR(uPrice)})`,
+              key: 'E',
+              cls: canAfford ? '' : 'locked-btn',
+              fn: () => this.openUnlockShopModal(shop)
+            }
+          ],
+          primaryAction: () => this.openUnlockShopModal(shop)
         };
       }
+
+      const waiting = sState.cash;
+      return {
+        key: `shop_${shop.spec.id}_${waiting}`,
+        meta: `${sState.name} (${sState.type} • ${sState.salesCount} sold): <b>${formatINR(waiting)}</b> waiting`,
+        buttons: waiting > 0
+          ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }]
+          : [],
+        primaryAction: waiting > 0 ? () => this.collectShopCash(shop) : null
+      };
     }
 
     // 1D. Separate Safari Train Station Ticket Counters (both stations!)
@@ -367,22 +624,126 @@ class ZooTycoonApp {
     return null;
   }
 
+  openUnlockEnclosureModal(enc) {
+    if (this.worldState.isEnclosureUnlocked(enc.id)) return;
+    const price = getEnclosureUnlockPrice(enc.id);
+    const vPrice = getEnclosureViewingPrice(enc.id);
+    const bal = this.worldState.cash;
+    const canAfford = bal >= price;
+    this.openConfirmModal({
+      title: `Unlock ${enc.name}?`,
+      rows: [
+        { label: 'Unlocking Fee', value: formatINR(price), cls: 'gold' },
+        { label: 'Customer Viewing Ticket', value: `${formatINR(vPrice)} / guest`, cls: 'green' },
+        { label: 'Available Balance', value: formatINR(bal) },
+        { label: 'Balance After Purchase', value: canAfford ? formatINR(bal - price) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
+      ],
+      warning: canAfford ? '' : `Need ${formatINR(price - bal)} more! Earn & collect waiting counter cash first (uncollected cash cannot be spent).`,
+      okLabel: canAfford ? `Confirm Unlock (${formatINR(price)})` : 'Insufficient Balance',
+      disabled: !canAfford,
+      onConfirm: () => {
+        const res = this.worldState.unlockEnclosure(enc.id, enc.name);
+        if (!res.ok) {
+          this.showToast(res.reason === 'insufficient_funds' ? `⚠️ Need ${formatINR(res.shortfall)} more to unlock ${enc.name}!` : '⚠️ Enclosure already unlocked.');
+          return;
+        }
+        enc.active = true;
+        const spec = ANIMAL_SPECS.find((s) => s.enclosureId === enc.id);
+        if (spec?.aquatic) {
+          this.aquariumSystem.setAquariumLocked(spec.id, false);
+        } else {
+          this.enclosureSystem.setEnclosureLocked(enc.id, false);
+        }
+        this.viewingCounters.refreshCounterSign(enc.id);
+        const ring = this.encRings.get(enc.id);
+        if (ring) ring.material = this.ringMatGold;
+        if (spec) this.spawnSpeciesPopulation(spec, enc);
+        this.manager.triggerAction('collect', enc.viewingCounter?.boothPos.x ?? this.manager.x, enc.viewingCounter?.boothPos.z ?? this.manager.z);
+        this.audio.playCashCollect();
+        this.lastPromptKey = '';
+        if (this._ledgerOpen) this.renderLedger();
+        this.showToast(`🎉 Unlocked ${enc.name}! Animals added & Viewing Counter open (${formatINR(vPrice)}/guest). Balance: ${formatINR(this.worldState.cash)}`);
+      }
+    });
+  }
+
+  openUnlockShopModal(shop) {
+    if (this.worldState.isShopUnlocked(shop.spec.id)) return;
+    const price = getShopUnlockPrice(shop.spec.id);
+    const bal = this.worldState.cash;
+    const canAfford = bal >= price;
+    this.openConfirmModal({
+      title: `Unlock ${shop.spec.name}?`,
+      rows: [
+        { label: 'Shop Type', value: shop.spec.type },
+        { label: 'Unlocking Fee', value: formatINR(price), cls: 'gold' },
+        { label: 'Item Price', value: `${shop.spec.itemLabel} • ${formatINR(shop.spec.itemPrice)}`, cls: 'green' },
+        { label: 'Available Balance', value: formatINR(bal) },
+        { label: 'Balance After Purchase', value: canAfford ? formatINR(bal - price) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
+      ],
+      warning: canAfford ? '' : `Need ${formatINR(price - bal)} more! Collect cash from unlocked counters first.`,
+      okLabel: canAfford ? `Confirm Unlock (${formatINR(price)})` : 'Insufficient Balance',
+      disabled: !canAfford,
+      onConfirm: () => {
+        const res = this.worldState.unlockShop(shop.spec.id, shop.spec.name);
+        if (!res.ok) {
+          this.showToast('⚠️ Cannot unlock shop right now.');
+          return;
+        }
+        this.shopSystem.setShopLocked(shop.spec.id, false);
+        const ring = this.shopRings.get(shop.spec.id);
+        if (ring) ring.material = this.ringMatGold;
+        this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
+        this.audio.playCashCollect();
+        this.lastPromptKey = '';
+        if (this._ledgerOpen) this.renderLedger();
+        this.showToast(`🏪 Unlocked ${shop.spec.name}! Staff & products active. Balance: ${formatINR(this.worldState.cash)}`);
+      }
+    });
+  }
+
+  openCollectConfirmModal(counterLabel, amount, onExecute) {
+    if (amount <= 0) return;
+    const bal = this.worldState.cash;
+    this.openConfirmModal({
+      title: `Collect Cash — ${counterLabel}`,
+      rows: [
+        { label: 'Available at Counter', value: formatINR(amount), cls: 'gold' },
+        { label: 'Current Zoo Balance', value: formatINR(bal) },
+        { label: 'New Available Balance', value: formatINR(bal + amount), cls: 'green' }
+      ],
+      okLabel: `Confirm Collect (${formatINR(amount)})`,
+      onConfirm: onExecute
+    });
+  }
+
   collectTicketCash() {
-    const amt = this.worldState.collectTicketCounter();
-    if (amt <= 0) return;
-    this.manager.triggerAction('collect', 1.5, -77.7);
-    this.audio.playCashCollect();
-    this.showToast(`💵 Collected ₹${amt.toLocaleString()} in Zoo Entry Fees!`);
+    const waiting = this.worldState.ticketCounterCash;
+    if (waiting <= 0) return;
+    this.openCollectConfirmModal('Main Zoo Entry Counter', waiting, () => {
+      const amt = this.worldState.collectTicketCounter();
+      if (amt <= 0) return;
+      this.manager.triggerAction('collect', 1.5, -77.7);
+      this.audio.playCashCollect();
+      this.lastPromptKey = '';
+      if (this._ledgerOpen) this.renderLedger();
+      this.showToast(`💵 Collected ${formatINR(amt)} in Zoo Entry Fees!`);
+    });
   }
 
   collectEnclosureCash(enclosureId) {
     const cState = this.worldState.enclosureCounters[enclosureId];
-    const amt = this.worldState.collectEnclosureCounter(enclosureId);
-    if (amt <= 0 || !cState) return;
-    const vis = this.viewingCounters.counters.get(enclosureId);
-    this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
-    this.audio.playCashCollect();
-    this.showToast(`🐰 Collected ₹${amt.toLocaleString()} from ${cState.counterName}!`);
+    if (!cState || cState.cash <= 0) return;
+    this.openCollectConfirmModal(cState.counterName, cState.cash, () => {
+      const amt = this.worldState.collectEnclosureCounter(enclosureId);
+      if (amt <= 0) return;
+      const vis = this.viewingCounters.counters.get(enclosureId);
+      this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
+      this.audio.playCashCollect();
+      this.lastPromptKey = '';
+      if (this._ledgerOpen) this.renderLedger();
+      this.showToast(`💵 Collected ${formatINR(amt)} from ${cState.counterName}!`);
+    });
   }
 
   doFeedRabbits() {
@@ -431,20 +792,30 @@ class ZooTycoonApp {
 
   collectShopCash(shop) {
     const sState = this.worldState.shopCounters[shop.spec.id];
-    const amt = this.worldState.collectShopCounter(shop.spec.id);
-    if (amt <= 0 || !sState) return;
-    this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
-    this.audio.playCashCollect();
-    this.showToast(`🏪 Collected ₹${amt.toLocaleString()} from ${sState.name}!`);
+    if (!sState || sState.cash <= 0) return;
+    this.openCollectConfirmModal(sState.name, sState.cash, () => {
+      const amt = this.worldState.collectShopCounter(shop.spec.id);
+      if (amt <= 0) return;
+      this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
+      this.audio.playCashCollect();
+      this.lastPromptKey = '';
+      if (this._ledgerOpen) this.renderLedger();
+      this.showToast(`🏪 Collected ${formatINR(amt)} from ${sState.name}!`);
+    });
   }
 
   collectTrainCash(station) {
     const tState = this.worldState.trainCounters[station.id];
-    const amt = this.worldState.collectTrainCounter(station.id);
-    if (amt <= 0 || !tState) return;
-    this.manager.triggerAction('collect', station.boothPos.x, station.boothPos.z);
-    this.audio.playCashCollect();
-    this.showToast(`🚂 Collected ₹${amt.toLocaleString()} in Train Tickets from ${tState.name}!`);
+    if (!tState || tState.cash <= 0) return;
+    this.openCollectConfirmModal(tState.name, tState.cash, () => {
+      const amt = this.worldState.collectTrainCounter(station.id);
+      if (amt <= 0) return;
+      this.manager.triggerAction('collect', station.boothPos.x, station.boothPos.z);
+      this.audio.playCashCollect();
+      this.lastPromptKey = '';
+      if (this._ledgerOpen) this.renderLedger();
+      this.showToast(`🚂 Collected ${formatINR(amt)} in Train Tickets from ${tState.name}!`);
+    });
   }
 
   doBuyRabbit(rabbitSpec) {
@@ -514,10 +885,22 @@ class ZooTycoonApp {
 
   updateHUD() {
     const c = this._hudCache;
-    const cashStr = `₹${this.worldState.cash.toLocaleString()}`;
+    const cashStr = formatINR(this.worldState.cash);
     if (c.cash !== cashStr) {
       c.cash = cashStr;
       document.getElementById('ui-cash').textContent = cashStr;
+    }
+
+    const statsHtml = `${formatINR(this.worldState.totalEarned)} <small>/ ${formatINR(this.worldState.totalSpent)}</small>`;
+    if (c.stats !== statsHtml) {
+      c.stats = statsHtml;
+      document.getElementById('ui-stats').innerHTML = statsHtml;
+    }
+
+    const unlockedHtml = `${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} <small>Enc</small> • ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} <small>Shop</small>`;
+    if (c.unlocked !== unlockedHtml) {
+      c.unlocked = unlockedHtml;
+      document.getElementById('ui-unlocked').innerHTML = unlockedHtml;
     }
 
     const entryCash = this.worldState.ticketCounterCash;
@@ -525,7 +908,7 @@ class ZooTycoonApp {
     const shopCash = this.worldState.getTotalShopCash();
     const trainCash = this.worldState.getTotalTrainCash();
     const counterCash = entryCash + viewCash + shopCash + trainCash;
-    const uncollectedHtml = `₹${counterCash.toLocaleString()} <small>(Entry ₹${entryCash.toLocaleString()} • View ₹${viewCash.toLocaleString()} • Shop ₹${shopCash.toLocaleString()} • Train ₹${trainCash.toLocaleString()})</small>`;
+    const uncollectedHtml = `${formatINR(counterCash)} <small>(E ${formatINR(entryCash)} • V ${formatINR(viewCash)} • S ${formatINR(shopCash)} • T ${formatINR(trainCash)})</small>`;
     if (c.uncollected !== uncollectedHtml) {
       c.uncollected = uncollectedHtml;
       document.getElementById('ui-uncollected').innerHTML = uncollectedHtml;
@@ -619,6 +1002,14 @@ class ZooTycoonApp {
     const pulse = 0.4 + 0.25 * Math.sin(performance.now() * 0.004);
     this.ringMatGold.opacity = pulse;
     this.ringMatGreen.opacity = pulse;
+    this.ringMatGray.opacity = 0.35 + 0.15 * Math.sin(performance.now() * 0.003);
+
+    // Periodic silent autosave every 4 seconds (unlocks & collections also save immediately!)
+    this._autoSaveTimer += rawDt;
+    if (this._autoSaveTimer >= 4.0) {
+      this._autoSaveTimer = 0;
+      this.worldState.save();
+    }
 
     // Smooth shadow-map refresh every 3rd frame + adaptive DPR for rock-solid smooth frame pacing
     if (this._frameCount % 3 === 0) {

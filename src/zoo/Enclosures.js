@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { ENCLOSURE_SPECS, distToCurvedRoads, getTerrainHeight } from './ZooLayout.js';
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
+import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 
 export class EnclosureSystem {
   constructor(scene, textures) {
     this.scene = scene;
     this.textures = textures;
     this.enclosureGroups = new Map();
+    this.grayGroundOverlays = new Map(); // enclosureId -> matte monochrome floor disc for locked habitats
     this.feedSpots = new Map(); // enclosureId -> Array<{x,z}>
     this.waterBowls = new Map(); // enclosureId -> {x,z}
     this.pickables = [];
@@ -56,6 +58,11 @@ export class EnclosureSystem {
       transparent: true,
       opacity: 0.24
     });
+    this.grayGroundMat = new THREE.MeshStandardMaterial({
+      color: '#7a7e82',
+      roughness: 0.96,
+      metalness: 0.0
+    });
 
     this.rootGroup = new THREE.Group();
     this.rootGroup.name = 'enclosures_root';
@@ -64,8 +71,21 @@ export class EnclosureSystem {
     for (const spec of ENCLOSURE_SPECS) {
       this.buildEnclosure(spec);
     }
-    // Collapse thousands of static fence posts/curbs/panels/rails into ~12 batched draw calls!
-    batchStaticMeshes(this.rootGroup);
+    // Batch per individual enclosure group so each enclosure can toggle grayscale <-> full color independently!
+    for (const grp of this.enclosureGroups.values()) {
+      batchStaticMeshes(grp);
+    }
+  }
+
+  setEnclosureLocked(enclosureId, locked) {
+    const grp = this.enclosureGroups.get(enclosureId);
+    if (grp) {
+      setGroupGrayscale(grp, locked);
+    }
+    const gDisc = this.grayGroundOverlays.get(enclosureId);
+    if (gDisc) {
+      gDisc.visible = locked;
+    }
   }
 
   buildEnclosure(spec) {
@@ -300,6 +320,20 @@ export class EnclosureSystem {
     grp.add(info);
 
     this.feedSpots.set(spec.id, feedPositions);
+
+    // Subtle monochrome ground overlay disc (shown ONLY when enclosure is locked so habitat floor is black & white!)
+    const gGeo = new THREE.CircleGeometry(1, 32);
+    gGeo.rotateX(-Math.PI / 2);
+    const gDisc = new THREE.Mesh(gGeo, this.grayGroundMat);
+    gDisc.scale.set(spec.rx * 0.985, 1, spec.rz * 0.985);
+    gDisc.position.set(cx, 0.032, cz);
+    gDisc.receiveShadow = true;
+    gDisc.visible = false;
+    gDisc.userData.dynamic = true;
+    gDisc.userData.noGrayscale = true;
+    grp.add(gDisc);
+    this.grayGroundOverlays.set(spec.id, gDisc);
+
     this.enclosureGroups.set(spec.id, grp);
     this.rootGroup.add(grp);
   }

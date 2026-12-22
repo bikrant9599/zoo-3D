@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 import { getTerrainHeight, nearestRoadPoint, registerPavedApron } from './ZooLayout.js';
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
+import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
+import { formatINR, getShopUnlockPrice } from '../data/ProgressionConfig.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -60,7 +62,10 @@ export class ShopSystem {
     for (const spec of SHOP_SPECS) {
       this.buildShop(spec);
     }
-    batchStaticMeshes(this.rootGroup);
+    // Batch each shop individually so locked shops switch grayscale <-> full color cleanly!
+    for (const shop of this.shops) {
+      batchStaticMeshes(shop.group);
+    }
   }
 
   localToWorld(spec, lx, lz) {
@@ -114,7 +119,9 @@ export class ShopSystem {
     innerFloor.position.set(0, 0.17, 0);
     grp.add(innerFloor);
 
-    // 2. Interior Shelves & Stocked Products (visible through clear glass window!)
+    // 2. Interior Shelves & Stocked Products (products hidden while shop is locked!)
+    const productsGroup = new THREE.Group();
+    productsGroup.userData.dynamic = true;
     for (const shelfY of [1.15, 1.95]) {
       const shelf = new THREE.Mesh(new THREE.BoxGeometry(w - 0.9, 0.08, 0.48), woodMat);
       shelf.position.set(0, shelfY, -d * 0.5 + 0.48);
@@ -125,9 +132,10 @@ export class ShopSystem {
         const pMat = this.mats.products[(p + Math.round(shelfY * 3)) % this.mats.products.length];
         const item = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.24), pMat);
         item.position.set(px, shelfY + 0.2, -d * 0.5 + 0.48);
-        grp.add(item);
+        productsGroup.add(item);
       }
     }
+    grp.add(productsGroup);
 
     // 3. Staff Member standing inside behind the cashier counter
     const staff = new THREE.Group();
@@ -205,16 +213,24 @@ export class ShopSystem {
     awning.castShadow = true;
     grp.add(awning);
 
-    const sign = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 0.88, 0.85, 0.12),
-      new THREE.MeshBasicMaterial({ map: makeShopSignTexture(`${spec.shortLabel} • ₹${spec.itemPrice}`, spec.subLabel, spec.roofColor, '#f5b942') })
-    );
+    const isUnlocked = this.worldState.isShopUnlocked(spec.id);
+    const unlockPrice = getShopUnlockPrice(spec.id);
+    const signMat = new THREE.MeshBasicMaterial({
+      map: isUnlocked
+        ? makeShopSignTexture(`${spec.shortLabel} • ₹${spec.itemPrice}`, spec.subLabel, spec.roofColor, '#f5b942')
+        : makeShopSignTexture(`${spec.shortLabel} • LOCKED`, `UNLOCK FOR ${formatINR(unlockPrice)}`, '#1e2024', '#d4d4d8')
+    });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.85, 0.12), signMat);
     sign.position.set(0, 3.45, d * 0.5 + 0.16);
+    sign.userData.dynamic = true;
+    sign.userData.noGrayscale = true;
     grp.add(sign);
 
+    const shopRoot = new THREE.Group();
     grp.position.set(spec.center.x, getTerrainHeight(spec.center.x, spec.center.z), spec.center.z);
     grp.rotation.y = spec.rotY;
-    this.rootGroup.add(grp);
+    shopRoot.add(grp);
+    this.rootGroup.add(shopRoot);
 
     // Compute world queue slots & manager collect spot directly on paved front apron (+Z local)
     const queueSlots = [
@@ -225,14 +241,14 @@ export class ShopSystem {
     const collectSpot = this.localToWorld(spec, 1.35, d * 0.5 + 1.65);
     const serviceSpot = this.localToWorld(spec, 0.0, d * 0.5 + 1.15);
 
-    // Paved Cobblestone Front Queue Pad + Connector Walkway joining the Shop straight to the Road!
+    // Paved Cobblestone Front Queue Pad + Connector Walkway (inside shopRoot so locked shops turn fully grayscale!)
     const apronMat = this.mats.apron;
     const apronWorld = this.localToWorld(spec, 0, d * 0.5 + 1.55);
     const shopApron = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.075, 2.8), apronMat);
     shopApron.position.set(apronWorld.x, 0.058, apronWorld.z);
     shopApron.rotation.y = spec.rotY;
     shopApron.receiveShadow = true;
-    this.rootGroup.add(shopApron);
+    shopRoot.add(shopApron);
     registerPavedApron(apronWorld.x, apronWorld.z, (w + 0.8) * 0.5, 1.45, spec.rotY);
 
     const roadPt = nearestRoadPoint(apronWorld.x, apronWorld.z);
@@ -243,13 +259,11 @@ export class ShopSystem {
       conn.position.set((apronWorld.x + roadPt.x) * 0.5, 0.054, (apronWorld.z + roadPt.z) * 0.5);
       conn.rotation.y = connYaw;
       conn.receiveShadow = true;
-      this.rootGroup.add(conn);
+      shopRoot.add(conn);
       registerPavedApron((apronWorld.x + roadPt.x) * 0.5, (apronWorld.z + roadPt.z) * 0.5, 1.65, (connLen + 1.2) * 0.5, connYaw);
     }
 
     if (this.collisionWorld && this.collisionWorld.extraAABBs) {
-      // Conservative bounding box covering rotated shop footprint
-      const r = Math.max(w, d) * 0.52;
       this.collisionWorld.extraAABBs.push({
         id: `shop_${spec.id}`,
         cx: spec.center.x,
@@ -260,6 +274,10 @@ export class ShopSystem {
     }
 
     this.shops.push({
+      group: shopRoot,
+      staff,
+      productsGroup,
+      signMat,
       spec,
       queueSlots,
       collectSpot,
@@ -269,8 +287,26 @@ export class ShopSystem {
       ctx,
       tex,
       sprite,
-      lastVal: -1
+      lastVal: -1,
+      lastUnlocked: isUnlocked
     });
+  }
+
+  setShopLocked(shopId, locked) {
+    const shop = this.shops.find((s) => s.spec.id === shopId);
+    if (!shop) return;
+    const isUnlocked = !locked;
+    shop.staff.visible = isUnlocked;
+    shop.productsGroup.visible = isUnlocked;
+    setGroupGrayscale(shop.group, locked);
+    if (shop.lastUnlocked !== isUnlocked) {
+      shop.lastUnlocked = isUnlocked;
+      const unlockPrice = getShopUnlockPrice(shop.spec.id);
+      shop.signMat.map = isUnlocked
+        ? makeShopSignTexture(`${shop.spec.shortLabel} • ₹${shop.spec.itemPrice}`, shop.spec.subLabel, shop.spec.roofColor, '#f5b942')
+        : makeShopSignTexture(`${shop.spec.shortLabel} • LOCKED`, `UNLOCK FOR ${formatINR(unlockPrice)}`, '#1e2024', '#d4d4d8');
+      shop.signMat.needsUpdate = true;
+    }
   }
 
   updateVisuals(dt = 0.016) {

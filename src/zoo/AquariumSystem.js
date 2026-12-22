@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { ENCLOSURE_SPECS } from './ZooLayout.js';
 import { ANIMAL_SPEC_MAP } from '../data/AnimalCatalog.js';
+import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
+import { formatINR, getEnclosureUnlockPrice } from '../data/ProgressionConfig.js';
 
 function makeFishMat(key, drawFn, roughness = 0.28) {
   const c = document.createElement('canvas');
@@ -88,6 +90,7 @@ export class AquariumSystem {
 
     for (let idx = 0; idx < this.aquariumSpecs.length; idx++) {
       const spec = this.aquariumSpecs[idx];
+      const tankGrp = new THREE.Group();
       const cx = spec.center.x;
       const cz = spec.center.z;
       const pavW = 16.4;
@@ -100,39 +103,40 @@ export class AquariumSystem {
       const plaza = new THREE.Mesh(new THREE.BoxGeometry(pavW, 0.3, pavD), baseMat);
       plaza.position.set(cx, 0.15, cz);
       plaza.receiveShadow = true;
-      grp.add(plaza);
+      tankGrp.add(plaza);
 
       for (const px of [cx - pavW * 0.45, cx + pavW * 0.45]) {
         for (const pz of [cz - pavD * 0.45, cz + pavD * 0.45]) {
           const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 4.6, 8), frameMat);
           col.position.set(px, 2.3, pz);
           col.castShadow = true;
-          grp.add(col);
+          tankGrp.add(col);
         }
       }
 
       const canopy = new THREE.Mesh(new THREE.BoxGeometry(pavW + 0.4, 0.3, pavD + 0.4), roofMat);
       canopy.position.set(cx, 4.7, cz);
       canopy.castShadow = true;
-      grp.add(canopy);
+      tankGrp.add(canopy);
 
       // Signboard facing the species viewing deck (East or West promenade)
       const faceEast = (spec.viewingCounter?.viewingDeck?.x ?? cx) > cx;
-      const sign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.22, 1.25, 6.4),
-        new THREE.MeshBasicMaterial({ map: makeAquariumSign(spec.shortName.toUpperCase() + ' AQUARIUM', spec.species.toUpperCase()) })
-      );
+      const signMat = new THREE.MeshBasicMaterial({
+        map: makeAquariumSign(spec.shortName.toUpperCase() + ' AQUARIUM', spec.species.toUpperCase())
+      });
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.25, 6.4), signMat);
       sign.position.set(cx + (faceEast ? pavW * 0.5 + 0.12 : -pavW * 0.5 - 0.12), 4.05, cz);
-      grp.add(sign);
+      sign.userData.noGrayscale = true;
+      tankGrp.add(sign);
 
       const plinth = new THREE.Mesh(new THREE.BoxGeometry(tankW + 0.45, 0.72, tankD + 0.45), baseMat);
       plinth.position.set(cx, 0.5, cz);
       plinth.castShadow = true;
-      grp.add(plinth);
+      tankGrp.add(plinth);
 
       const sand = new THREE.Mesh(new THREE.BoxGeometry(tankW - 0.2, 0.2, tankD - 0.2), sandMat);
       sand.position.set(cx, 0.94, cz);
-      grp.add(sand);
+      tankGrp.add(sand);
 
       const waterMat = new THREE.MeshStandardMaterial({
         color: theme.water,
@@ -145,15 +149,15 @@ export class AquariumSystem {
       });
       const waterBox = new THREE.Mesh(new THREE.BoxGeometry(tankW - 0.16, tankH - 0.2, tankD - 0.16), waterMat);
       waterBox.position.set(cx, 0.98 + (tankH - 0.2) * 0.5, cz);
-      grp.add(waterBox);
+      tankGrp.add(waterBox);
 
       const glassBox = new THREE.Mesh(new THREE.BoxGeometry(tankW, tankH, tankD), glassMat);
       glassBox.position.set(cx, 0.9 + tankH * 0.5, cz);
-      grp.add(glassBox);
+      tankGrp.add(glassBox);
 
       const topRim = new THREE.Mesh(new THREE.BoxGeometry(tankW + 0.22, 0.14, tankD + 0.22), frameMat);
       topRim.position.set(cx, 0.9 + tankH, cz);
-      grp.add(topRim);
+      tankGrp.add(topRim);
 
       // Underwater Rocks & Coral Reef Clusters
       for (let r = 0; r < 4; r++) {
@@ -162,7 +166,7 @@ export class AquariumSystem {
         const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + (r % 2) * 0.22, 0), rockMat);
         rock.scale.set(1.2, 0.75, 1.0);
         rock.position.set(rx, 1.12, rz);
-        grp.add(rock);
+        tankGrp.add(rock);
 
         if (theme.coral) {
           const cMat = coralMats[(r + idx) % coralMats.length];
@@ -170,7 +174,7 @@ export class AquariumSystem {
             const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.095, 0.55 + b * 0.15, 6), cMat);
             branch.position.set(rx + (b - 1) * 0.22, 1.42, rz + (b % 2) * 0.15);
             branch.rotation.z = (b - 1) * 0.38;
-            grp.add(branch);
+            tankGrp.add(branch);
           }
         }
       }
@@ -184,11 +188,13 @@ export class AquariumSystem {
         blade.rotation.y = k * 0.8;
         blade.userData.baseX = kx;
         blade.userData.phase = k * 0.7;
-        grp.add(blade);
+        blade.userData.speciesId = spec.id;
+        tankGrp.add(blade);
         this.kelpMeshes.push(blade);
       }
 
       // Rising Water Bubbles
+      const tankBubbles = [];
       for (let b = 0; b < 12; b++) {
         const bx = cx + (Math.random() - 0.5) * (tankW - 1.2);
         const bz = cz + (Math.random() - 0.5) * (tankD - 1.2);
@@ -196,8 +202,9 @@ export class AquariumSystem {
         const minY = 1.08;
         const maxY = 0.8 + tankH - 0.18;
         bm.position.set(bx, minY + Math.random() * (maxY - minY), bz);
-        grp.add(bm);
-        this.bubbles.push({
+        tankGrp.add(bm);
+        const bObj = {
+          speciesId: spec.id,
           mesh: bm,
           baseX: bx,
           baseZ: bz,
@@ -205,12 +212,21 @@ export class AquariumSystem {
           maxY,
           speed: 0.45 + Math.random() * 0.55,
           phase: Math.random() * Math.PI * 2
-        });
+        };
+        this.bubbles.push(bObj);
+        tankBubbles.push(bObj);
       }
+
+      grp.add(tankGrp);
 
       const tank = {
         idx,
         speciesId: spec.id,
+        spec,
+        group: tankGrp,
+        signMat,
+        bubbles: tankBubbles,
+        active: true,
         x: cx,
         z: cz,
         minX: cx - tankW * 0.5 + 0.55,
@@ -506,11 +522,34 @@ export class AquariumSystem {
     return this.aquaticAnimals.length;
   }
 
+  setAquariumLocked(speciesId, locked) {
+    const tank = this.tanksBySpecies.get(speciesId);
+    if (!tank) return;
+    tank.active = !locked;
+    setGroupGrayscale(tank.group, locked);
+    for (const b of tank.bubbles) {
+      b.mesh.visible = !locked;
+    }
+    const price = getEnclosureUnlockPrice(speciesId);
+    tank.signMat.map = locked
+      ? makeAquariumSign(
+          `${tank.spec.shortName.toUpperCase()} — LOCKED`,
+          `UNLOCK FOR ${formatINR(price)}`
+        )
+      : makeAquariumSign(
+          `${tank.spec.shortName.toUpperCase()} AQUARIUM`,
+          tank.spec.species.toUpperCase()
+        );
+    tank.signMat.needsUpdate = true;
+  }
+
   update(dt) {
     const now = performance.now() * 0.001;
 
-    // Animate rising aquarium water bubbles & swaying underwater kelp
+    // Animate rising aquarium water bubbles & swaying underwater kelp (ONLY for unlocked aquariums!)
     for (const b of this.bubbles) {
+      const tank = this.tanksBySpecies.get(b.speciesId);
+      if (tank && !tank.active) continue;
       b.mesh.position.y += b.speed * dt;
       b.mesh.position.x = b.baseX + Math.sin(now * 2.4 + b.phase) * 0.06;
       if (b.mesh.position.y > b.maxY) {
@@ -518,6 +557,8 @@ export class AquariumSystem {
       }
     }
     for (const k of this.kelpMeshes) {
+      const tank = this.tanksBySpecies.get(k.userData.speciesId);
+      if (tank && !tank.active) continue;
       k.rotation.z = Math.sin(now * 1.5 + k.userData.phase) * 0.14;
     }
 

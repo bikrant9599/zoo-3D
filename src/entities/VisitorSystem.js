@@ -139,18 +139,15 @@ export class VisitorSystem {
             v.trainReactTimer = 1.2 + Math.random() * 2.5;
             v.targetStation = st;
             v.skipDynamicCollision = true;
-            this.worldState.recordEntryPayment(this.worldState.ticketPrice);
-            this.worldState.recordTrainTicketPayment(st.id);
           }
         }
-        // 3 visitors queued at each station ticket booth (ready to pay & board!)
+        // 3 visitors queued at each station ticket booth (ready to pay & board live!)
         for (let q = 0; q < 3; q++) {
           const slotIdx = Math.min(st.queueSlots.length - 1, q);
           const sl = st.queueSlots[slotIdx];
           const v = this.spawnVisitor('train_queue', sl.x, sl.z, 0);
           v.targetStation = st;
           v.trainSlotIdx = slotIdx;
-          this.worldState.recordEntryPayment(this.worldState.ticketPrice);
         }
       }
     }
@@ -168,14 +165,18 @@ export class VisitorSystem {
       v.exitStep = es.exitStep;
       v.visitsDone = 7;
       v.hasPaidEntry = true;
-      this.worldState.recordEntryPayment(this.worldState.ticketPrice);
     }
 
-    // 3. Populate remaining paid visitors cleanly across all interior zoo walkways & habitats (200 total!)
+    // 3. Populate remaining paid visitors cleanly across walkways (prioritize entrance/rabbit/starter shop zone!)
     const walkNodes = this.nav.nodes.filter((n) => n.z > -72);
+    const starterZoneNodes = walkNodes.filter((n) => n.z < -20 && Math.abs(n.x) < 42);
+    const spawnPool = this.worldState.getUnlockedEnclosureCount() <= 2 && starterZoneNodes.length > 0
+      ? starterZoneNodes
+      : walkNodes;
     const remaining = Math.max(0, this.maxVisitors - this.visitors.length);
-    for (let i = 0; i < remaining && walkNodes.length > 0; i++) {
-      const node = walkNodes[i % walkNodes.length];
+    for (let i = 0; i < remaining && spawnPool.length > 0; i++) {
+      const pool = i < remaining * 0.6 ? spawnPool : walkNodes;
+      const node = pool[i % pool.length];
       const ang = ((i * 137.5) % 360) * (Math.PI / 180);
       const jitterR = 0.45 + (i % 3) * 0.42;
       const rawX = node.x + Math.cos(ang) * jitterR;
@@ -184,7 +185,7 @@ export class VisitorSystem {
       const v = this.spawnVisitor('explore', safe.x, safe.z, 0);
       v.currNode = node.id;
       v.visitsDone = i % 4;
-      this.worldState.recordEntryPayment(this.worldState.ticketPrice);
+      v.hasPaidEntry = true;
       this.assignNextZooDestination(v);
     }
   }
@@ -296,9 +297,11 @@ export class VisitorSystem {
     }
 
     const unvisitedEnclosures = ENCLOSURE_SPECS.filter(
-      (e) => e.active !== false && !v.paidEnclosures.has(e.id)
+      (e) => e.active !== false && this.worldState.isEnclosureUnlocked(e.id) && !v.paidEnclosures.has(e.id)
     );
-    const shops = this.shopSystem ? this.shopSystem.shops : [];
+    const shops = this.shopSystem
+      ? this.shopSystem.shops.filter((s) => this.worldState.isShopUnlocked(s.spec.id))
+      : [];
     const r = Math.random();
 
     // ~42% visit an animal habitat, ~20% ride Safari Express train, ~18% visit a shop, ~10% bench, ~10% explore lake/restrooms
@@ -841,7 +844,8 @@ export class VisitorSystem {
         }
       } else if (v.mode === 'shop_walk') {
         const shop = v.targetShop;
-        if (!shop) {
+        if (!shop || !this.worldState.isShopUnlocked(shop.spec.id)) {
+          v.targetShop = null;
           this.assignNextZooDestination(v);
         } else if (v.route.length > 0) {
           targetMoveSpeed = v.baseSpeed;
@@ -866,7 +870,10 @@ export class VisitorSystem {
         }
       } else if (v.mode === 'shop_queue') {
         const shop = v.targetShop;
-        if (!shop) {
+        if (!shop || !this.worldState.isShopUnlocked(shop.spec.id)) {
+          if (shop && shopOccupied[shop.spec.id]) shopOccupied[shop.spec.id].delete(v.shopSlotIdx);
+          v.shopSlotIdx = -1;
+          v.targetShop = null;
           this.assignNextZooDestination(v);
         } else {
           const slot = shop.queueSlots[v.shopSlotIdx];
@@ -911,7 +918,9 @@ export class VisitorSystem {
       } else if (v.mode === 'vc_queue') {
         const enc = v.targetEnclosure;
         const vc = enc?.viewingCounter;
-        if (!vc) {
+        if (!vc || !this.worldState.isEnclosureUnlocked(enc.id)) {
+          if (enc && vcOccupied[enc.id]) vcOccupied[enc.id].delete(v.vcSlotIdx);
+          v.vcSlotIdx = -1;
           this.assignNextZooDestination(v);
         } else {
           const slot = vc.queueSlots[v.vcSlotIdx];

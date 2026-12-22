@@ -13,16 +13,24 @@
   <div id="app">
     <canvas id="zoo-canvas"></canvas>
 
-    <!-- Clean, Minimal Essential Top Bar -->
+    <!-- Clean Business Progression Top Bar -->
     <header id="hud-top">
       <div class="hud-metrics">
         <div class="metric-pill">
-          <span class="metric-label">ZOO BALANCE</span>
-          <span class="metric-value cash" id="ui-cash">₹25,000</span>
+          <span class="metric-label">AVAILABLE BALANCE</span>
+          <span class="metric-value cash" id="ui-cash">₹5,000</span>
+        </div>
+        <div class="metric-pill">
+          <span class="metric-label">EARNED / SPENT</span>
+          <span class="metric-value stats" id="ui-stats">₹0 <small>/ ₹0</small></span>
         </div>
         <div class="metric-pill pending-pill" id="pill-uncollected">
-          <span class="metric-label">COUNTER CASH</span>
+          <span class="metric-label">UNCOLLECTED CASH</span>
           <span class="metric-value pending" id="ui-uncollected">₹0</span>
+        </div>
+        <div class="metric-pill">
+          <span class="metric-label">UNLOCKED</span>
+          <span class="metric-value" id="ui-unlocked">1/45 <small>Enc</small> • 1/10 <small>Shop</small></span>
         </div>
         <div class="metric-pill">
           <span class="metric-label">VISITORS</span>
@@ -30,7 +38,7 @@
         </div>
         <div class="metric-pill">
           <span class="metric-label">ANIMALS</span>
-          <span class="metric-value" id="ui-animals">0</span>
+          <span class="metric-value" id="ui-animals">4</span>
         </div>
       </div>
 
@@ -42,6 +50,7 @@
             <div id="ui-day-label">Day 1</div>
           </div>
         </div>
+        <button id="btn-ledger-toggle" class="icon-btn" title="Zoo Progression & Business Ledger (L)">📋</button>
         <button id="btn-view-toggle" class="icon-btn" title="Switch Third-Person / Aerial View (V)">🎥</button>
         <button id="btn-audio-toggle" class="icon-btn" title="Mute / Unmute Sounds">🔊</button>
       </div>
@@ -53,13 +62,48 @@
       <div id="interact-buttons" class="interact-actions"></div>
     </div>
 
+    <!-- Confirmation Modal for Unlocks, Cash Collection & New Game Reset -->
+    <div id="confirm-backdrop" class="hidden">
+      <div id="confirm-modal" role="dialog" aria-modal="true">
+        <h2 id="confirm-title">Confirm Action</h2>
+        <div id="confirm-body" class="confirm-body"></div>
+        <div id="confirm-warning" class="confirm-warning hidden"></div>
+        <div class="confirm-actions">
+          <button id="confirm-cancel" class="act-btn secondary">Cancel</button>
+          <button id="confirm-ok" class="act-btn">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toggleable Business Ledger & Unlock Status Drawer (Read-Only + Distance Guidance) -->
+    <aside id="ledger-drawer" class="hidden">
+      <div class="ledger-header">
+        <div>
+          <h3>Zoo Business Ledger</h3>
+          <p class="ledger-sub">Walk physically to counters to unlock or collect cash</p>
+        </div>
+        <button id="btn-ledger-close" class="icon-btn">✕</button>
+      </div>
+      <div class="ledger-summary" id="ledger-summary"></div>
+      <div class="ledger-tabs">
+        <button class="ledger-tab active" data-tab="enclosures">Enclosures</button>
+        <button class="ledger-tab" data-tab="shops">Shops</button>
+        <button class="ledger-tab" data-tab="transactions">Transactions</button>
+      </div>
+      <div class="ledger-list" id="ledger-list"></div>
+      <div class="ledger-footer">
+        <button id="btn-reset-save" class="reset-btn">Reset Progress (New Game)</button>
+      </div>
+    </aside>
+
     <!-- Subtle Minimal Controls Hint -->
     <div id="controls-hint">
       <span><b>WASD</b> Walk</span>
       <span><b>Shift</b> Run</span>
-      <span><b>Drag</b> Rotate Camera</span>
+      <span><b>Drag</b> Rotate</span>
       <span><b>Scroll</b> Zoom</span>
       <span><b>E</b> Interact</span>
+      <span><b>L</b> Ledger</span>
       <span><b>V</b> Aerial View</span>
     </div>
 
