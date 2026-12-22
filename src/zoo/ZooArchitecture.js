@@ -396,13 +396,18 @@ export class ZooArchitecture {
     boothRoof.position.set(1.5, 2.7, -79.2);
     grp.add(boothRoof);
 
+    const entrySignMat = new THREE.MeshBasicMaterial({ map: makeSignTexture('ZOO ENTRY', 'TICKET ₹100 • ENTRY ONLY', '#14323d', '#34d399') });
     const ticketSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.3, 0.7),
-      new THREE.MeshBasicMaterial({ map: makeSignTexture('ZOO ENTRY', 'TICKET ₹100 • ENTRY ONLY', '#14323d', '#34d399') })
+      new THREE.BoxGeometry(2.5, 0.82, 0.12),
+      [boothMat, boothMat, boothMat, boothMat, entrySignMat, entrySignMat]
     );
-    ticketSign.rotation.y = Math.PI;
-    ticketSign.position.set(1.5, 3.25, -79.25);
+    ticketSign.position.set(1.5, 3.30, -79.2);
     grp.add(ticketSign);
+    for (const sx of [0.65, 2.35]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.25, 0.08), boothMat);
+      post.position.set(sx, 2.86, -79.2);
+      grp.add(post);
+    }
 
     // Turnstiles at the entrance passage (x = -1.5, z = -78.2)
     const steelMat = new THREE.MeshStandardMaterial({ color: '#b8c2c9', metalness: 0.75, roughness: 0.25 });

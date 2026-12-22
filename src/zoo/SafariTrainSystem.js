@@ -776,9 +776,12 @@ export class SafariTrainSystem {
       ledge.position.set(0, 1.16, 0.72);
       booth.add(ledge);
 
-      const bRoof = new THREE.Mesh(new THREE.ConeGeometry(1.65, 0.9, 4), roofMat);
-      bRoof.rotation.y = Math.PI / 4;
-      bRoof.position.y = 2.65;
+      // Proper Rectangular Hip Roof (rotateY baked BEFORE scaling so eaves sit squarely at maxZ = 0.86m!)
+      const bRoofGeo = new THREE.ConeGeometry(1.0, 0.95, 4);
+      bRoofGeo.rotateY(Math.PI / 4);
+      bRoofGeo.scale(2.26 * Math.SQRT1_2, 1.0, 1.72 * Math.SQRT1_2);
+      const bRoof = new THREE.Mesh(bRoofGeo, roofMat);
+      bRoof.position.y = 2.755;
       bRoof.castShadow = true;
       booth.add(bRoof);
 
@@ -787,11 +790,19 @@ export class SafariTrainSystem {
       });
       const signCanvas = cashSignMat.map.image;
       const signCtx = signCanvas.getContext('2d');
-      const bSign = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.72, 0.1), cashSignMat);
-      bSign.position.set(0, 2.38, 0.86);
+      const bSign = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.84, 0.12), [
+        this.mats.iron, this.mats.iron, this.mats.iron, this.mats.iron, cashSignMat, cashSignMat
+      ]);
+      bSign.position.set(0, 2.46, 1.12);
       bSign.userData.dynamic = true;
       bSign.userData.noGrayscale = true;
       booth.add(bSign);
+
+      for (const sx of [-0.86, 0.86]) {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.56), this.mats.iron);
+        strut.position.set(sx, 2.38, 0.84);
+        booth.add(strut);
+      }
 
       // Visible stacked cash bundle on the booth ledge showing uncollected train ticket money!
       const cashGroup = new THREE.Group();

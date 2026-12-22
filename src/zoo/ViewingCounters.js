@@ -6,35 +6,45 @@ import { formatINR } from '../data/ProgressionConfig.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942', line3 = '') {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 176;
+  c.width = 640;
+  c.height = 208;
   const ctx = c.getContext('2d');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 176);
+  ctx.fillRect(0, 0, 640, 208);
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 8;
-  ctx.strokeRect(8, 8, 496, 160);
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 620, 188);
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
-  let fs = 36;
+  let fs = 44;
   ctx.font = `bold ${fs}px Outfit, sans-serif`;
-  while (ctx.measureText(title).width > 460 && fs > 22) {
+  while (ctx.measureText(title).width > 580 && fs > 24) {
     fs -= 2;
     ctx.font = `bold ${fs}px Outfit, sans-serif`;
   }
   if (line3) {
-    ctx.fillText(title, 256, 56);
-    ctx.fillStyle = '#e5e7eb';
-    ctx.font = 'bold 28px Inter, sans-serif';
-    ctx.fillText(subtitle, 256, 102);
+    ctx.fillText(title, 320, 68);
+    ctx.fillStyle = '#f3f4f6';
+    ctx.font = 'bold 34px Inter, sans-serif';
+    ctx.fillText(subtitle, 320, 122);
     ctx.fillStyle = accent;
-    ctx.font = 'bold 26px Inter, sans-serif';
-    ctx.fillText(line3, 256, 144);
+    let fs3 = 32;
+    ctx.font = `bold ${fs3}px Inter, sans-serif`;
+    while (ctx.measureText(line3).width > 580 && fs3 > 20) {
+      fs3 -= 2;
+      ctx.font = `bold ${fs3}px Inter, sans-serif`;
+    }
+    ctx.fillText(line3, 320, 172);
   } else {
-    ctx.fillText(title, 256, 76);
+    ctx.fillText(title, 320, 90);
     ctx.fillStyle = accent;
-    ctx.font = 'bold 29px Inter, sans-serif';
-    ctx.fillText(subtitle, 256, 130);
+    let fs2 = 34;
+    ctx.font = `bold ${fs2}px Inter, sans-serif`;
+    while (ctx.measureText(subtitle).width > 580 && fs2 > 20) {
+      fs2 -= 2;
+      ctx.font = `bold ${fs2}px Inter, sans-serif`;
+    }
+    ctx.fillText(subtitle, 320, 152);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -61,6 +71,7 @@ export class ViewingCounterSystem {
       post: new THREE.MeshStandardMaterial({ color: '#1b5f73', metalness: 0.6, roughness: 0.35 }),
       rope: new THREE.MeshStandardMaterial({ color: '#e3a634', roughness: 0.5 }),
       bill: new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 }),
+      frame: new THREE.MeshStandardMaterial({ color: '#1c2026', roughness: 0.55, metalness: 0.4 }),
       pad: new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 })
     };
 
@@ -119,14 +130,16 @@ export class ViewingCounterSystem {
     ledge.castShadow = false;
     booth.add(ledge);
 
-    // Pitched shingle roof
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.95, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 2.75;
+    // Proper Rectangular Hip Roof (rotateY baked BEFORE scaling so eaves sit squarely at maxZ = 0.83m!)
+    const roofGeo = new THREE.ConeGeometry(1.0, 0.95, 4);
+    roofGeo.rotateY(Math.PI / 4);
+    roofGeo.scale(2.18 * Math.SQRT1_2, 1.0, 1.66 * Math.SQRT1_2);
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.set(0, 2.755, 0); // minY = 2.28m resting flush on top of corner pillars!
     roof.castShadow = true;
     booth.add(roof);
 
-    // Visible Payment Signboard: LOCKED + Unlocking Price when locked, Animal Name + Viewing Fee when unlocked!
+    // Visible Payment Signboard mounted cleanly IN FRONT of roof eaves (z=1.08m > roof maxZ=0.83m!)
     const isUnlocked = this.worldState.isEnclosureUnlocked(spec.id);
     const signTex = isUnlocked
       ? makeCounterSignTexture(
@@ -139,15 +152,24 @@ export class ViewingCounterSystem {
           `${state.animalName.toUpperCase()} ENCLOSURE`,
           'LOCKED',
           '#1d1f23',
-          '#e5e7eb',
+          '#f3f4f6',
           `UNLOCK FOR ${formatINR(state.unlockPrice)}`
         );
-    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 });
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.78, 0.1), signMat);
-    sign.position.set(0, 2.38, 0.74);
+    const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.86, 0.12), [
+      this.mats.frame, this.mats.frame, this.mats.frame, this.mats.frame, signMat, signMat
+    ]);
+    sign.position.set(0, 2.42, 1.08);
     sign.userData.dynamic = true;
     sign.userData.noGrayscale = true;
     booth.add(sign);
+
+    // Steel mounting struts tying signboard cleanly back to front roof pillars
+    for (const sx of [-0.82, 0.82]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.52), this.mats.frame);
+      strut.position.set(sx, 2.34, 0.82);
+      booth.add(strut);
+    }
 
     // Physical Cash Tray & Stacks on counter ledge
     const billMat = this.mats.bill;
@@ -171,7 +193,7 @@ export class ViewingCounterSystem {
     tex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
     sprite.scale.set(2.3, 0.86, 1);
-    sprite.position.set(0, 3.65, 0.2);
+    sprite.position.set(0, 3.82, 0.35);
     sprite.visible = false;
     booth.add(sprite);
 
