@@ -20,7 +20,7 @@ for (const enc of ENCLOSURE_SPECS) {
     id: enc.id,
     x: enc.center.x,
     z: enc.center.z,
-    radius: Math.max(enc.rx, enc.rz) + 3.6
+    radius: Math.max(enc.rx, enc.rz) + 7.5
   });
 }
 for (const shop of SHOP_SPECS) {
@@ -30,7 +30,7 @@ for (const shop of SHOP_SPECS) {
     id: shop.id,
     x: shop.center.x,
     z: shop.center.z,
-    radius: Math.max(shop.w, shop.d) * 0.5 + 4.4
+    radius: Math.max(shop.w, shop.d) * 0.5 + 10.5
   });
 }
 for (const st of TRAIN_STATIONS) {
@@ -98,7 +98,7 @@ export const REVEAL_GLSL_FUNC = `
 uniform vec4 uRevealDiscs[${MAX_REVEAL_DISCS}];
 float _zooColorFactor(vec2 _zp) {
   // 1. Tight Starter Core: Entrance + Parking + Exit Gate + connecting plaza strip (NOT the whole map!)
-  float _inEntry = smoothstep(-35.0, -31.0, _zp.x) * (1.0 - smoothstep(31.0, 35.0, _zp.x)) * (1.0 - smoothstep(-71.5, -68.5, _zp.y));
+  float _inEntry = smoothstep(-35.0, -31.0, _zp.x) * (1.0 - smoothstep(31.0, 35.0, _zp.x)) * (1.0 - smoothstep(-71.5, -67.5, _zp.y));
   float _inExit = smoothstep(36.5, 39.5, _zp.x) * (1.0 - smoothstep(52.0, 55.0, _zp.x)) * smoothstep(-97.0, -94.0, _zp.y) * (1.0 - smoothstep(-71.5, -68.5, _zp.y));
   float _inStrip = smoothstep(-5.5, -2.5, _zp.x) * (1.0 - smoothstep(46.0, 49.0, _zp.x)) * smoothstep(-74.0, -71.0, _zp.y) * (1.0 - smoothstep(-51.5, -48.5, _zp.y));
   float _cf = max(max(_inEntry, _inExit), _inStrip);
