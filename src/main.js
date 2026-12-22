@@ -28,7 +28,8 @@ import {
   getEnclosureViewingPrice,
   getShopUnlockPrice,
   getTrainUnlockPrice,
-  getZoneUnlockPrice
+  getZoneUnlockPrice,
+  isPointNorthOfTier1Fence
 } from './data/ProgressionConfig.js';
 
 class ZooTycoonApp {
@@ -354,8 +355,18 @@ class ZooTycoonApp {
     `;
 
     if (this._ledgerTab === 'zones') {
+      const p1 = this.worldState.getTier1Progress();
+      const tierItem = `<div class="ledger-item ${p1.complete ? '' : 'locked'}">
+        <div>
+          <div class="ledger-item-title">🚧 Section 1 (North Tier Fence)</div>
+          <div class="ledger-item-meta">${p1.complete
+            ? 'Complete! South Zoo Fence is OPEN'
+            : `Unlock all North enclosures & shops: ${p1.unlocked} / ${p1.total} (${p1.total - p1.unlocked} left)`}</div>
+        </div>
+        <span class="ledger-badge ${p1.complete ? 'open' : 'lock'}">${p1.complete ? 'OPEN' : `${p1.unlocked}/${p1.total}`}</span>
+      </div>`;
       const nextShop = this.expansionBounds?.getNextLockedShop();
-      const nextItems = [];
+      const nextItems = [tierItem];
       if (nextShop) {
         const uPrice = getShopUnlockPrice(nextShop.id);
         const hint = this.directionHint(nextShop.collectSpot?.x ?? nextShop.center.x, nextShop.collectSpot?.z ?? nextShop.center.z);
@@ -715,6 +726,11 @@ class ZooTycoonApp {
 
   openUnlockEnclosureModal(enc) {
     if (this.worldState.isEnclosureUnlocked(enc.id)) return;
+    if (!this.worldState.isTier1Complete() && !isPointNorthOfTier1Fence(enc.center.x, enc.center.z)) {
+      const p = this.worldState.getTier1Progress();
+      this.showToast(`🚧 Locked behind Section 1 fence! Unlock North Section first (${p.unlocked}/${p.total}).`);
+      return;
+    }
     const price = getEnclosureUnlockPrice(enc.id);
     const vPrice = getEnclosureViewingPrice(enc.id);
     const bal = this.worldState.cash;
@@ -731,6 +747,7 @@ class ZooTycoonApp {
       okLabel: canAfford ? `Confirm Unlock (${formatINR(price)})` : 'Insufficient Balance',
       disabled: !canAfford,
       onConfirm: () => {
+        const wasTier1Done = this.worldState.isTier1Complete();
         const res = this.worldState.unlockEnclosure(enc.id, enc.name);
         if (!res.ok) {
           this.showToast(res.reason === 'insufficient_funds' ? `⚠️ Need ${formatINR(res.shortfall)} more to unlock ${enc.name}!` : '⚠️ Enclosure already unlocked.');
@@ -753,7 +770,11 @@ class ZooTycoonApp {
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
-        this.showToast(`🎉 Unlocked ${enc.name}! Animals added & Viewing Counter open (${formatINR(vPrice)}/guest). Balance: ${formatINR(this.worldState.cash)}`);
+        if (!wasTier1Done && this.worldState.isTier1Complete()) {
+          this.showToast(`🎉 Section 1 Complete (15/15)! The red-line fence is OPEN — South Zoo unlocked!`);
+        } else {
+          this.showToast(`🎉 Unlocked ${enc.name}! Animals added & Viewing Counter open (${formatINR(vPrice)}/guest). Balance: ${formatINR(this.worldState.cash)}`);
+        }
       }
     });
   }
@@ -824,6 +845,11 @@ class ZooTycoonApp {
 
   openUnlockShopModal(shop) {
     if (this.worldState.isShopUnlocked(shop.spec.id)) return;
+    if (!this.worldState.isTier1Complete() && !isPointNorthOfTier1Fence(shop.spec.center.x, shop.spec.center.z)) {
+      const p = this.worldState.getTier1Progress();
+      this.showToast(`🚧 Locked behind Section 1 fence! Unlock North Section first (${p.unlocked}/${p.total}).`);
+      return;
+    }
     const price = getShopUnlockPrice(shop.spec.id);
     const bal = this.worldState.cash;
     const canAfford = bal >= price;
@@ -840,6 +866,7 @@ class ZooTycoonApp {
       okLabel: canAfford ? `Confirm Unlock (${formatINR(price)})` : 'Insufficient Balance',
       disabled: !canAfford,
       onConfirm: () => {
+        const wasTier1Done = this.worldState.isTier1Complete();
         const res = this.worldState.unlockShop(shop.spec.id, shop.spec.name);
         if (!res.ok) {
           this.showToast('⚠️ Cannot unlock shop right now.');
@@ -854,8 +881,12 @@ class ZooTycoonApp {
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
-        const nextS = this.expansionBounds?.getNextLockedShop();
-        this.showToast(`🏪 Unlocked ${shop.spec.name}!${nextS ? ` Next cordon moved to ${nextS.name}.` : ''} Balance: ${formatINR(this.worldState.cash)}`);
+        if (!wasTier1Done && this.worldState.isTier1Complete()) {
+          this.showToast(`🎉 Section 1 Complete (15/15)! The red-line fence is OPEN — South Zoo unlocked!`);
+        } else {
+          const nextS = this.expansionBounds?.getNextLockedShop();
+          this.showToast(`🏪 Unlocked ${shop.spec.name}!${nextS ? ` Next cordon moved to ${nextS.name}.` : ''} Balance: ${formatINR(this.worldState.cash)}`);
+        }
       }
     });
   }
@@ -1055,7 +1086,8 @@ class ZooTycoonApp {
       document.getElementById('ui-stats').innerHTML = statsHtml;
     }
 
-    const unlockedHtml = `E ${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} • S ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} • T ${this.worldState.getUnlockedTrainCount()}/2`;
+    const p1 = this.worldState.getTier1Progress();
+    const unlockedHtml = `${p1.complete ? 'Sec2 OPEN' : `N ${p1.unlocked}/${p1.total}`} • E ${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} • S ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} • T ${this.worldState.getUnlockedTrainCount()}/2`;
     if (c.unlocked !== unlockedHtml) {
       c.unlocked = unlockedHtml;
       document.getElementById('ui-unlocked').innerHTML = unlockedHtml;

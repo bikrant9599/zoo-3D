@@ -14,7 +14,7 @@ import { VisitorFactory } from './VisitorFactory.js';
 import { findNearestVisibleEnclosure } from '../zoo/SafariTrainSystem.js';
 import { getTrainStationSurfaceY } from '../zoo/TrainLayout.js';
 import { getZoneIdForPoint, isPointInStarterZone } from '../core/WorldZoneShader.js';
-import { getTargetCustomerCount } from '../data/ProgressionConfig.js';
+import { getTargetCustomerCount, isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
 
 const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Daniel', 'Arjun', 'Leo', 'Sam'];
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
@@ -120,6 +120,9 @@ export class VisitorSystem {
 
   isNodeAccessible(node) {
     if (!node) return false;
+    if (!this.worldState.isTier1Complete() && !isPointNorthOfTier1Fence(node.x, node.z)) {
+      return false;
+    }
     return true;
   }
 
@@ -308,19 +311,25 @@ export class VisitorSystem {
       return;
     }
 
+    const tier1Done = this.worldState.isTier1Complete();
     const unvisitedEnclosures = ENCLOSURE_SPECS.filter(
       (e) =>
         e.active !== false &&
         this.worldState.isEnclosureUnlocked(e.id) &&
+        (tier1Done || isPointNorthOfTier1Fence(e.center.x, e.center.z)) &&
         !v.paidEnclosures.has(e.id)
     );
     const shops = this.shopSystem
-      ? this.shopSystem.shops.filter((s) => this.worldState.isShopUnlocked(s.spec.id))
+      ? this.shopSystem.shops.filter(
+          (s) =>
+            this.worldState.isShopUnlocked(s.spec.id) &&
+            (tier1Done || isPointNorthOfTier1Fence(s.spec.center.x, s.spec.center.z))
+        )
       : [];
     const unlockedStations = this.trainSystem
       ? this.trainSystem.stations.filter((st) => {
           const tId = st.id === 'east_station' ? 'train_2' : 'train_1';
-          return this.worldState.isTrainUnlocked(tId);
+          return this.worldState.isTrainUnlocked(tId) && (tier1Done || isPointNorthOfTier1Fence(st.platformCenter.x, st.platformCenter.z));
         })
       : [];
     const r = Math.random();
@@ -369,6 +378,7 @@ export class VisitorSystem {
         if (this.occupiedBenches.has(bi)) continue;
         const bx = BENCH_SPOTS[bi].x;
         const bz = BENCH_SPOTS[bi].z;
+        if (!tier1Done && !isPointNorthOfTier1Fence(bx, bz)) continue;
         let nearUnlocked = isPointInStarterZone(bx, bz);
         if (!nearUnlocked) {
           for (const enc of ENCLOSURE_SPECS) {

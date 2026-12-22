@@ -8,6 +8,62 @@ export const STARTER_ZONE_ID = 'starter_zone';
 export const STARTING_BALANCE = 5000; // Operational cash; must earn & collect revenue before unlocking any attraction!
 export const SAVE_STORAGE_KEY = 'wildhorizon_zoo_save_v1';
 
+// Exact continuous Section 1 (North Tier) boundary fence matching the user's red lines!
+// Spans West wall (-176) to East wall (+176), clear of every enclosure, booth, shop & station.
+export const TIER_1_FENCE_POINTS = [
+  [-176.0, -14.0],
+  [-137.0, -14.0],
+  [-83.0, -14.0],
+  [-38.5, -14.0],
+  [-34.0, -7.2],
+  [33.0, -7.2],
+  [37.5, -8.2],
+  [88.0, -8.2],
+  [92.5, -15.0],
+  [176.0, -15.0]
+];
+
+// All North Tier enclosures & shops (above the red-line fence) that must be unlocked to open Section 2!
+export const TIER_1_ENCLOSURE_IDS = [
+  'rabbit',      // Starter FREE
+  'monkey',
+  'lion',
+  'tiger',
+  'zebra',
+  'gorilla',
+  'hippo',
+  'kangaroo',
+  'fox',
+  'crocodile',
+  'alligator',
+  'tortoise',
+  'iguana'
+];
+
+export const TIER_1_SHOP_IDS = [
+  'gift_shop',   // Starter FREE
+  'coffee_shop'
+];
+
+// Exact piecewise-linear Z coordinate of the red-line fence at any world X (-176..+176)
+export function getTier1FenceZAtX(x) {
+  const pts = TIER_1_FENCE_POINTS;
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i];
+    const [x2, z2] = pts[i + 1];
+    if (x <= x2) {
+      const t = (x - x1) / ((x2 - x1) || 1);
+      return z1 + (z2 - z1) * t;
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+export function isPointNorthOfTier1Fence(x, z) {
+  return z <= getTier1FenceZAtX(x);
+}
+
 // 4 Major Locked Expansion Land Zones surrounding the colorful Starter Zoo
 export const ZONE_PROGRESSION = {
   starter_zone: {
