@@ -89,7 +89,7 @@ export const STATIC_CIRCLES = [
   { id: 'exit_bench_2', x: 51.9, z: -88.5, r: 0.95 },
   { id: 'exit_bench_3', x: 39.1, z: -82.7, r: 0.95 },
   { id: 'exit_info', x: 50.6, z: -85.6, r: 0.7 },
-  { id: 'exit_dir_sign', x: 37.2, z: -49.2, r: 0.35 },
+  { id: 'exit_dir_sign', x: 41.2, z: -46.8, r: 0.35 },
   { id: 'acacia_plaza', x: 18, z: 14, r: 0.6 },
   // Natural Broadleaf Park Oak Trunks (synced to ZooLayout.OAK_TREE_SPOTS!)
   ...OAK_TREE_SPOTS.map((t, idx) => ({ id: `oak_${idx + 1}`, x: t.x, z: t.z, r: 0.55 })),

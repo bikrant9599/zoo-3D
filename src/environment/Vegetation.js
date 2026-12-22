@@ -107,10 +107,10 @@ const LANDSCAPE_AVOID_POINTS = (() => {
   return pts;
 })();
 
-function isClearForLandscaping(x, z, radius = 0.7) {
-  if (Math.abs(x) > 116 || z < -105 || z > 98) return false;
+function isClearForLandscaping(x, z, radius = 0.7, roadMargin = 0.92) {
+  if (Math.abs(x) > 172 || z < -114 || z > 196) return false;
   if (distToTrainTrack(x, z) < radius + 2.5 || isNearTrainStation(x, z, 1.0)) return false;
-  if (distToPath(x, z) < radius + 0.92) return false;
+  if (distToPath(x, z) < radius + roadMargin) return false;
   if (isInsideZooClearZone(x, z)) return false;
   if (isInsideAnyEnclosure(x, z, radius + 0.8)) return false;
   for (const [ax, az] of LANDSCAPE_AVOID_POINTS) {
@@ -644,7 +644,7 @@ export class VegetationSystem {
       petals.push(bud);
       // Inner whorl (4 cupped petals)
       for (let p = 0; p < 4; p++) {
-        const pt = new THREE.SphereGeometry(0.044, 4, 3, 0, Math.PI * 0.72, 0.2, Math.PI * 0.65);
+        const pt = new THREE.SphereGeometry(0.044, 3, 2, 0, Math.PI * 0.72, 0.2, Math.PI * 0.65);
         pt.scale(1.0, 1.25, 0.65);
         pt.rotateX(-0.32);
         pt.rotateY((p / 4) * Math.PI * 2);
@@ -654,7 +654,7 @@ export class VegetationSystem {
       // Outer whorl (5 open petals)
       for (let p = 0; p < 5; p++) {
         const ang = (p / 5) * Math.PI * 2 + 0.3;
-        const pt = new THREE.SphereGeometry(0.056, 4, 3, 0, Math.PI * 0.8, 0.2, Math.PI * 0.68);
+        const pt = new THREE.SphereGeometry(0.056, 3, 2, 0, Math.PI * 0.8, 0.2, Math.PI * 0.68);
         pt.scale(1.05, 1.15, 0.6);
         pt.rotateX(-0.62);
         pt.rotateY(ang);
@@ -683,15 +683,15 @@ export class VegetationSystem {
       foliage.push(stem);
 
       const petals = [];
-      // 2 concentric ruffled rings (lightweight & lush!)
+      // 2 concentric ruffled rings (lightweight & vibrant!)
       const rings = [
-        { count: 6, r: 0.048, y: 0.325, tilt: 0.85, s: 0.038 },
-        { count: 4, r: 0.024, y: 0.350, tilt: 0.35, s: 0.032 }
+        { count: 5, r: 0.048, y: 0.325, tilt: 0.85, s: 0.042 },
+        { count: 3, r: 0.022, y: 0.352, tilt: 0.35, s: 0.036 }
       ];
       for (const ring of rings) {
         for (let i = 0; i < ring.count; i++) {
           const ang = (i / ring.count) * Math.PI * 2 + ring.r * 9;
-          const pt = new THREE.SphereGeometry(ring.s, 4, 3);
+          const pt = new THREE.SphereGeometry(ring.s, 3, 2);
           pt.scale(1.15, 0.72, 0.85);
           pt.rotateX(ring.tilt);
           pt.rotateY(ang);
@@ -723,7 +723,7 @@ export class VegetationSystem {
       for (let p = 0; p < 5; p++) {
         const ang = (p / 5) * Math.PI * 2;
         const r = p % 2 === 0 ? 0.026 : 0.032;
-        const pt = new THREE.SphereGeometry(0.048, 4, 3, 0, Math.PI * 0.78, 0.15, Math.PI * 0.75);
+        const pt = new THREE.SphereGeometry(0.048, 3, 2, 0, Math.PI * 0.78, 0.15, Math.PI * 0.75);
         pt.scale(0.85, 1.45, 0.55);
         pt.rotateX(-0.22);
         pt.rotateY(ang);
@@ -764,19 +764,19 @@ export class VegetationSystem {
     const makeLavenderGeos = () => {
       const foliage = [];
       const spikes = [];
-      for (let i = 0; i < 10; i++) {
-        const ang = (i / 10) * Math.PI * 2;
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
         const tilt = 0.15 + (i % 3) * 0.12;
         const h = 0.44 + (i % 2) * 0.08;
-        const stalk = new THREE.CylinderGeometry(0.008, 0.011, h, 4);
+        const stalk = new THREE.CylinderGeometry(0.009, 0.012, h, 3);
         stalk.translate(0, h * 0.5, 0);
         stalk.rotateX(tilt);
         stalk.rotateY(ang);
         foliage.push(stalk);
 
-        // Flower spike tip
-        const tip = new THREE.CapsuleGeometry(0.022, 0.11, 4, 6);
-        tip.translate(0, h + 0.03, 0);
+        // Flower spike tip (lightweight octahedron cone spire)
+        const tip = new THREE.ConeGeometry(0.032, 0.16, 4);
+        tip.translate(0, h + 0.05, 0);
         tip.rotateX(tilt);
         tip.rotateY(ang);
         spikes.push(tip);
@@ -871,8 +871,8 @@ export class VegetationSystem {
     const lavenderList = [];
 
     // Helper: push position only if verified completely clear of all roads, plaques, benches & fences
-    const tryAdd = (arr, x, z, radius, extra = {}) => {
-      if (!isClearForLandscaping(x, z, radius)) return false;
+    const tryAdd = (arr, x, z, radius, extra = {}, roadMargin = 0.92) => {
+      if (!isClearForLandscaping(x, z, radius, roadMargin)) return false;
       arr.push({ x, z, y: getTerrainHeight(x, z), ...extra });
       return true;
     };
@@ -983,16 +983,17 @@ export class VegetationSystem {
       }
     }
 
-    // 2B. Continuous Roadside Flowers, Herbs & Bushes on BOTH Sides of Every Road!
+    // 2B. Lush Continuous Double-Row Roadside Flowers, Herbs & Bushes on BOTH Sides of EVERY Road across the ENTIRE Zoo!
     let roadFlowerIdx = 0;
+    const flowerArrays = [roseList, marigoldList, tulipList, lavenderList];
     for (const route of PATH_ROUTES) {
-      if (route.id === 'parking_walk' || route.id === 'exit_walk') continue;
+      if (route.id === 'parking_walk') continue;
       const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
       const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
       const len = curve.getLength();
-      const samples = Math.max(4, Math.floor(len / 5.2));
-      const shoulder1 = route.width * 0.5 + 1.05;
-      const shoulder2 = route.width * 0.5 + 1.48;
+      const samples = Math.max(5, Math.floor(len / 2.2));
+      const shoulder1 = route.width * 0.5 + 0.86; // Vibrant front flower border safely off curb!
+      const shoulder2 = route.width * 0.5 + 1.44; // Second layered flower/fern/shrub border!
 
       for (let s = 0; s <= samples; s++) {
         const t = s / samples;
@@ -1006,36 +1007,41 @@ export class VegetationSystem {
           const rx = pt.x + nx * side * shoulder1;
           const rz = pt.z + nz * side * shoulder1;
 
-          // Plant small clusters of colorful roadside blooms on both left & right road borders
-          const flowerKind = roadFlowerIdx % 4;
-          const targetArr =
-            flowerKind === 0
-              ? roseList
-              : flowerKind === 1
-                ? marigoldList
-                : flowerKind === 2
-                  ? tulipList
-                  : lavenderList;
-
-          for (let sub = 0; sub < 2; sub++) {
-            const ang = sub * 2.1 + roadFlowerIdx * 0.7;
-            const fx = rx + Math.cos(ang) * 0.28;
-            const fz = rz + Math.sin(ang) * 0.28;
-            tryAdd(targetArr, fx, fz, 0.22, {
-              sc: 0.92 + (sub % 3) * 0.1,
-              rot: ang,
-              ci: roadFlowerIdx + sub
-            });
+          // Front lush cluster of colorful blooms (roses, marigolds, tulips, lavender)
+          const targetArr = flowerArrays[roadFlowerIdx % 4];
+          for (let sub = 0; sub < 3; sub++) {
+            const ang = sub * 2.09 + roadFlowerIdx * 0.7;
+            const fx = rx + Math.cos(ang) * 0.24;
+            const fz = rz + Math.sin(ang) * 0.24;
+            tryAdd(
+              sub === 2 ? flowerArrays[(roadFlowerIdx + 1) % 4] : targetArr,
+              fx,
+              fz,
+              0.2,
+              { sc: 0.94 + (sub % 3) * 0.14, rot: ang, ci: roadFlowerIdx + sub },
+              0.46
+            );
           }
 
-          // Alternate low leafy shrubs & ferns just behind the roadside flower strip
-          if (roadFlowerIdx % 3 === 0) {
-            const bx = pt.x + nx * side * shoulder2;
-            const bz = pt.z + nz * side * shoulder2;
-            if (roadFlowerIdx % 6 === 0) {
-              tryAdd(lowShrubs, bx, bz, 0.52, { sc: 0.85, rot: roadFlowerIdx, ci: roadFlowerIdx });
-            } else {
-              tryAdd(fernList, bx, bz, 0.4, { sc: 0.9, rot: roadFlowerIdx, ci: roadFlowerIdx });
+          // Second layered border: alternating dense blooms, ferns & low shrubs
+          const bx = pt.x + nx * side * shoulder2;
+          const bz = pt.z + nz * side * shoulder2;
+          if (roadFlowerIdx % 4 === 0) {
+            tryAdd(lowShrubs, bx, bz, 0.48, { sc: 0.84, rot: roadFlowerIdx, ci: roadFlowerIdx }, 0.62);
+          } else if (roadFlowerIdx % 4 === 2) {
+            tryAdd(fernList, bx, bz, 0.38, { sc: 0.92, rot: roadFlowerIdx, ci: roadFlowerIdx }, 0.56);
+          } else {
+            const arr2 = flowerArrays[(roadFlowerIdx + 2) % 4];
+            for (let sub = 0; sub < 2; sub++) {
+              const ang = sub * Math.PI + roadFlowerIdx * 0.5;
+              tryAdd(
+                arr2,
+                bx + Math.cos(ang) * 0.22,
+                bz + Math.sin(ang) * 0.22,
+                0.2,
+                { sc: 1.0 + sub * 0.12, rot: ang, ci: roadFlowerIdx + sub + 1 },
+                0.56
+              );
             }
           }
         }

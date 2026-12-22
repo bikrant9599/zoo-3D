@@ -713,14 +713,14 @@ export class ZooArchitecture {
     bin.position.set(gx + 6.4, 0.45, gz - 15.2);
     grp.add(bin);
 
-    // 6. Heritage Streetlights flanking Exit Courtyard & Inside Approach Path (clear of walkways!)
+    // 6. Heritage Streetlights flanking Exit Courtyard & Inside Approach Path (cleanly off stone curbs!)
     for (const [lx, lz, ry] of [
       [gx - 7.5, gz - 16.5, Math.PI * 0.25],
       [gx + 7.5, gz - 16.5, -Math.PI * 0.25],
       [gx - 7.5, gz - 5.2, Math.PI / 2],
       [gx + 7.5, gz - 5.2, -Math.PI / 2],
-      [gx - 3.6, gz + 6.0, Math.PI / 2],
-      [gx + 3.6, gz + 6.0, -Math.PI / 2]
+      [40.4, -68.2, Math.PI / 2],
+      [50.6, -68.2, -Math.PI / 2]
     ]) {
       const lamp = new THREE.Group();
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.45, 8), ironMat);
@@ -775,8 +775,8 @@ export class ZooArchitecture {
     );
     dBoard.position.y = 2.35;
     dirSign.add(dBoard);
-    dirSign.position.set(37.2, 0, -49.2);
-    dirSign.rotation.y = -0.35;
+    dirSign.position.set(41.2, 0, -46.8);
+    dirSign.rotation.y = -0.52;
     grp.add(dirSign);
 
     // 8. Decorative Planter Boxes & Greenery flanking outer Exit Gate corners (zero path obstruction!)
