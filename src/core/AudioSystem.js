@@ -533,4 +533,26 @@ export class AudioSystem {
       osc.stop(t + 0.45);
     });
   }
+
+  playCrossingBell(dist = 10) {
+    const atten = this._trainAtten(dist, 42);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc2.type = 'sine';
+    osc.frequency.setValueAtTime(1420, now);
+    osc2.frequency.setValueAtTime(2110, now);
+    g.gain.setValueAtTime(0.048 * atten, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    osc.connect(g);
+    osc2.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.36);
+    osc2.stop(now + 0.36);
+  }
 }

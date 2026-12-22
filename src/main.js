@@ -78,6 +78,7 @@ class ZooTycoonApp {
     this.populateAllZooHabitats();
     this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem, this.trainSystem);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
+    this.manager.trainSystem = this.trainSystem;
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
 
     this.buildWorldInteractionRings();

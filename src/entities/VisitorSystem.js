@@ -1279,6 +1279,11 @@ export class VisitorSystem {
       v.stuckTimer = 0;
     } else {
       const moved = this.steerMove(v, node.x, node.z, speed, dt, true);
+      if (v._waitingAtCrossing) {
+        // Patiently waiting at a closed railroad crossing gate — never reroute or count as stuck!
+        v.stuckTimer = 0;
+        return;
+      }
       if (moved < speed * dt * 0.22) {
         v.stuckTimer += dt;
         if (v.stuckTimer > 1.3 && v.route.length > 1) {
@@ -1295,6 +1300,7 @@ export class VisitorSystem {
 
   steerMove(v, tx, tz, speed, dt, avoidObstacles = true) {
     v._didSteer = true;
+    v._waitingAtCrossing = false;
     const dx = tx - v.x;
     const dz = tz - v.z;
     const dist = Math.hypot(dx, dz) || 1;
@@ -1355,6 +1361,20 @@ export class VisitorSystem {
       ignoreQueueRails: v.mode === 'vc_queue' || v.mode === 'vc_paying',
       ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
     });
+
+    // Respect closed railroad crossing boom gates! Stop cleanly behind barrier until train passes & gate lifts.
+    if (this.trainSystem) {
+      const gateBlock = this.trainSystem.checkCrossingBlock(v.x, v.z, resolved.x, resolved.z, v.colliderRadius);
+      if (gateBlock) {
+        v._waitingAtCrossing = true;
+        v.currentSpeed = 0;
+        const lookYaw = Math.atan2(gateBlock.lookX - v.x, gateBlock.lookZ - v.z);
+        const lDiff = Math.atan2(Math.sin(lookYaw - v.yaw), Math.cos(lookYaw - v.yaw));
+        v.yaw += lDiff * Math.min(1, dt * 6);
+        return 0;
+      }
+    }
+
     v.x = resolved.x;
     v.z = resolved.z;
     return Math.hypot(v.x - prevX, v.z - prevZ);

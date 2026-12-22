@@ -68,14 +68,39 @@ function makeCrossbuckTexture() {
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#f8f8f5';
   ctx.fillRect(0, 0, 256, 64);
-  ctx.strokeStyle = '#1f2326';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, 250, 58);
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 56);
   ctx.fillStyle = '#14171a';
-  ctx.font = 'bold 28px Outfit, sans-serif';
+  ctx.font = 'bold 26px Outfit, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('RAIL CROSSING', 128, 42);
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBarrierStripeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#dc2626';
+  for (let x = -64; x < 320; x += 48) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 24, 0);
+    ctx.lineTo(x + 6, 64);
+    ctx.lineTo(x - 18, 64);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -193,6 +218,7 @@ export class SafariTrainSystem {
     this.trains = [];
     this.steamParticles = [];
     this.simTime = 0;
+    this.bellTimer = 0;
     this._tmpSamp = {};
     this._tmpFront = {};
     this._tmpRear = {};
@@ -330,68 +356,191 @@ export class SafariTrainSystem {
       roughness: 0.88
     });
     const yellowMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.65 });
-    const postMat = new THREE.MeshStandardMaterial({ color: '#cfd4da', metalness: 0.6, roughness: 0.35 });
+    const postMat = new THREE.MeshStandardMaterial({ color: '#2b323a', metalness: 0.65, roughness: 0.38 });
+    const pedestalMat = new THREE.MeshStandardMaterial({ color: '#d4d8dd', roughness: 0.55, metalness: 0.3 });
+    const housingMat = new THREE.MeshStandardMaterial({ color: '#1c2026', roughness: 0.5, metalness: 0.6 });
     const crossTex = makeCrossbuckTexture();
     const crossMat = new THREE.MeshStandardMaterial({ map: crossTex, roughness: 0.45 });
+    const stripeTex = makeBarrierStripeTexture();
+    const stripeMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.38, metalness: 0.1 });
 
     for (const c of crossings) {
       const grp = new THREE.Group();
       grp.position.set(c.x, getTerrainHeight(c.x, c.z), c.z);
       grp.rotation.y = c.yaw;
 
-      // Flush rubber/timber plank crossing apron across tracks (pedestrians walk straight over!)
+      const halfSpan = c.width * 0.5 + 0.58;
+      const armLen = halfSpan * 2.02;
+
+      // Flush rubber/timber plank crossing apron across tracks (pedestrians walk straight over when OPEN!)
       const deck = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.12, c.width), deckMat);
       deck.position.y = 0.14;
       deck.receiveShadow = true;
       grp.add(deck);
 
-      // Yellow tactile warning borders on both pedestrian sides
+      // Yellow tactile warning borders on both pedestrian sides of track
       for (const side of [-1.42, 1.42]) {
         const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, c.width), yellowMat);
         stripe.position.set(side, 0.19, 0);
         grp.add(stripe);
       }
 
-      // Crossbuck warning posts with alternating blinking red lamps
+      // Dual Realistic Railroad Crossing Pedestals with Striped Lowering Boom Gates (like reference photo!)
+      // Local +Z = track tangent, Local ±X = across pedestrian road!
       const lamps = [];
-      for (const sideX of [-2.05, 2.05]) {
-        const sideZ = sideX < 0 ? c.width * 0.5 + 0.35 : -c.width * 0.5 - 0.35;
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 3.1, 8), postMat);
-        post.position.set(sideX, 1.55, sideZ);
-        post.castShadow = true;
-        grp.add(post);
+      const gateArms = [];
+      const armLamps = [];
+      for (const side of [-1, 1]) {
+        const ped = new THREE.Group();
+        // Stand cleanly on green grass just outside each opposite road curb!
+        ped.position.set(side * 2.38, 0, -side * halfSpan);
+        // Local +Z of pedestal faces directly toward oncoming road traffic (-X for side=-1, +X for side=+1)
+        // Local -X of pedestal points directly across the pedestrian road toward opposite curb!
+        ped.rotation.y = side * (Math.PI / 2);
 
-        const bar1 = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.05), crossMat);
-        bar1.position.set(sideX, 2.65, sideZ);
-        bar1.rotation.z = 0.52;
-        grp.add(bar1);
-        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.05), crossMat);
-        bar2.position.set(sideX, 2.65, sideZ);
-        bar2.rotation.z = -0.52;
-        grp.add(bar2);
+        // Cast-iron concrete anchor base & mast
+        const concreteBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.62), pedestalMat);
+        concreteBase.position.y = 0.11;
+        ped.add(concreteBase);
 
-        const signalBar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.08), this.mats.iron);
-        signalBar.position.set(sideX, 2.05, sideZ);
-        grp.add(signalBar);
+        const baseCol = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.58, 8), housingMat);
+        baseCol.position.y = 0.48;
+        ped.add(baseCol);
 
-        for (const lx of [-0.28, 0.28]) {
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.088, 3.15, 8), postMat);
+        mast.position.y = 1.95;
+        mast.castShadow = true;
+        ped.add(mast);
+
+        // Motorized gate counterweight gearbox housing
+        const gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.42), housingMat);
+        gearbox.position.set(-0.08, 1.08, 0.08);
+        ped.add(gearbox);
+
+        // White/red-bordered X Crossbuck Sign facing oncoming pedestrians (+Z local)
+        const bar1 = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.24, 0.05), crossMat);
+        bar1.position.set(0, 2.86, 0.1);
+        bar1.rotation.z = 0.56;
+        ped.add(bar1);
+        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.24, 0.05), crossMat);
+        bar2.position.set(0, 2.86, 0.11);
+        bar2.rotation.z = -0.56;
+        ped.add(bar2);
+
+        // Dual hooded crimson flashing warning lights facing oncoming road traffic (+Z local)
+        const signalBar = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.09, 0.09), housingMat);
+        signalBar.position.set(0, 2.18, 0.08);
+        ped.add(signalBar);
+
+        for (const lx of [-0.36, 0.36]) {
+          // Black backing plate + hood visor around lamp just like real crossings!
+          const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10), housingMat);
+          hood.rotation.x = Math.PI / 2;
+          hood.position.set(lx, 2.18, 0.15);
+          ped.add(hood);
+
+          const visor = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10, 1, true, -Math.PI * 0.5, Math.PI),
+            housingMat
+          );
+          visor.rotation.x = Math.PI / 2;
+          visor.position.set(lx, 2.21, 0.24);
+          ped.add(visor);
+
           const lMat = new THREE.MeshStandardMaterial({
             color: '#451212',
-            emissive: '#ef4444',
+            emissive: '#ff1f1f',
             emissiveIntensity: 0.05,
-            roughness: 0.25
+            roughness: 0.22
           });
-          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), lMat);
-          lamp.position.set(sideX + lx, 2.05, sideZ + 0.05);
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), lMat);
+          lamp.position.set(lx, 2.18, 0.22);
           lamp.userData.dynamic = true;
-          grp.add(lamp);
+          ped.add(lamp);
           lamps.push({ mat: lMat, phase: lx < 0 ? 0 : Math.PI });
         }
+
+        // Animated Red-and-White Striped Boom Barrier Arm (pivots from upright 0 rad -> horizontal +PI/2 rad!)
+        const armPivot = new THREE.Group();
+        armPivot.userData.dynamic = true;
+        armPivot.position.set(0, 1.08, 0.28);
+
+        // Counterweight tail opposite the boom
+        const weight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.14), housingMat);
+        weight.position.set(0, -0.34, 0);
+        armPivot.add(weight);
+
+        // Long striped red/white barrier arm rising vertically along +Y when OPEN, swinging to -X across road when CLOSED!
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, armLen, 0.07), stripeMat);
+        arm.position.set(0, armLen * 0.5, 0);
+        armPivot.add(arm);
+
+        // 3 glowing red warning LEDs mounted along the boom arm
+        for (const frac of [0.28, 0.6, 0.92]) {
+          const ledMat = new THREE.MeshStandardMaterial({
+            color: '#5a1212',
+            emissive: '#ff2222',
+            emissiveIntensity: 0.05,
+            roughness: 0.2
+          });
+          const led = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), ledMat);
+          led.position.set(0, armLen * frac, 0.05);
+          armPivot.add(led);
+          armLamps.push({ mat: ledMat, phase: frac * Math.PI * 2 });
+        }
+
+        ped.add(armPivot);
+        gateArms.push(armPivot);
+        grp.add(ped);
       }
 
       this.staticRoot.add(grp);
-      this.crossings.push({ ...c, lamps, active: false });
+      this.crossings.push({
+        ...c,
+        halfSpan,
+        lamps,
+        armLamps,
+        gateArms,
+        active: false,
+        gateProgress: 0, // 0 = upright open, 1 = lowered horizontal blocking road!
+        state: 'open'    // 'open' | 'closing' | 'closed' | 'opening'
+      });
     }
+  }
+
+  // Real-time crossing barrier check for visitors & Manager!
+  // Keeps people safely behind lowered gates while letting anyone already on the tracks exit to safety!
+  checkCrossingBlock(x, z, nextX, nextZ, radius = 0.36) {
+    for (let i = 0; i < this.crossings.length; i++) {
+      const cr = this.crossings[i];
+      if (!cr.active && cr.gateProgress <= 0.12) continue;
+
+      const dx = x - cr.x;
+      const dz = z - cr.z;
+      const lz = dx * cr.tx + dz * cr.tz;
+      if (Math.abs(lz) > cr.halfSpan + 1.35) continue;
+
+      const lx = dx * cr.nx + dz * cr.nz;
+      const nextLx = (nextX - cr.x) * cr.nx + (nextZ - cr.z) * cr.nz;
+      const stopDist = 2.85 + radius;
+
+      // Safety rule: if actor is already inside the rail hazard strip, let them finish crossing off the tracks!
+      if (Math.abs(lx) < 1.85) continue;
+
+      // Block entry if approaching from outside toward the lowered/closing boom gate!
+      if (Math.abs(nextLx) < stopDist && Math.abs(nextLx) < Math.abs(lx)) {
+        const sideSign = lx >= 0 ? 1 : -1;
+        return {
+          blocked: true,
+          crossing: cr,
+          stopX: cr.x + cr.nx * sideSign * stopDist + cr.tx * lz,
+          stopZ: cr.z + cr.nz * sideSign * stopDist + cr.tz * lz,
+          lookX: cr.x,
+          lookZ: cr.z
+        };
+      }
+    }
+    return null;
   }
 
   buildStations() {
@@ -1239,22 +1388,57 @@ export class SafariTrainSystem {
       this.updateSteamPuffs(t, dt);
     }
 
-    // Update level crossing alternating crimson lights whenever a train is within 45m!
+    // Update all level crossing boom barrier gates, alternating crimson signals, arm LEDs & crossing bell!
+    let closestActiveDist = Infinity;
     for (const cr of this.crossings) {
       let approaching = false;
       for (const t of this.trains) {
         const dAhead = wrapTrackS(cr.s - t.s);
         const dBehind = wrapTrackS(t.s - cr.s);
-        if (dAhead < 42 || dBehind < 28) {
+        if (dAhead < 50 || dBehind < 32) {
           approaching = true;
           break;
         }
       }
       cr.active = approaching;
+
+      // Smoothly lower boom arms when approaching (0 -> 1) and lift upright after train clears (1 -> 0)
+      if (approaching) {
+        cr.gateProgress = Math.min(1, cr.gateProgress + dt * 0.85);
+        cr.state = cr.gateProgress >= 0.96 ? 'closed' : 'closing';
+      } else {
+        cr.gateProgress = Math.max(0, cr.gateProgress - dt * 0.72);
+        cr.state = cr.gateProgress <= 0.04 ? 'open' : 'opening';
+      }
+
+      const armRot = (cr.gateProgress * cr.gateProgress * (3 - 2 * cr.gateProgress)) * (Math.PI / 2);
+      for (let ai = 0; ai < cr.gateArms.length; ai++) {
+        cr.gateArms[ai].rotation.z = armRot;
+      }
+
+      const flashOn = approaching || cr.gateProgress > 0.08;
       for (const l of cr.lamps) {
-        l.mat.emissiveIntensity = approaching
-          ? (Math.sin(this.simTime * 7.5 + l.phase) > 0 ? 2.4 : 0.1)
+        l.mat.emissiveIntensity = flashOn
+          ? (Math.sin(this.simTime * 8.5 + l.phase) > 0 ? 2.6 : 0.1)
           : 0.05;
+      }
+      for (const l of cr.armLamps) {
+        l.mat.emissiveIntensity = flashOn
+          ? (Math.sin(this.simTime * 7.5 + l.phase) > 0 ? 2.2 : 0.25)
+          : 0.05;
+      }
+
+      if (flashOn && manager) {
+        const dm = Math.hypot(cr.x - manager.x, cr.z - manager.z);
+        if (dm < closestActiveDist) closestActiveDist = dm;
+      }
+    }
+
+    if (audio && manager && closestActiveDist < 42) {
+      this.bellTimer -= dt;
+      if (this.bellTimer <= 0) {
+        audio.playCrossingBell?.(closestActiveDist);
+        this.bellTimer = 0.56;
       }
     }
 

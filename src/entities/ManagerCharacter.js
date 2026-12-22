@@ -187,6 +187,13 @@ export class ManagerCharacter {
       prevX: this.x,
       prevZ: this.z
     });
+    if (this.trainSystem) {
+      const gateBlock = this.trainSystem.checkCrossingBlock(this.x, this.z, resolved.x, resolved.z, this.colliderRadius);
+      if (gateBlock) {
+        this.currentSpeed = 0;
+        return;
+      }
+    }
     this.x = resolved.x;
     this.z = resolved.z;
   }
