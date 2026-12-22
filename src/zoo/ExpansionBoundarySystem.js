@@ -87,84 +87,66 @@ export class ExpansionBoundarySystem {
 
   buildTier1RedLineFence() {
     const pts = TIER_1_FENCE_POINTS;
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [x1, z1] = pts[s];
-      const [x2, z2] = pts[s + 1];
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      const yaw = -Math.atan2(dz, dx);
-      const step = 4.2;
-      const count = Math.max(1, Math.round(len / step));
+    const zLine = pts[0][1]; // Dead-straight constant Z (-7.6m) across entire zoo!
+    const xStart = pts[0][0];
+    const xEnd = pts[pts.length - 1][0];
+    const totalLen = xEnd - xStart;
+    const step = 4.0;
+    const count = Math.round(totalLen / step);
 
-      for (let i = 0; i < count; i++) {
-        const t0 = i / count;
-        const t1 = (i + 1) / count;
-        const mx = x1 + dx * ((t0 + t1) * 0.5);
-        const mz = z1 + dz * ((t0 + t1) * 0.5);
-        // Leave narrow clean clearance where north-south railway cuts directly through x=-168.5 / x=168.5
-        const isRailEdge = distToTrainTrack(mx, mz) < 1.8 && (mx < -160 || mx > 160);
-        const segLen = Math.hypot(dx / count, dz / count);
-        const y0 = getTerrainHeight(mx, mz);
+    // One dead-straight steel-post fence from West wall (-176) to East wall (+176) — ZERO zig-zags!
+    for (let i = 0; i < count; i++) {
+      const px = xStart + (i / count) * totalLen;
+      const mx = px + (step * 0.5);
+      const py = getTerrainHeight(px, zLine);
+      const my = getTerrainHeight(mx, zLine);
 
-        // Posts
-        const px = x1 + dx * t0;
-        const pz = z1 + dz * t0;
-        const py = getTerrainHeight(px, pz);
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.55, 0.18), this.mats.post);
-        post.position.set(px, py + 0.775, pz);
-        post.castShadow = true;
-        this.tier1FenceGroup.add(post);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 0.16), this.mats.post);
+      post.position.set(px, py + 0.775, zLine);
+      post.castShadow = true;
+      this.tier1FenceGroup.add(post);
 
-        if (isRailEdge) continue;
+      // Leave only narrow physical cutout where outer N-S rails pass at x=-168.5 / x=+168.5
+      if (distToTrainTrack(mx, zLine) < 1.25 && (mx < -160 || mx > 160)) continue;
 
-        // Low concrete curb
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.2, 0.24), this.mats.curb);
-        curb.position.set(mx, y0 + 0.1, mz);
-        curb.rotation.y = yaw;
-        curb.receiveShadow = true;
-        this.tier1FenceGroup.add(curb);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(step, 0.2, 0.22), this.mats.curb);
+      curb.position.set(mx, my + 0.1, zLine);
+      curb.receiveShadow = true;
+      this.tier1FenceGroup.add(curb);
 
-        // Lower dark steel bar
-        const midRail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.08, 0.07), this.mats.railDark);
-        midRail.position.set(mx, y0 + 0.78, mz);
-        midRail.rotation.y = yaw;
-        this.tier1FenceGroup.add(midRail);
+      const midRail = new THREE.Mesh(new THREE.BoxGeometry(step, 0.08, 0.07), this.mats.railDark);
+      midRail.position.set(mx, my + 0.78, zLine);
+      this.tier1FenceGroup.add(midRail);
 
-        // Crisp red top barrier rail matching the user's red fence lines!
-        const redRail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.11, 0.09), this.mats.railRed);
-        redRail.position.set(mx, y0 + 1.38, mz);
-        redRail.rotation.y = yaw;
-        this.tier1FenceGroup.add(redRail);
-      }
-
-      // End post
-      const endPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.55, 0.18), this.mats.post);
-      endPost.position.set(x2, getTerrainHeight(x2, z2) + 0.775, z2);
-      this.tier1FenceGroup.add(endPost);
+      const redRail = new THREE.Mesh(new THREE.BoxGeometry(step, 0.11, 0.09), this.mats.railRed);
+      redRail.position.set(mx, my + 1.38, zLine);
+      this.tier1FenceGroup.add(redRail);
     }
 
-    // 4 clean low progress placards right on the fence at the 4 main north-south road crossings (no archways!)
-    const signXs = [-126.0, -31.5, 33.5, 128.0];
+    const endPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 0.16), this.mats.post);
+    endPost.position.set(xEnd, getTerrainHeight(xEnd, zLine) + 0.775, zLine);
+    this.tier1FenceGroup.add(endPost);
+
+    // 4 clean low progress placards placed well clear of ALL railway crossings & crossbuck signs!
+    const signXs = [-126.0, -16.0, 56.0, 128.0];
     const prog = this.worldState.getTier1Progress();
     const initTex = makeFenceProgressTexture(prog.unlocked, prog.total);
     const signMat = new THREE.MeshBasicMaterial({ map: initTex });
     this.tier1SignMat = signMat;
 
     for (const sx of signXs) {
-      const sz = getTier1FenceZAtX(sx);
-      const sy = getTerrainHeight(sx, sz);
+      const sy = getTerrainHeight(sx, zLine);
       const placard = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.88, 0.12), [
         this.mats.post, this.mats.post, this.mats.post, this.mats.post, signMat, signMat
       ]);
-      placard.position.set(sx, sy + 1.98, sz);
+      placard.position.set(sx, sy + 2.02, zLine);
       this.tier1FenceGroup.add(placard);
       for (const ox of [-1.2, 1.2]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.75, 0.1), this.mats.post);
-        leg.position.set(sx + ox, sy + 1.55, sz);
+        leg.position.set(sx + ox, sy + 1.55, zLine);
         this.tier1FenceGroup.add(leg);
       }
-      this.tier1Signs.push({ x: sx, z: sz, mesh: placard });
+      this.tier1Signs.push({ x: sx, z: zLine, mesh: placard });
     }
     this.lastTier1Key = `${prog.unlocked}/${prog.total}`;
   }

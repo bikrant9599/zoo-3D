@@ -14,7 +14,7 @@ import { VisitorFactory } from './VisitorFactory.js';
 import { findNearestVisibleEnclosure } from '../zoo/SafariTrainSystem.js';
 import { getTrainStationSurfaceY } from '../zoo/TrainLayout.js';
 import { getZoneIdForPoint, isPointInStarterZone } from '../core/WorldZoneShader.js';
-import { getTargetCustomerCount, isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
+import { TIER_1_FENCE_Z, getTargetCustomerCount, isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
 
 const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Daniel', 'Arjun', 'Leo', 'Sam'];
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
@@ -1287,6 +1287,24 @@ export class VisitorSystem {
     if (manager) crowdActors.push(manager);
     for (let i = 0; i < this.visitors.length; i++) crowdActors.push(this.visitors[i]);
     this.collisionWorld.resolveDynamicCrowd(crowdActors, 0.36);
+
+    // HARD containment clamp AFTER crowd push so NO customer can EVER slip south past the straight fence!
+    if (!this.worldState.isTier1Complete()) {
+      const maxNorthZ = TIER_1_FENCE_Z - 0.58;
+      for (let i = 0; i < this.visitors.length; i++) {
+        const v = this.visitors[i];
+        if (v.mode !== 'train_riding' && v.mode !== 'leaving' && v.z > maxNorthZ) {
+          v.z = maxNorthZ;
+          if (v.mode === 'explore_poi' || v.mode === 'explore') {
+            v.route = [];
+            this.assignNextZooDestination(v);
+          }
+        }
+      }
+      if (manager && manager.z > maxNorthZ) {
+        manager.z = maxNorthZ;
+      }
+    }
 
     // Distance-LOD skeletal animation: moving roots update EVERY frame (butter smooth!),
     // distant joint posing updates every 2nd/4th frame to slash CPU from 11ms -> ~2ms!
