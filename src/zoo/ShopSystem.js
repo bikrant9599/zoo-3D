@@ -7,21 +7,34 @@ import { formatINR, getShopUnlockPrice } from '../data/ProgressionConfig.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 144;
+  c.width = 640;
+  c.height = 192;
   const ctx = c.getContext('2d');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 512, 144);
+  ctx.fillRect(0, 0, 640, 192);
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 7;
-  ctx.strokeRect(8, 8, 496, 128);
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 620, 172);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 38px Outfit, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(title, 256, 66);
+
+  let titleFs = 48;
+  ctx.font = `bold ${titleFs}px Outfit, sans-serif`;
+  while (ctx.measureText(title).width > 580 && titleFs > 26) {
+    titleFs -= 2;
+    ctx.font = `bold ${titleFs}px Outfit, sans-serif`;
+  }
+  ctx.fillText(title, 320, 86);
+
   ctx.fillStyle = accent;
-  ctx.font = 'bold 24px Inter, sans-serif';
-  ctx.fillText(subtitle, 256, 110);
+  let subFs = 34;
+  ctx.font = `bold ${subFs}px Inter, sans-serif`;
+  while (ctx.measureText(subtitle).width > 580 && subFs > 20) {
+    subFs -= 2;
+    ctx.font = `bold ${subFs}px Inter, sans-serif`;
+  }
+  ctx.fillText(subtitle, 320, 148);
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -195,36 +208,58 @@ export class ShopSystem {
     tex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
     sprite.scale.set(2.4, 0.9, 1);
-    sprite.position.set(0, 4.75, d * 0.5 + 0.2);
+    sprite.position.set(0, 5.05, d * 0.5 + 0.65);
     sprite.visible = false;
     grp.add(sprite);
 
-    // 5. Roof, Striped/Accent Awning & Shop Signboard
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, 1.6, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
-    roof.position.set(0, h + 0.92, 0);
+    // 5. Proper Rectangular Hip Roof (rotateY baked BEFORE scaling so corners align squarely to walls!)
+    const roofOverhang = 0.35;
+    const roofGeo = new THREE.ConeGeometry(1.0, 1.55, 4);
+    roofGeo.rotateY(Math.PI / 4);
+    roofGeo.scale((w + roofOverhang * 2) * Math.SQRT1_2, 1.0, (d + roofOverhang * 2) * Math.SQRT1_2);
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.set(0, h + 0.16 + 0.775, 0);
     roof.castShadow = true;
+    roof.receiveShadow = true;
     grp.add(roof);
 
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.14, 1.35), accentMat);
+    // Front Awning tucked cleanly BELOW the signboard (no overlap!)
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.12, 1.3), accentMat);
     awning.position.set(0, 2.72, d * 0.5 + 0.58);
-    awning.rotation.x = 0.26;
+    awning.rotation.x = 0.24;
     awning.castShadow = true;
     grp.add(awning);
 
+    // Fascia Signboard mounted cleanly IN FRONT of roof eaves (+0.68m > +0.35m roof edge) — 100% unobstructed!
+    const signZ = d * 0.5 + 0.68;
+    const signY = 3.60;
+    const signH = 0.96;
+    const signW = Math.min(w * 0.94, 4.9);
     const isUnlocked = this.worldState.isShopUnlocked(spec.id);
     const unlockPrice = getShopUnlockPrice(spec.id);
     const signMat = new THREE.MeshBasicMaterial({
       map: isUnlocked
         ? makeShopSignTexture(`${spec.shortLabel} • ₹${spec.itemPrice}`, spec.subLabel, spec.roofColor, '#f5b942')
-        : makeShopSignTexture(`${spec.shortLabel} • LOCKED`, `UNLOCK FOR ${formatINR(unlockPrice)}`, '#1e2024', '#d4d4d8')
+        : makeShopSignTexture(`${spec.shortLabel} • LOCKED`, `UNLOCK FOR ${formatINR(unlockPrice)}`, '#1e2024', '#f3f4f6')
     });
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(w * 0.88, 0.85, 0.12), signMat);
-    sign.position.set(0, 3.45, d * 0.5 + 0.16);
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#1b1e23', roughness: 0.6, metalness: 0.3 });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(signW, signH, 0.12), [
+      frameMat, frameMat, frameMat, frameMat, signMat, signMat
+    ]);
+    sign.position.set(0, signY, signZ);
     sign.userData.dynamic = true;
     sign.userData.noGrayscale = true;
     grp.add(sign);
+
+    // Sturdy steel mounting brackets tying signboard cleanly back to front wall & eaves
+    for (const bx of [-signW * 0.36, signW * 0.36]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.68), this.mats.reg);
+      strut.position.set(bx, signY, d * 0.5 + 0.32);
+      grp.add(strut);
+      const dropPost = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.56, 0.08), this.mats.reg);
+      dropPost.position.set(bx, 3.04, signZ - 0.04);
+      grp.add(dropPost);
+    }
 
     const shopRoot = new THREE.Group();
     grp.position.set(spec.center.x, getTerrainHeight(spec.center.x, spec.center.z), spec.center.z);
@@ -304,7 +339,7 @@ export class ShopSystem {
       const unlockPrice = getShopUnlockPrice(shop.spec.id);
       shop.signMat.map = isUnlocked
         ? makeShopSignTexture(`${shop.spec.shortLabel} • ₹${shop.spec.itemPrice}`, shop.spec.subLabel, shop.spec.roofColor, '#f5b942')
-        : makeShopSignTexture(`${shop.spec.shortLabel} • LOCKED`, `UNLOCK FOR ${formatINR(unlockPrice)}`, '#1e2024', '#d4d4d8');
+        : makeShopSignTexture(`${shop.spec.shortLabel} • LOCKED`, `UNLOCK FOR ${formatINR(unlockPrice)}`, '#1e2024', '#f3f4f6');
       shop.signMat.needsUpdate = true;
     }
   }
