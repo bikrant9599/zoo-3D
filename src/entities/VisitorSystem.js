@@ -13,6 +13,8 @@ import {
 import { VisitorFactory } from './VisitorFactory.js';
 import { findNearestVisibleEnclosure } from '../zoo/SafariTrainSystem.js';
 import { getTrainStationSurfaceY } from '../zoo/TrainLayout.js';
+import { getZoneIdForPoint, isPointInStarterZone } from '../core/WorldZoneShader.js';
+import { getTargetCustomerCount } from '../data/ProgressionConfig.js';
 
 const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Daniel', 'Arjun', 'Leo', 'Sam'];
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
@@ -79,19 +81,24 @@ function damp(curr, target, lambda, dt) {
 }
 
 export class VisitorSystem {
-  constructor(scene, worldState, collisionWorld, shopSystem = null, trainSystem = null) {
+  constructor(scene, worldState, collisionWorld, shopSystem = null, trainSystem = null, expansionBounds = null) {
     this.scene = scene;
     this.worldState = worldState;
     this.collisionWorld = collisionWorld;
     this.shopSystem = shopSystem;
     this.trainSystem = trainSystem;
+    this.expansionBounds = expansionBounds;
     this.nav = buildNavGraph();
     this.factory = new VisitorFactory();
     this.visitors = [];
     this.pickables = [];
     this.occupiedBenches = new Set();
-    this.spawnTimer = 0.7;
-    this.maxVisitors = 200;
+    this.spawnTimer = 1.2;
+    this.maxVisitors = getTargetCustomerCount(
+      this.worldState.getUnlockedEnclosureCount(),
+      this.worldState.getUnlockedShopCount(),
+      this.worldState.getUnlockedTrainCount()
+    );
     this.nextSeed = 1;
     this._seatPosTmp = new THREE.Vector3();
     this._parkingList = [];
@@ -102,9 +109,25 @@ export class VisitorSystem {
     this.seedInitialVisitors();
   }
 
+  refreshTargetPopulation() {
+    this.maxVisitors = getTargetCustomerCount(
+      this.worldState.getUnlockedEnclosureCount(),
+      this.worldState.getUnlockedShopCount(),
+      this.worldState.getUnlockedTrainCount()
+    );
+    return this.maxVisitors;
+  }
+
+  isNodeAccessible(node) {
+    if (!node) return false;
+    return this.worldState.isZoneUnlocked(getZoneIdForPoint(node.x, node.z));
+  }
+
   seedInitialVisitors() {
-    // 1. Place 14 visitors neatly spaced along the serpentine waiting queue (front guest pays immediately!)
-    for (let q = 0; q < 14; q++) {
+    this.refreshTargetPopulation();
+    const qSeed = Math.min(4, Math.max(2, Math.floor(this.maxVisitors * 0.25)));
+    // 1. Place initial visitors neatly spaced in the serpentine waiting queue (front guest pays immediately!)
+    for (let q = 0; q < qSeed; q++) {
       const slotIdx = QUEUE_SLOTS.length - 1 - q * 2;
       if (slotIdx < 0) break;
       const slot = QUEUE_SLOTS[slotIdx];
@@ -115,19 +138,21 @@ export class VisitorSystem {
       }
     }
 
-    // 2. Place 6 new arrivals walking up the center parking entrance walkway
-    for (let k = 0; k < 6; k++) {
+    // 2. Place 2 new arrivals walking up the center parking entrance walkway
+    const parkSeed = this.maxVisitors <= 20 ? 2 : 5;
+    for (let k = 0; k < parkSeed; k++) {
       const px = k % 2 === 0 ? -0.65 : 0.65;
       const pz = -100.5 - k * 1.45;
       this.spawnVisitor('parking', px, pz, 0);
     }
 
-    // 2B. Seed 6 initial passengers riding each Safari Express train + 3 waiting at each station (still 200 total!)
+    // 2B. ONLY seed train passengers & station queues if that train is UNLOCKED!
     if (this.trainSystem && this.trainSystem.trains.length > 0) {
       for (let ti = 0; ti < this.trainSystem.trains.length; ti++) {
         const tr = this.trainSystem.trains[ti];
+        if (!this.worldState.isTrainUnlocked(tr.id)) continue;
         const st = this.trainSystem.stations[ti] || this.trainSystem.stations[0];
-        for (let p = 0; p < 6; p++) {
+        for (let p = 0; p < 4; p++) {
           const v = this.spawnVisitor('train_riding', st.platformCenter.x, st.platformCenter.z, 0);
           const seatRef = this.trainSystem.claimEmptySeat(tr, v);
           if (seatRef) {
@@ -141,50 +166,37 @@ export class VisitorSystem {
             v.skipDynamicCollision = true;
           }
         }
-        // 3 visitors queued at each station ticket booth (ready to pay & board live!)
-        for (let q = 0; q < 3; q++) {
-          const slotIdx = Math.min(st.queueSlots.length - 1, q);
-          const sl = st.queueSlots[slotIdx];
-          const v = this.spawnVisitor('train_queue', sl.x, sl.z, 0);
-          v.targetStation = st;
-          v.trainSlotIdx = slotIdx;
-        }
       }
     }
 
-    // 2C. Seed 4 visitors actively leaving through the separate Exit Gate so exit traffic is visible immediately!
-    const seedExitSpots = [
-      { x: 45.0, z: -61.5, route: [this.nav.pois.exitGate], exitStep: 0 },
-      { x: 45.5, z: -70.5, route: [this.nav.pois.exitGate], exitStep: 0 },
-      { x: 45.5, z: -77.5, route: [], exitStep: 1 },
-      { x: 44.0, z: -94.0, route: [], exitStep: 3 }
-    ];
-    for (const es of seedExitSpots) {
-      const v = this.spawnVisitor('leaving', es.x, es.z, 0);
-      v.route = [...es.route];
-      v.exitStep = es.exitStep;
+    // 2C. Seed 1 visitor exiting only if zoo has larger crowd; keep starter small (10–20)!
+    if (this.maxVisitors >= 30) {
+      const v = this.spawnVisitor('leaving', 45.0, -61.5, 0);
+      v.route = [this.nav.pois.exitGate];
+      v.exitStep = 0;
       v.visitsDone = 7;
       v.hasPaidEntry = true;
     }
 
-    // 3. Populate remaining paid visitors cleanly across walkways (prioritize entrance/rabbit/starter shop zone!)
-    const walkNodes = this.nav.nodes.filter((n) => n.z > -72);
-    const starterZoneNodes = walkNodes.filter((n) => n.z < -20 && Math.abs(n.x) < 42);
-    const spawnPool = this.worldState.getUnlockedEnclosureCount() <= 2 && starterZoneNodes.length > 0
-      ? starterZoneNodes
-      : walkNodes;
+    // 3. Populate remaining visitors strictly inside UNLOCKED zones (starter_zone on new game!)
+    const accessibleNodes = this.nav.nodes.filter((n) => n.z > -72 && this.isNodeAccessible(n));
+    const starterNodes = accessibleNodes.filter((n) => isPointInStarterZone(n.x, n.z));
+    const poolBase = starterNodes.length > 0 && this.worldState.getUnlockedZoneCount() === 1
+      ? starterNodes
+      : accessibleNodes;
     const remaining = Math.max(0, this.maxVisitors - this.visitors.length);
-    for (let i = 0; i < remaining && spawnPool.length > 0; i++) {
-      const pool = i < remaining * 0.6 ? spawnPool : walkNodes;
-      const node = pool[i % pool.length];
+    for (let i = 0; i < remaining && poolBase.length > 0; i++) {
+      const node = poolBase[i % poolBase.length];
       const ang = ((i * 137.5) % 360) * (Math.PI / 180);
-      const jitterR = 0.45 + (i % 3) * 0.42;
+      const jitterR = 0.35 + (i % 3) * 0.32;
       const rawX = node.x + Math.cos(ang) * jitterR;
       const rawZ = node.z + Math.sin(ang) * jitterR;
       const safe = this.collisionWorld.resolveStatic(rawX, rawZ, 0.36);
-      const v = this.spawnVisitor('explore', safe.x, safe.z, 0);
+      const fx = isPointInStarterZone(safe.x, safe.z) || this.worldState.isZoneUnlocked(getZoneIdForPoint(safe.x, safe.z)) ? safe.x : node.x;
+      const fz = isPointInStarterZone(safe.x, safe.z) || this.worldState.isZoneUnlocked(getZoneIdForPoint(safe.x, safe.z)) ? safe.z : node.z;
+      const v = this.spawnVisitor('explore', fx, fz, 0);
       v.currNode = node.id;
-      v.visitsDone = i % 4;
+      v.visitsDone = i % 3;
       v.hasPaidEntry = true;
       this.assignNextZooDestination(v);
     }
@@ -297,19 +309,32 @@ export class VisitorSystem {
     }
 
     const unvisitedEnclosures = ENCLOSURE_SPECS.filter(
-      (e) => e.active !== false && this.worldState.isEnclosureUnlocked(e.id) && !v.paidEnclosures.has(e.id)
+      (e) =>
+        e.active !== false &&
+        this.worldState.isEnclosureUnlocked(e.id) &&
+        this.worldState.isZoneUnlocked(getZoneIdForPoint(e.center.x, e.center.z)) &&
+        !v.paidEnclosures.has(e.id)
     );
     const shops = this.shopSystem
-      ? this.shopSystem.shops.filter((s) => this.worldState.isShopUnlocked(s.spec.id))
+      ? this.shopSystem.shops.filter(
+          (s) =>
+            this.worldState.isShopUnlocked(s.spec.id) &&
+            this.worldState.isZoneUnlocked(getZoneIdForPoint(s.spec.center.x, s.spec.center.z))
+        )
+      : [];
+    const unlockedStations = this.trainSystem
+      ? this.trainSystem.stations.filter((st) => {
+          const tId = st.id === 'east_station' ? 'train_2' : 'train_1';
+          return this.worldState.isTrainUnlocked(tId) && this.worldState.isZoneUnlocked(getZoneIdForPoint(st.platformCenter.x, st.platformCenter.z));
+        })
       : [];
     const r = Math.random();
 
-    // ~42% visit an animal habitat, ~20% ride Safari Express train, ~18% visit a shop, ~10% bench, ~10% explore lake/restrooms
-    if (r < 0.20 && this.trainSystem && this.trainSystem.stations.length > 0 && !v.hasPaidTrainTicket) {
-      // Pick closest station so guests head naturally to Central or East Wildlands Station
-      let bestSt = this.trainSystem.stations[0];
+    // ~20% ride unlocked Safari Express train, ~42% unlocked enclosure, ~18% unlocked shop, ~10% bench, ~10% stroll unlocked hub
+    if (r < 0.20 && unlockedStations.length > 0 && !v.hasPaidTrainTicket) {
+      let bestSt = unlockedStations[0];
       let bestD = Infinity;
-      for (const st of this.trainSystem.stations) {
+      for (const st of unlockedStations) {
         const d = Math.hypot(st.platformCenter.x - v.x, st.platformCenter.z - v.z);
         if (d < bestD) {
           bestD = d;
@@ -343,10 +368,13 @@ export class VisitorSystem {
       v.mode = 'shop_walk';
       v.isRunning = false;
     } else if (r < 0.90) {
-      // Go sit & rest on an available bench (zero temporary array allocations)
+      // Only pick benches inside currently UNLOCKED zones!
       const freeBenchIndices = [];
       for (let bi = 0; bi < BENCH_SPOTS.length; bi++) {
-        if (!this.occupiedBenches.has(bi)) freeBenchIndices.push(bi);
+        if (this.occupiedBenches.has(bi)) continue;
+        if (this.worldState.isZoneUnlocked(getZoneIdForPoint(BENCH_SPOTS[bi].x, BENCH_SPOTS[bi].z))) {
+          freeBenchIndices.push(bi);
+        }
       }
       if (freeBenchIndices.length > 0) {
         const idx = freeBenchIndices[Math.floor(Math.random() * freeBenchIndices.length)];
@@ -360,18 +388,22 @@ export class VisitorSystem {
         v.isRunning = false;
         return;
       }
+      // Fallback stroll inside Rabbit / Starter Hub (never into locked lake/washrooms!)
+      const rabbitNode = this.findNearestNavNode(14.5, -50.2);
       v.targetEnclosure = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.centralLake);
+      v.route = bfsPath(this.nav.nodes, v.currNode, rabbitNode);
       v.mode = 'explore_poi';
-    } else if (r < 0.88) {
-      v.targetEnclosure = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.foodCourt);
-      v.mode = 'explore_food';
-      v.isRunning = false;
-    } else {
+    } else if (this.worldState.isZoneUnlocked('central_expansion')) {
       const poi = Math.random() < 0.5 ? this.nav.pois.centralLake : this.nav.pois.washrooms;
       v.targetEnclosure = null;
       v.route = bfsPath(this.nav.nodes, v.currNode, poi);
+      v.mode = 'explore_poi';
+      v.isRunning = false;
+    } else {
+      // Starter Zoo fallback: stroll between Entrance Plaza & Rabbit Viewing Area
+      const safePoi = Math.random() < 0.5 ? this.findNearestNavNode(9.5, -50.2) : this.findNearestNavNode(0, -60);
+      v.targetEnclosure = null;
+      v.route = bfsPath(this.nav.nodes, v.currNode, safePoi);
       v.mode = 'explore_poi';
       v.isRunning = false;
     }
@@ -402,9 +434,34 @@ export class VisitorSystem {
     return this.visitors.length - this.getQueueCount();
   }
 
+  getCustomerStats() {
+    let viewing = 0;
+    let shopping = 0;
+    let ridingTrain = 0;
+    let queuing = 0;
+    for (const v of this.visitors) {
+      const m = v.mode;
+      if (m === 'queue' || m === 'paying' || m === 'parking') queuing++;
+      else if (m === 'vc_queue' || m === 'vc_paying' || m === 'vc_walk_in' || m === 'viewing' || m === 'photo' || m === 'pointing' || m === 'happy_child') viewing++;
+      else if (m === 'shop_walk' || m === 'shop_queue' || m === 'shop_paying') shopping++;
+      else if (m === 'train_riding') ridingTrain++;
+    }
+    return {
+      inside: this.visitors.length - queuing,
+      queuing,
+      enteredToday: this.worldState.enteredToday,
+      exitedToday: this.worldState.exitedToday,
+      viewing,
+      shopping,
+      ridingTrain,
+      target: this.maxVisitors
+    };
+  }
+
   despawnVisitor(v) {
     if (v.benchIdx >= 0) this.occupiedBenches.delete(v.benchIdx);
     if (v.trainSeatRef && this.trainSystem) this.trainSystem.releaseSeat(v.trainSeatRef);
+    this.worldState.recordCustomerExit();
     this.scene.remove(v.rig.root);
     const idx = this.visitors.indexOf(v);
     if (idx >= 0) this.visitors.splice(idx, 1);
@@ -1410,7 +1467,7 @@ export class VisitorSystem {
       ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
     });
 
-    // Respect closed railroad crossing boom gates! Stop cleanly behind barrier until train passes & gate lifts.
+    // Respect closed railroad crossing boom gates!
     if (this.trainSystem) {
       const gateBlock = this.trainSystem.checkCrossingBlock(v.x, v.z, resolved.x, resolved.z, v.colliderRadius);
       if (gateBlock) {
@@ -1421,6 +1478,16 @@ export class VisitorSystem {
         v.yaw += lDiff * Math.min(1, dt * 6);
         return 0;
       }
+    }
+
+    // Hard boundary containment: customers NEVER enter locked expansion zones!
+    if (this.expansionBounds && v.mode !== 'leaving' && this.expansionBounds.isBlockedTransition(v.x, v.z, resolved.x, resolved.z)) {
+      v.currentSpeed = 0;
+      v.route = [];
+      if (v.mode !== 'train_riding' && v.mode !== 'queue' && v.mode !== 'paying') {
+        this.assignNextZooDestination(v);
+      }
+      return 0;
     }
 
     v.x = resolved.x;

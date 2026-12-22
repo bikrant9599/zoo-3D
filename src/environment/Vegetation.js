@@ -15,6 +15,7 @@ import {
 } from '../zoo/ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 import { distToTrainTrack, isNearTrainStation } from '../zoo/TrainLayout.js';
+import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
 
 // Exact clearance helper across all curved roads, plazas & paved shop/counter aprons
 function distToPath(x, z) {
@@ -219,10 +220,27 @@ export class VegetationSystem {
     this.scene = scene;
     this.textures = textures;
     this.windUniforms = { uTime: { value: 0 } };
+    const startChildCount = this.scene.children.length;
 
     this.buildInstancedGrass();
     this.buildForestAndParkTrees();
     this.buildRocksAndBoulders();
+
+    // Apply world-position grayscale shader to ALL trees, shrubs, flowers, grass tufts, reeds & rocks!
+    const seenVegMats = new Set();
+    let tagIdx = 0;
+    for (let i = startChildCount; i < this.scene.children.length; i++) {
+      this.scene.children[i].traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (!seenVegMats.has(m)) {
+            seenVegMats.add(m);
+            applyWorldZoneGrayscale(m, `veg_${tagIdx++}`);
+          }
+        }
+      });
+    }
   }
 
   injectWindShader(material, heightScale = 1.0, strength = 0.25) {

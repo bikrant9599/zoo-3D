@@ -195,6 +195,10 @@ export class ManagerCharacter {
         return;
       }
     }
+    if (this.expansionBounds && this.expansionBounds.isBlockedTransition(this.x, this.z, resolved.x, resolved.z)) {
+      this.currentSpeed = 0;
+      return;
+    }
     this.x = resolved.x;
     this.z = resolved.z;
   }

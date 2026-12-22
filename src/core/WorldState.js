@@ -2,10 +2,13 @@ import {
   SAVE_STORAGE_KEY,
   STARTER_ENCLOSURE_ID,
   STARTER_SHOP_ID,
+  STARTER_ZONE_ID,
   STARTING_BALANCE,
   getEnclosureUnlockPrice,
   getEnclosureViewingPrice,
-  getShopUnlockPrice
+  getShopUnlockPrice,
+  getTrainUnlockPrice,
+  getZoneUnlockPrice
 } from '../data/ProgressionConfig.js';
 
 function getStorage() {
@@ -46,9 +49,12 @@ export class WorldState {
     // 4. Separate Sightseeing Train Station Ticket Counters
     this.trainCounters = {};
 
-    // 5. Strict Business Progression: ONLY Rabbit enclosure + Gift Shop unlocked at start!
+    // 5. Strict Business Progression: ONLY starter_zone, Rabbit enclosure & Gift Shop unlocked!
+    // Both Sightseeing Trains (train_1, train_2) start LOCKED & grayscale!
+    this.unlockedZones = new Set([STARTER_ZONE_ID]);
     this.unlockedEnclosures = new Set([STARTER_ENCLOSURE_ID]);
     this.unlockedShops = new Set([STARTER_SHOP_ID]);
+    this.unlockedTrains = new Set();
     this.unlockedSpecies = new Set([STARTER_ENCLOSURE_ID]);
 
     this.speciesCounts = { [STARTER_ENCLOSURE_ID]: 4 };
@@ -61,6 +67,8 @@ export class WorldState {
     this.simSpeed = 1;
     this.rating = 4.8;
     this.totalTicketsSold = 0;
+    this.enteredToday = 0;
+    this.exitedToday = 0;
     this.transactions = [];
 
     this.rabbitCare = {
@@ -105,6 +113,10 @@ export class WorldState {
   }
 
   // === Progression Queries ===
+  isZoneUnlocked(zoneId) {
+    return zoneId === STARTER_ZONE_ID || this.unlockedZones.has(zoneId);
+  }
+
   isEnclosureUnlocked(enclosureId) {
     return enclosureId === STARTER_ENCLOSURE_ID || this.unlockedEnclosures.has(enclosureId);
   }
@@ -113,12 +125,57 @@ export class WorldState {
     return shopId === STARTER_SHOP_ID || this.unlockedShops.has(shopId);
   }
 
+  isTrainUnlocked(trainId) {
+    return this.unlockedTrains.has(trainId);
+  }
+
+  getUnlockedZoneCount() {
+    return this.unlockedZones.size;
+  }
+
   getUnlockedEnclosureCount() {
     return this.unlockedEnclosures.size;
   }
 
   getUnlockedShopCount() {
     return this.unlockedShops.size;
+  }
+
+  getUnlockedTrainCount() {
+    return this.unlockedTrains.size;
+  }
+
+  // === Atomic Expansion Zone & Train Unlocking ===
+  unlockZone(zoneId, displayName = zoneId) {
+    if (!zoneId) return { ok: false, reason: 'invalid' };
+    if (this.isZoneUnlocked(zoneId)) return { ok: false, reason: 'already_unlocked' };
+    const price = getZoneUnlockPrice(zoneId);
+    if (this.cash < price) {
+      return { ok: false, reason: 'insufficient_funds', price, shortfall: price - this.cash };
+    }
+    this.cash -= price;
+    this.totalSpent += price;
+    this.unlockedZones.add(zoneId);
+    this._logTx('unlock_zone', zoneId, `Expanded ${displayName}`, -price);
+    this.emit('zoneUnlocked', { zoneId, price, balanceAfter: this.cash });
+    this.save();
+    return { ok: true, amount: price, balanceAfter: this.cash };
+  }
+
+  unlockTrain(trainId, displayName = trainId) {
+    if (!trainId) return { ok: false, reason: 'invalid' };
+    if (this.isTrainUnlocked(trainId)) return { ok: false, reason: 'already_unlocked' };
+    const price = getTrainUnlockPrice(trainId);
+    if (this.cash < price) {
+      return { ok: false, reason: 'insufficient_funds', price, shortfall: price - this.cash };
+    }
+    this.cash -= price;
+    this.totalSpent += price;
+    this.unlockedTrains.add(trainId);
+    this._logTx('unlock_train', trainId, `Unlocked ${displayName}`, -price);
+    this.emit('trainUnlocked', { trainId, price, balanceAfter: this.cash });
+    this.save();
+    return { ok: true, amount: price, balanceAfter: this.cash };
   }
 
   // === Atomic Individual Unlocking (NO auto-unlock, NO double purchase, strictly ONE at a time!) ===
@@ -219,7 +276,12 @@ export class WorldState {
   recordEntryPayment(amount = this.ticketPrice) {
     this.ticketCounterCash += amount;
     this.totalTicketsSold += 1;
+    this.enteredToday += 1;
     this.emit('pendingCash', { source: 'entry', amount });
+  }
+
+  recordCustomerExit() {
+    this.exitedToday += 1;
   }
 
   recordViewingPayment(enclosureId) {
@@ -243,6 +305,10 @@ export class WorldState {
   }
 
   recordTrainTicketPayment(stationId) {
+    const trainId = stationId === 'east_station' ? 'train_2' : 'train_1';
+    if (!this.isTrainUnlocked(trainId) && !this.isTrainUnlocked('train_1') && !this.isTrainUnlocked('train_2')) {
+      return 0;
+    }
     const tc = this.trainCounters[stationId];
     if (!tc) return 0;
     tc.cash += tc.ticketPrice;
@@ -412,6 +478,8 @@ export class WorldState {
     if (this.timeOfDay >= 16.5) {
       this.timeOfDay = 8.5;
       this.day += 1;
+      this.enteredToday = 0;
+      this.exitedToday = 0;
     }
 
     const factor = Math.max(1, rabbitCount * 0.25);
@@ -456,8 +524,12 @@ export class WorldState {
       totalTicketsSold: Math.max(0, Math.round(this.totalTicketsSold)),
       day: Math.max(1, Math.round(this.day)),
       timeOfDay: this.timeOfDay,
+      enteredToday: Math.max(0, Math.round(this.enteredToday)),
+      exitedToday: Math.max(0, Math.round(this.exitedToday)),
+      unlockedZones: Array.from(this.unlockedZones),
       unlockedEnclosures: Array.from(this.unlockedEnclosures),
       unlockedShops: Array.from(this.unlockedShops),
+      unlockedTrains: Array.from(this.unlockedTrains),
       enclosureCounters: encData,
       shopCounters: shopData,
       trainCounters: trainData,
@@ -494,9 +566,13 @@ export class WorldState {
       this.totalTicketsSold = Math.max(0, Math.round(Number(d.totalTicketsSold) || 0));
       this.day = Math.max(1, Math.round(Number(d.day) || 1));
       this.timeOfDay = Math.min(16.4, Math.max(8.5, Number(d.timeOfDay) || 10.25));
+      this.enteredToday = Math.max(0, Math.round(Number(d.enteredToday) || 0));
+      this.exitedToday = Math.max(0, Math.round(Number(d.exitedToday) || 0));
 
+      this.unlockedZones = new Set([STARTER_ZONE_ID, ...(Array.isArray(d.unlockedZones) ? d.unlockedZones : [])]);
       this.unlockedEnclosures = new Set([STARTER_ENCLOSURE_ID, ...(Array.isArray(d.unlockedEnclosures) ? d.unlockedEnclosures : [])]);
       this.unlockedShops = new Set([STARTER_SHOP_ID, ...(Array.isArray(d.unlockedShops) ? d.unlockedShops : [])]);
+      this.unlockedTrains = new Set(Array.isArray(d.unlockedTrains) ? d.unlockedTrains : []);
       this.unlockedSpecies = new Set(this.unlockedEnclosures);
 
       this._pendingLoadedEnc = d.enclosureCounters && typeof d.enclosureCounters === 'object' ? { ...d.enclosureCounters } : {};

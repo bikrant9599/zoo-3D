@@ -18,7 +18,18 @@ import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
 import { ANIMAL_SPECS } from './data/AnimalCatalog.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
-import { formatINR, getEnclosureUnlockPrice, getEnclosureViewingPrice, getShopUnlockPrice } from './data/ProgressionConfig.js';
+import { ExpansionBoundarySystem, EXPANSION_GATES } from './zoo/ExpansionBoundarySystem.js';
+import { updateZoneColorTransitions } from './core/WorldZoneShader.js';
+import {
+  TRAIN_PROGRESSION,
+  ZONE_PROGRESSION,
+  formatINR,
+  getEnclosureUnlockPrice,
+  getEnclosureViewingPrice,
+  getShopUnlockPrice,
+  getTrainUnlockPrice,
+  getZoneUnlockPrice
+} from './data/ProgressionConfig.js';
 
 class ZooTycoonApp {
   constructor() {
@@ -41,7 +52,7 @@ class ZooTycoonApp {
     this._fpsFrames = 0;
     this._autoSaveTimer = 0;
     this._confirmAction = null;
-    this._ledgerTab = 'enclosures';
+    this._ledgerTab = 'zones';
     this._ledgerOpen = false;
 
     this.initRendererAndScene();
@@ -87,11 +98,13 @@ class ZooTycoonApp {
     this.trainSystem = new SafariTrainSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
+    this.expansionBounds = new ExpansionBoundarySystem(this.scene, this.worldState);
     this.buildWorldInteractionRings();
     this.applyProgressionState();
-    this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem, this.trainSystem);
+    this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem, this.trainSystem, this.expansionBounds);
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.manager.trainSystem = this.trainSystem;
+    this.manager.expansionBounds = this.expansionBounds;
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
   }
 
@@ -167,6 +180,11 @@ class ZooTycoonApp {
       const ring = this.shopRings.get(shop.spec.id);
       if (ring) ring.material = unlocked ? this.ringMatGold : this.ringMatGray;
     }
+
+    // Apply initial zone grayscale shader masks & train lock states instantly (smooth fade happens on live unlocks!)
+    updateZoneColorTransitions(0, this.worldState, true);
+    this.expansionBounds?.syncZoneStates(true);
+    this.trainSystem?.syncTrainLockStates();
   }
 
   buildWorldInteractionRings() {
@@ -325,16 +343,48 @@ class ZooTycoonApp {
     const sumEl = document.getElementById('ledger-summary');
     const listEl = document.getElementById('ledger-list');
     const uncollected = this.worldState.getCounterCash();
+    const cs = this.visitorSystem.getCustomerStats();
     sumEl.innerHTML = `
-      <div class="ledger-stat">Available Balance<b class="green">${formatINR(this.worldState.cash)}</b></div>
-      <div class="ledger-stat">Uncollected Cash<b class="gold">${formatINR(uncollected)}</b></div>
-      <div class="ledger-stat">Total Earned<b class="green">${formatINR(this.worldState.totalEarned)}</b></div>
-      <div class="ledger-stat">Total Spent<b>${formatINR(this.worldState.totalSpent)}</b></div>
-      <div class="ledger-stat">Enclosures Unlocked<b>${this.worldState.getUnlockedEnclosureCount()} / ${ANIMAL_SPECS.length}</b></div>
-      <div class="ledger-stat">Shops Unlocked<b>${this.worldState.getUnlockedShopCount()} / ${this.shopSystem.shops.length}</b></div>
+      <div class="ledger-stat">Balance / Uncollected<b class="green">${formatINR(this.worldState.cash)} <small style="color:#f5b942">(${formatINR(uncollected)})</small></b></div>
+      <div class="ledger-stat">Earned / Spent<b class="green">${formatINR(this.worldState.totalEarned)} <small style="color:#cbd5e1">/ ${formatINR(this.worldState.totalSpent)}</small></b></div>
+      <div class="ledger-stat">Inside / Target<b class="gold">${cs.inside} / ${cs.target}</b></div>
+      <div class="ledger-stat">Entered / Exited Today<b>${cs.enteredToday} / ${cs.exitedToday}</b></div>
+      <div class="ledger-stat">Viewing / Shopping<b>${cs.viewing} / ${cs.shopping}</b></div>
+      <div class="ledger-stat">On Trains / Unlocked<b>${cs.ridingTrain} • ${this.worldState.getUnlockedTrainCount()}/2</b></div>
     `;
 
-    if (this._ledgerTab === 'enclosures') {
+    if (this._ledgerTab === 'zones') {
+      const zoneItems = Object.values(ZONE_PROGRESSION).map((z) => {
+        const unlocked = this.worldState.isZoneUnlocked(z.id);
+        const gate = EXPANSION_GATES.find((g) => g.zoneId === z.id);
+        const hint = gate ? this.directionHint(gate.interactPos.x, gate.interactPos.z) : 'Starter Area';
+        return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
+          <div>
+            <div class="ledger-item-title">🗺️ ${z.name}</div>
+            <div class="ledger-item-meta">${unlocked
+              ? (z.unlockPrice === 0 ? 'Starter Hub • Always Open' : `Expanded • ${hint}`)
+              : `Unlock ${formatINR(z.unlockPrice)} • Gate ${hint}`}</div>
+          </div>
+          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'OPEN' : 'LOCKED'}</span>
+        </div>`;
+      });
+      const trainItems = Object.values(TRAIN_PROGRESSION).map((t) => {
+        const unlocked = this.worldState.isTrainUnlocked(t.id);
+        const st = this.trainSystem.stations.find((s) => s.id === t.stationId);
+        const cash = this.worldState.trainCounters[t.stationId]?.cash || 0;
+        const hint = st ? this.directionHint(st.boothPos.x, st.boothPos.z) : '';
+        return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
+          <div>
+            <div class="ledger-item-title">🚂 ${t.name}</div>
+            <div class="ledger-item-meta">${unlocked
+              ? `Active • Ticket ₹60 • Cash ${formatINR(cash)} • ${hint}`
+              : `Unlock ${formatINR(t.unlockPrice)} • Station ${hint}`}</div>
+          </div>
+          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'RUNNING' : 'LOCKED'}</span>
+        </div>`;
+      });
+      listEl.innerHTML = [...zoneItems, ...trainItems].join('');
+    } else if (this._ledgerTab === 'enclosures') {
       const items = [...ENCLOSURE_SPECS].sort((a, b) => {
         const ua = this.worldState.isEnclosureUnlocked(a.id) ? 0 : 1;
         const ub = this.worldState.isEnclosureUnlocked(b.id) ? 0 : 1;
@@ -424,6 +474,26 @@ class ZooTycoonApp {
     const rabbitSpec = ENCLOSURE_SPECS.find((e) => e.id === 'rabbit');
     const rabbitCount = this.animalSystem.getRabbits().length;
     const care = this.worldState.rabbitCare;
+
+    // 0. Locked Expansion Boundary Gates (unlock land zone -> gate slides open + smooth color sweep!)
+    const nearGate = this.expansionBounds?.findNearbyLockedGate(mx, mz, 4.6);
+    if (nearGate) {
+      const zPrice = getZoneUnlockPrice(nearGate.zoneId);
+      const canAfford = this.worldState.cash >= zPrice;
+      return {
+        key: `lock_zone_${nearGate.zoneId}_${canAfford ? 1 : 0}_${this.worldState.cash}`,
+        meta: `<b>${nearGate.label}</b> • EXPANSION AREA LOCKED • <b>${formatINR(zPrice)}</b>`,
+        buttons: [
+          {
+            label: `Expand Area (${formatINR(zPrice)})`,
+            key: 'E',
+            cls: canAfford ? '' : 'locked-btn',
+            fn: () => this.openUnlockZoneModal(nearGate)
+          }
+        ],
+        primaryAction: () => this.openUnlockZoneModal(nearGate)
+      };
+    }
 
     // 1. Main Entrance Entry Counter (Entry Fees ONLY)
     if (Math.hypot(mx - 1.5, mz - (-76.8)) < 4.5 || Math.hypot(mx - 1.5, mz - (-79.2)) < 4.2) {
@@ -533,24 +603,44 @@ class ZooTycoonApp {
       };
     }
 
-    // 1D. Separate Safari Train Station Ticket Counters (both stations!)
+    // 1D. Separate Safari Train Station Ticket Counters (LOCKED = Unlock Train 1/2, UNLOCKED = Collect cash!)
     for (const st of this.trainSystem.stations) {
       const tState = this.worldState.trainCounters[st.id];
       if (!tState) continue;
       const nearCollect = Math.hypot(mx - st.managerCollectPos.x, mz - st.managerCollectPos.z) < 3.8;
       const nearBooth = Math.hypot(mx - st.boothPos.x, mz - st.boothPos.z) < 3.8;
-      if (nearCollect || nearBooth) {
-        const waiting = tState.cash;
-        const riders = this.trainSystem.getPassengerCount();
+      if (!nearCollect && !nearBooth) continue;
+
+      const trainId = st.id === 'east_station' ? 'train_2' : 'train_1';
+      if (!this.worldState.isTrainUnlocked(trainId)) {
+        const uPrice = getTrainUnlockPrice(trainId);
+        const canAfford = this.worldState.cash >= uPrice;
+        const tLabel = TRAIN_PROGRESSION[trainId]?.name || trainId;
         return {
-          key: `train_${st.id}_${waiting}_${riders}`,
-          meta: `${st.name} (Ticket ₹${tState.ticketPrice} • ${tState.ticketsSold} sold • ${riders}/36 riding): <b>₹${waiting.toLocaleString()}</b> waiting`,
-          buttons: waiting > 0
-            ? [{ label: `Collect Train Cash (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectTrainCash(st) }]
-            : [],
-          primaryAction: waiting > 0 ? () => this.collectTrainCash(st) : null
+          key: `lock_train_${trainId}_${canAfford ? 1 : 0}_${this.worldState.cash}`,
+          meta: `<b>${tLabel}</b> • LOCKED • Unlock <b>${formatINR(uPrice)}</b> • Ticket ₹60`,
+          buttons: [
+            {
+              label: `Unlock ${tLabel} (${formatINR(uPrice)})`,
+              key: 'E',
+              cls: canAfford ? '' : 'locked-btn',
+              fn: () => this.openUnlockTrainModal(trainId, st)
+            }
+          ],
+          primaryAction: () => this.openUnlockTrainModal(trainId, st)
         };
       }
+
+      const waiting = tState.cash;
+      const riders = this.trainSystem.getPassengerCount();
+      return {
+        key: `train_${st.id}_${waiting}_${riders}`,
+        meta: `${st.name} (Ticket ${formatINR(tState.ticketPrice)} • ${tState.ticketsSold} sold • ${riders} riding): <b>${formatINR(waiting)}</b> waiting`,
+        buttons: waiting > 0
+          ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTrainCash(st) }]
+          : [],
+        primaryAction: waiting > 0 ? () => this.collectTrainCash(st) : null
+      };
     }
 
     // 2. Rabbit Water Bowl (inside Fluffy Rabbit Meadow)
@@ -660,9 +750,74 @@ class ZooTycoonApp {
         if (spec) this.spawnSpeciesPopulation(spec, enc);
         this.manager.triggerAction('collect', enc.viewingCounter?.boothPos.x ?? this.manager.x, enc.viewingCounter?.boothPos.z ?? this.manager.z);
         this.audio.playCashCollect();
+        this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🎉 Unlocked ${enc.name}! Animals added & Viewing Counter open (${formatINR(vPrice)}/guest). Balance: ${formatINR(this.worldState.cash)}`);
+      }
+    });
+  }
+
+  openUnlockZoneModal(gateDef) {
+    const zInfo = ZONE_PROGRESSION[gateDef.zoneId];
+    if (!zInfo || this.worldState.isZoneUnlocked(gateDef.zoneId)) return;
+    const price = zInfo.unlockPrice;
+    const bal = this.worldState.cash;
+    const canAfford = bal >= price;
+    this.openConfirmModal({
+      title: `Expand: ${zInfo.name}?`,
+      rows: [
+        { label: 'Area Included', value: zInfo.desc || gateDef.label },
+        { label: 'Expansion Fee', value: formatINR(price), cls: 'gold' },
+        { label: 'Available Balance', value: formatINR(bal) },
+        { label: 'Balance After Purchase', value: canAfford ? formatINR(bal - price) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
+      ],
+      warning: canAfford
+        ? 'Unlocks the land, paths, trees & ponds (individual enclosures & shops inside remain locked until bought separately).'
+        : `Need ${formatINR(price - bal)} more! Collect cash from unlocked counters first.`,
+      okLabel: canAfford ? `Confirm Expansion (${formatINR(price)})` : 'Insufficient Balance',
+      disabled: !canAfford,
+      onConfirm: () => {
+        const res = this.worldState.unlockZone(gateDef.zoneId, zInfo.name);
+        if (!res.ok) return;
+        this.expansionBounds.syncZoneStates(false);
+        this.visitorSystem.refreshTargetPopulation();
+        this.audio.playCashCollect();
+        this.lastPromptKey = '';
+        if (this._ledgerOpen) this.renderLedger();
+        this.showToast(`🗺️ ${zInfo.name} opened! Gate sliding open & colors restoring...`);
+      }
+    });
+  }
+
+  openUnlockTrainModal(trainId, station) {
+    const tInfo = TRAIN_PROGRESSION[trainId];
+    if (!tInfo || this.worldState.isTrainUnlocked(trainId)) return;
+    const price = tInfo.unlockPrice;
+    const bal = this.worldState.cash;
+    const canAfford = bal >= price;
+    this.openConfirmModal({
+      title: `Unlock ${tInfo.name}?`,
+      rows: [
+        { label: 'Train Service', value: `${station.name} • Ticket ₹60/guest` },
+        { label: 'Unlocking Fee', value: formatINR(price), cls: 'gold' },
+        { label: 'Available Balance', value: formatINR(bal) },
+        { label: 'Balance After Purchase', value: canAfford ? formatINR(bal - price) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
+      ],
+      warning: canAfford
+        ? `Only ${tInfo.name} will be unlocked; the other train stays locked until purchased separately.`
+        : `Need ${formatINR(price - bal)} more! Collect cash from counters first.`,
+      okLabel: canAfford ? `Confirm Unlock (${formatINR(price)})` : 'Insufficient Balance',
+      disabled: !canAfford,
+      onConfirm: () => {
+        const res = this.worldState.unlockTrain(trainId, tInfo.name);
+        if (!res.ok) return;
+        this.trainSystem.syncTrainLockStates();
+        this.visitorSystem.refreshTargetPopulation();
+        this.audio.playCashCollect();
+        this.lastPromptKey = '';
+        if (this._ledgerOpen) this.renderLedger();
+        this.showToast(`🚂 ${tInfo.name} is now running & accepting ₹60 tickets!`);
       }
     });
   }
@@ -695,6 +850,7 @@ class ZooTycoonApp {
         if (ring) ring.material = this.ringMatGold;
         this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
         this.audio.playCashCollect();
+        this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🏪 Unlocked ${shop.spec.name}! Staff & products active. Balance: ${formatINR(this.worldState.cash)}`);
@@ -897,7 +1053,7 @@ class ZooTycoonApp {
       document.getElementById('ui-stats').innerHTML = statsHtml;
     }
 
-    const unlockedHtml = `${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} <small>Enc</small> • ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} <small>Shop</small>`;
+    const unlockedHtml = `Z ${this.worldState.getUnlockedZoneCount()}/5 • E ${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} • S ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} • T ${this.worldState.getUnlockedTrainCount()}/2`;
     if (c.unlocked !== unlockedHtml) {
       c.unlocked = unlockedHtml;
       document.getElementById('ui-unlocked').innerHTML = unlockedHtml;
@@ -915,9 +1071,8 @@ class ZooTycoonApp {
       document.getElementById('pill-uncollected').classList.toggle('has-cash', counterCash > 0);
     }
 
-    const inside = this.visitorSystem.getInsideCount();
-    const q = this.visitorSystem.getQueueCount();
-    const visHtml = `${inside} <small>(${q} queue)</small>`;
+    const cs = this.visitorSystem.getCustomerStats();
+    const visHtml = `${cs.inside}/${cs.target} <small>(${cs.queuing} q • ${cs.viewing}v ${cs.shopping}s ${cs.ridingTrain}t)</small>`;
     if (c.visitors !== visHtml) {
       c.visitors = visHtml;
       document.getElementById('ui-visitors').innerHTML = visHtml;
@@ -959,6 +1114,8 @@ class ZooTycoonApp {
     this.worldState.advanceTime(rawDt, rabbitCount);
     this.envSystem.update(rawDt, this.worldState.timeOfDay);
     this.vegSystem.update(rawDt);
+    updateZoneColorTransitions(rawDt, this.worldState, false);
+    this.expansionBounds?.update(rawDt);
 
     // Spatial audio context (nearby crowd, excited kids, rabbit meadow proximity)
     let nearbyVisitors = 0;

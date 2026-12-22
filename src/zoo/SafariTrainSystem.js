@@ -16,6 +16,9 @@ import {
   wrapTrackS
 } from './TrainLayout.js';
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
+import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
+import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
+import { formatINR, getTrainUnlockPrice } from '../data/ProgressionConfig.js';
 
 function makeCanvasSign(title, subtitle, bg = '#163829', border = '#d9a441', w = 512, h = 148) {
   const c = document.createElement('canvas');
@@ -259,12 +262,27 @@ export class SafariTrainSystem {
     this.staticRoot = new THREE.Group();
     this.staticRoot.name = 'train_static_root';
     this.scene.add(this.staticRoot);
+    this.stationRoot = new THREE.Group();
+    this.stationRoot.name = 'train_stations_root';
+    this.scene.add(this.stationRoot);
 
     this.buildRailwayTrack();
     this.buildLevelCrossings();
     this.buildStations();
+    // Apply world-position zone grayscale shader across tracks & crossings
+    const seenRailMats = new Set();
+    this.scene.traverse((obj) => {
+      if (obj.name === 'train_ballast' && obj.material && !seenRailMats.has(obj.material)) {
+        seenRailMats.add(obj.material);
+        applyWorldZoneGrayscale(obj.material, 'rail');
+      }
+    });
     batchStaticMeshes(this.staticRoot);
+    for (const vis of this.stationVisuals.values()) {
+      batchStaticMeshes(vis.group);
+    }
     this.buildTrains();
+    this.syncTrainLockStates();
   }
 
   buildRailwayTrack() {
@@ -299,6 +317,7 @@ export class SafariTrainSystem {
       color: '#4f3a2a',
       roughness: 0.92
     });
+    applyWorldZoneGrayscale(tieMat, 'rail_tie');
     const tieInst = new THREE.InstancedMesh(tieGeo, tieMat, tieCount);
     tieInst.receiveShadow = true;
 
@@ -333,6 +352,7 @@ export class SafariTrainSystem {
       roughness: 0.28,
       metalness: 0.88
     });
+    applyWorldZoneGrayscale(railMat, 'rail_steel');
     const leftRail = new THREE.Mesh(
       buildRailOffsetRibbon(samples, -halfGauge, 0.048, 0.16, TRAIN_RAIL_TOP_Y),
       railMat
@@ -770,6 +790,7 @@ export class SafariTrainSystem {
       const bSign = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.72, 0.1), cashSignMat);
       bSign.position.set(0, 2.38, 0.86);
       bSign.userData.dynamic = true;
+      bSign.userData.noGrayscale = true;
       booth.add(bSign);
 
       // Visible stacked cash bundle on the booth ledge showing uncollected train ticket money!
@@ -818,14 +839,16 @@ export class SafariTrainSystem {
         }
       }
 
-      this.staticRoot.add(grp);
+      this.stationRoot.add(grp);
       this.stationVisuals.set(st.id, {
+        group: grp,
         st,
         cashGroup,
         signTex: cashSignMat.map,
         signCtx,
         signCanvas,
-        lastCash: -1
+        lastCash: -1,
+        lastUnlocked: null
       });
     }
   }
@@ -1253,9 +1276,41 @@ export class SafariTrainSystem {
     return c;
   }
 
+  syncTrainLockStates() {
+    for (const t of this.trains) {
+      const unlocked = this.worldState.isTrainUnlocked(t.id);
+      t.unlocked = unlocked;
+      setGroupGrayscale(t.loco.grp, !unlocked);
+      for (const c of t.coaches) setGroupGrayscale(c.grp, !unlocked);
+      if (!unlocked) {
+        t.speed = 0;
+        t.doorOpen = 0;
+        t.state = 'locked';
+        for (const p of t.loco.steamPuffs) {
+          p.active = false;
+          p.mesh.visible = false;
+        }
+      } else if (t.state === 'locked') {
+        t.state = 'boarding';
+        t.currentStation = t.num === 1 ? this.stations[0] : this.stations[1];
+        t.dwellTimer = 6.0;
+        t.doorOpen = 0.0;
+      }
+    }
+    for (const [stId, vis] of this.stationVisuals.entries()) {
+      const tId = stId === 'east_station' ? 'train_2' : 'train_1';
+      const unlocked = this.worldState.isTrainUnlocked(tId);
+      setGroupGrayscale(vis.group, !unlocked);
+      if (vis.lastUnlocked !== unlocked) {
+        vis.lastUnlocked = unlocked;
+        vis.lastCash = -1;
+      }
+    }
+  }
+
   getBoardingTrainAtStation(stationId) {
     for (const t of this.trains) {
-      if (t.state === 'boarding' && t.doorOpen > 0.72 && t.currentStation?.id === stationId) {
+      if (t.unlocked && t.state === 'boarding' && t.doorOpen > 0.72 && t.currentStation?.id === stationId) {
         return t;
       }
     }
@@ -1311,8 +1366,22 @@ export class SafariTrainSystem {
 
     for (let ti = 0; ti < this.trains.length; ti++) {
       const t = this.trains[ti];
+      const unlocked = this.worldState.isTrainUnlocked(t.id);
+      if (!unlocked) {
+        // Locked train stays parked motionless in grayscale with doors shut & zero steam!
+        t.speed = 0;
+        t.doorOpen = 0;
+        t.state = 'locked';
+        this.applyTrainTransform(t, dt);
+        continue;
+      }
+      if (t.state === 'locked') {
+        t.state = 'boarding';
+        t.currentStation = t.num === 1 ? this.stations[0] : this.stations[1];
+        t.dwellTimer = 6.0;
+      }
       const other = this.trains[(ti + 1) % this.trains.length];
-      const gapAhead = wrapTrackS(other.s - t.s);
+      const gapAhead = other.unlocked ? wrapTrackS(other.s - t.s) : halfLoop;
       if (t.hornCooldown > 0) t.hornCooldown -= dt;
 
       if (t.state === 'boarding') {
@@ -1624,28 +1693,47 @@ export class SafariTrainSystem {
     for (const [id, vis] of this.stationVisuals.entries()) {
       const state = this.worldState.trainCounters?.[id];
       if (!state) continue;
+      const tId = id === 'east_station' ? 'train_2' : 'train_1';
+      const unlocked = this.worldState.isTrainUnlocked(tId);
       const cash = state.cash;
-      if (cash === vis.lastCash) continue;
+      if (cash === vis.lastCash && vis.lastUnlocked === unlocked) continue;
       vis.lastCash = cash;
+      vis.lastUnlocked = unlocked;
 
-      const stacks = Math.min(6, Math.ceil(cash / 60));
+      const stacks = unlocked ? Math.min(6, Math.ceil(cash / 60)) : 0;
       for (let i = 0; i < vis.cashGroup.children.length; i++) {
         vis.cashGroup.children[i].visible = i < stacks;
       }
 
       const ctx = vis.signCtx;
-      ctx.fillStyle = '#173d2c';
-      ctx.fillRect(0, 0, 512, 148);
-      ctx.strokeStyle = cash > 0 ? '#f5b942' : '#34d399';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(8, 8, 496, 132);
-      ctx.fillStyle = '#faf4e6';
-      ctx.font = 'bold 34px Outfit, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${vis.st.shortName.toUpperCase()} TICKET`, 256, 64);
-      ctx.fillStyle = cash > 0 ? '#f5b942' : '#34d399';
-      ctx.font = 'bold 26px Inter, sans-serif';
-      ctx.fillText(`₹${vis.st.ticketPrice} • COLLECT: ₹${cash.toLocaleString()}`, 256, 112);
+      if (!unlocked) {
+        const uPrice = getTrainUnlockPrice(tId);
+        ctx.fillStyle = '#1b1d22';
+        ctx.fillRect(0, 0, 512, 148);
+        ctx.strokeStyle = '#e5e7eb';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(8, 8, 496, 132);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 32px Outfit, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`TRAIN ${tId === 'train_1' ? '1' : '2'} • LOCKED`, 256, 62);
+        ctx.fillStyle = '#e5e7eb';
+        ctx.font = 'bold 26px Inter, sans-serif';
+        ctx.fillText(`UNLOCK FOR ${formatINR(uPrice)}`, 256, 112);
+      } else {
+        ctx.fillStyle = '#173d2c';
+        ctx.fillRect(0, 0, 512, 148);
+        ctx.strokeStyle = cash > 0 ? '#f5b942' : '#34d399';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(8, 8, 496, 132);
+        ctx.fillStyle = '#faf4e6';
+        ctx.font = 'bold 34px Outfit, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${vis.st.shortName.toUpperCase()} TICKET`, 256, 64);
+        ctx.fillStyle = cash > 0 ? '#f5b942' : '#34d399';
+        ctx.font = 'bold 26px Inter, sans-serif';
+        ctx.fillText(`${formatINR(vis.st.ticketPrice)} • COLLECT: ${formatINR(cash)}`, 256, 112);
+      }
       vis.signTex.needsUpdate = true;
     }
   }

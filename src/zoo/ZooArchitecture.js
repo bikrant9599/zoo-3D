@@ -12,6 +12,7 @@ import {
   registerPavedApron
 } from './ZooLayout.js';
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
+import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -54,6 +55,19 @@ export class ZooArchitecture {
     this.buildFoodCourtAndWashrooms();
     this.buildLakeBoardwalk();
     this.buildPathPropsAndStreetlamps();
+
+    // Apply world-position grayscale shader across roads, curbs, plazas, walls, washrooms, benches & lamps!
+    const seenArchMats = new Set();
+    this.rootGroup.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!seenArchMats.has(m)) {
+          seenArchMats.add(m);
+          applyWorldZoneGrayscale(m, 'arch');
+        }
+      }
+    });
 
     // Collapse thousands of static fence bars/posts/benches/bollards/curbs into ~25 batched draw calls!
     batchStaticMeshes(this.rootGroup);

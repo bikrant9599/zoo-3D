@@ -4,8 +4,83 @@
 
 export const STARTER_ENCLOSURE_ID = 'rabbit';
 export const STARTER_SHOP_ID = 'gift_shop'; // Closest shop right next to the main entrance plaza (7.5, -64.0)
+export const STARTER_ZONE_ID = 'starter_zone';
 export const STARTING_BALANCE = 5000; // Operational cash; must earn & collect revenue before unlocking any attraction!
 export const SAVE_STORAGE_KEY = 'wildhorizon_zoo_save_v1';
+
+// 4 Major Locked Expansion Land Zones surrounding the colorful Starter Zoo
+export const ZONE_PROGRESSION = {
+  starter_zone: {
+    id: 'starter_zone',
+    name: 'Starter Zoo (Entrance, Exit, Rabbit & Gift Shop)',
+    unlockPrice: 0,
+    unlockedByDefault: true
+  },
+  west_expansion: {
+    id: 'west_expansion',
+    name: 'West Mammals & Coffee Wing',
+    unlockPrice: 50000,
+    desc: 'Unlocks land & paths to Coffee Shop, Monkey, Zebra, Deer, Gorilla & West Wing'
+  },
+  central_expansion: {
+    id: 'central_expansion',
+    name: 'Central Lake, Big Cats & Food Court',
+    unlockPrice: 75000,
+    desc: 'Unlocks land & paths to Lion, Tiger, Giraffe, Elephant, Central Lake & Food Court'
+  },
+  east_expansion: {
+    id: 'east_expansion',
+    name: 'East Reptiles & Oceanarium Aquariums',
+    unlockPrice: 100000,
+    desc: 'Unlocks land & paths to Crocodile, Alligator & all 9 Glass Aquariums'
+  },
+  south_expansion: {
+    id: 'south_expansion',
+    name: 'South Bird Gardens & Aviaries',
+    unlockPrice: 60000,
+    desc: 'Unlocks land & paths to Peacock, Flamingo, Eagle, Owl, Toucan & Toy Shop'
+  }
+};
+
+// Individual Sightseeing Train Unlocking Prices (both locked & grayscale initially!)
+export const TRAIN_PROGRESSION = {
+  train_1: {
+    id: 'train_1',
+    name: 'Savanna Express #1',
+    stationId: 'central_station',
+    unlockPrice: 300000
+  },
+  train_2: {
+    id: 'train_2',
+    name: 'Wildlands Explorer #2',
+    stationId: 'east_station',
+    unlockPrice: 450000
+  }
+};
+
+export function getZoneUnlockPrice(id) {
+  return ZONE_PROGRESSION[id]?.unlockPrice ?? 75000;
+}
+
+export function getTrainUnlockPrice(id) {
+  return TRAIN_PROGRESSION[id]?.unlockPrice ?? 300000;
+}
+
+// Dynamic Active Customer Population Target matching exact Zoo Progression milestones
+export function getTargetCustomerCount(unlockedEncCount, unlockedShopCount = 1, unlockedTrainCount = 0) {
+  let base;
+  if (unlockedEncCount <= 1) base = 16;          // Starting zoo: 10–20
+  else if (unlockedEncCount === 2) base = 30;    // 2 unlocked: 25–35
+  else if (unlockedEncCount <= 4) base = 48;     // 4 unlocked: 40–55
+  else if (unlockedEncCount <= 6) base = 68;     // 6 unlocked: 60–75
+  else if (unlockedEncCount <= 8) base = 90;     // 8 unlocked: 80–100
+  else if (unlockedEncCount <= 12) base = 125;   // 10+ unlocked: 100–150
+  else base = 155 + Math.min(25, (unlockedEncCount - 12) * 2); // Fully developed: 150–200
+
+  const shopBonus = Math.max(0, unlockedShopCount - 1) * 3;
+  const trainBonus = unlockedTrainCount * 10;
+  return Math.min(200, Math.max(12, Math.round(base + shopBonus + trainBonus)));
+}
 
 // Individual Unlocking Fees (paid by Zoo Owner) & Customer Viewing Fees (paid per guest per enclosure)
 export const ENCLOSURE_PROGRESSION = {
