@@ -14,9 +14,17 @@ export const STATIC_AABBS = [
   // Entrance Lodge Wings (central 8.6m portal x: -4.3 .. +4.3 is completely open!)
   { id: 'lodge_west', cx: -8.6, cz: -75.5, hw: 4.4, hd: 4.2 },
   { id: 'lodge_east', cx: 8.6, cz: -75.5, hw: 4.4, hd: 4.2 },
-  // Zoo Perimeter North Boundary Wings connecting Lodge Wings to West/East Perimeter Walls
+  // Zoo Perimeter North Boundary Wings (with separate openings for Entrance Lodge x: -13..+13 AND Exit Gate x: 39.2..51.8!)
   { id: 'wall_n_west', cx: (ZOO_WALL_BOUNDS.minX + -13.0) * 0.5, cz: -75.5, hw: (-13.0 - ZOO_WALL_BOUNDS.minX) * 0.5, hd: 0.45 },
-  { id: 'wall_n_east', cx: (13.0 + ZOO_WALL_BOUNDS.maxX) * 0.5, cz: -75.5, hw: (ZOO_WALL_BOUNDS.maxX - 13.0) * 0.5, hd: 0.45 },
+  { id: 'wall_n_east_a', cx: (13.0 + 39.2) * 0.5, cz: -75.5, hw: (39.2 - 13.0) * 0.5, hd: 0.45 },
+  { id: 'wall_n_east_b', cx: (51.8 + ZOO_WALL_BOUNDS.maxX) * 0.5, cz: -75.5, hw: (ZOO_WALL_BOUNDS.maxX - 51.8) * 0.5, hd: 0.45 },
+  // Dedicated Exit Gate Lodge Wings (central 6.1m portal x: 42.45 .. 48.55 is completely open!)
+  { id: 'exit_wing_west', cx: 40.8, cz: -75.5, hw: 1.65, hd: 3.3 },
+  { id: 'exit_wing_east', cx: 50.2, cz: -75.5, hw: 1.65, hd: 3.3 },
+  // Exit Courtyard outer railing boundaries
+  { id: 'exit_rail_e', cx: 53.4, cz: -86.2, hw: 0.16, hd: 7.2 },
+  { id: 'exit_rail_w', cx: 37.6, cz: -82.9, hw: 0.16, hd: 3.9 },
+  { id: 'exit_rail_n', cx: 50.75, cz: -93.3, hw: 2.75, hd: 0.16 },
   // Ticket Booth
   { id: 'ticket_booth', cx: 1.5, cz: -79.2, hw: 1.25, hd: 1.15 },
   // Washrooms & Baby Care (cleanly off the east road, facing south toward plaza 66,62)
@@ -73,9 +81,15 @@ export const STATIC_CIRCLES = [
   // Garden Pine Trees & Acacia Trunks inside playable zoo
   { id: 'tree_1', x: -52, z: -74, r: 0.65 },
   { id: 'tree_2', x: -38, z: -74, r: 0.65 },
-  { id: 'tree_3', x: 38, z: -74, r: 0.65 },
-  { id: 'tree_4', x: 54, z: -74, r: 0.65 },
+  { id: 'tree_3', x: 58.5, z: -73.5, r: 0.65 },
+  { id: 'tree_4', x: 66.0, z: -73.5, r: 0.65 },
   { id: 'tree_6', x: -52, z: 88, r: 0.65 },
+  // Exit Courtyard waiting benches, info board & trash bin
+  { id: 'exit_bench_1', x: 51.9, z: -82.7, r: 0.95 },
+  { id: 'exit_bench_2', x: 51.9, z: -88.5, r: 0.95 },
+  { id: 'exit_bench_3', x: 39.1, z: -82.7, r: 0.95 },
+  { id: 'exit_info', x: 50.6, z: -85.6, r: 0.7 },
+  { id: 'exit_dir_sign', x: 37.2, z: -49.2, r: 0.35 },
   { id: 'acacia_plaza', x: 18, z: 14, r: 0.6 },
   // Natural Broadleaf Park Oak Trunks (synced to ZooLayout.OAK_TREE_SPOTS!)
   ...OAK_TREE_SPOTS.map((t, idx) => ({ id: `oak_${idx + 1}`, x: t.x, z: t.z, r: 0.55 })),

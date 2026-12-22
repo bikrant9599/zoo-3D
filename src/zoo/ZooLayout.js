@@ -20,6 +20,14 @@ export const ZOO_WALL_BOUNDS = {
   maxZ: 202
 };
 
+// Separate Dedicated Zoo Exit Gate (North Outer Boundary, East of Rabbit Meadow — 100% separated from Entrance!)
+export const EXIT_GATE = {
+  x: 45.5,
+  z: -75.5,
+  portalHalfW: 3.1,
+  wingOuterHalfW: 6.3
+};
+
 export const WATER_BODIES = [
   // Central scenic artificial lake with wooden viewing bridge/deck
   { id: 'central_lake', x: -14, z: 12, rx: 14.5, rz: 10.5, depth: 1.8, level: -0.22 },
@@ -733,8 +741,10 @@ export function getTerrainHeight(x, z) {
 export const PATH_ROUTES = [
   // Parking walkway -> Open Queue Entrance
   { id: 'parking_walk', width: 5.2, points: [[0, -114], [0, -98.5]] },
-  // Dedicated Exit walkway from Gate Exit back to Parking (clears Lodge wings, Ticket Booth & Queue!)
-  { id: 'exit_walk', width: 2.6, points: [[3.4, -74], [3.4, -81.2], [9.4, -81.2], [9.4, -102], [4.5, -114]] },
+  // Dedicated Exit approach inside the zoo -> Separate Exit Gate (x = 45.5, z = -75.5)
+  { id: 'exit_inside_path', width: 4.8, points: [[34.5, -48.2], [41.5, -53.5], [45.0, -61.5], [45.5, -70.5], [45.5, -75.5]] },
+  // Dedicated wide pedestrian walkway outside the Exit Gate -> East aisle of Parking Lot (30m from Entrance!)
+  { id: 'exit_walk', width: 4.6, points: [[45.5, -75.5], [45.5, -92.0], [39.5, -104.0], [30.5, -110.5], [30.5, -118.0]] },
   // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
   { id: 'gate_concourse', width: 6.4, points: [[0, -73], [0, -58], [-10, -52]] },
   { id: 'rabbit_promenade', width: 4.4, points: [[0, -58], [9.5, -50.2], [14, -48.2], [20, -47.6], [27, -47.6], [34.5, -48.2]] },
@@ -990,6 +1000,7 @@ export const QUEUE_SLOTS = (() => {
 // Circular stone plazas at every junction (shared by road renderer & grass/prop exclusion!)
 export const PLAZA_SPOTS = [
   { x: 0, z: -72, r: 7.2 },
+  { x: 45.5, z: -71.5, r: 4.8 }, // Inside dedicated Exit Gate gathering plaza
   { x: 0, z: -58, r: 4.5 },
   { x: -10, z: -52, r: 5.2 },
   { x: 14, z: -48.2, r: 3.6 },
@@ -1156,6 +1167,13 @@ export function distToPavedWalkways(x, z) {
     if (minD <= 0.0) return minD;
   }
 
+  // Dedicated Exit Gate portal & outer waiting courtyard pad
+  if (x > 36 && x < 55 && z > -96 && z < -70) {
+    const dExit = Math.max(Math.abs(x - 45.5) - 8.2, Math.max(-94.0 - z, z - (-72.0)));
+    if (dExit < minD) minD = dExit;
+    if (minD <= 0.0) return minD;
+  }
+
   // Parking lot asphalt
   if (Math.abs(x) < 38 && z > -142 && z < -102) {
     const dPark = Math.max(Math.abs(x) - 33.0, Math.max(-139.0 - z, z - (-105.0)));
@@ -1185,8 +1203,8 @@ export function distToPavedWalkways(x, z) {
 // Curated Broadleaf Oak & Pine Garden Trees (zero overlap with roads, shops, plaques & viewing decks!)
 export const OAK_TREE_SPOTS = [
   { x: -16, z: -68.5, s: 1.05 }, // Left of Entrance Plaza
-  { x: 38, z: -70.5, s: 1.05 },  // North-East Entrance lawn
-  { x: 42, z: -64, s: 1.1 },     // East of Rabbit Meadow
+  { x: 56.5, z: -68.0, s: 1.05 }, // Framing East side of dedicated Exit Gate lawn
+  { x: 58.0, z: -56.5, s: 1.1 },  // Framing South-East Exit walkway lawn
   { x: -21, z: -70.5, s: 0.98 }, // North-West Entrance lawn
   { x: -18, z: -42, s: 1.05 },   // West of Lion / South of Primate
   { x: 4, z: 22, s: 1.05 },      // Lakeside shade
@@ -1199,7 +1217,7 @@ export const OAK_TREE_SPOTS = [
 
 export const PINE_GARDEN_SPOTS = [
   [-86, 28], [-88, 12], [-82, -32], [-86, -42], [-82, -62],
-  [-52, -74], [-38, -74], [38, -74], [54, -74], [86, -58],
+  [-52, -74], [-38, -74], [58.5, -73.5], [66.0, -73.5], [86, -58],
   [90, -28], [88, 36], [88, 66], [56, 96], [-52, 88],
   [-62, 14], [-45, 22], [52, -52], [72, -32]
 ];
@@ -1210,6 +1228,9 @@ function isPropSpotClear(x, z, radius, encMargin = 1.3) {
   if (distToTrainTrack(x, z) < radius + 2.6 || isNearTrainStation(x, z, 0.5)) return false;
   // Clear of Entrance Lodge & Queue Forecourt
   if (Math.abs(x) < 14.5 && z < -68) return false;
+  // Clear of Dedicated Exit Gate, Courtyard & Inner Exit Walkway
+  if (x > 36.5 && x < 54.5 && z < -67.5) return false;
+  if (x > 40.5 && x < 50.0 && z > -69 && z < -51) return false;
   // Clear of Washrooms & apron
   if (Math.hypot(x - 63.5, z - 51.5) < 5.2 || Math.hypot(x - 64.8, z - 57.6) < 4.5) return false;
   // Clear of Central Lake boardwalk
@@ -1393,6 +1414,7 @@ export function buildNavGraph() {
   // Mark key POI node indices
   const pois = {
     gateExit: getOrAddNode(0, -73, 'gateExit'),
+    exitGate: getOrAddNode(45.5, -75.5, 'exitGate'),
     foodCourt: getOrAddNode(42, 62, 'foodCourt'),
     washrooms: getOrAddNode(66, 62, 'washrooms'),
     centralLake: getOrAddNode(2, 2, 'centralLake'),

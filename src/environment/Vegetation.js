@@ -28,6 +28,8 @@ function isInsideZooClearZone(x, z) {
   if (Math.abs(x) < 36 && z > -145 && z < -104) return true;
   // Entrance paved forecourt, queue, lodge wings & exit walkway
   if (Math.abs(x) < 13.8 && z >= -104 && z < -69) return true;
+  // Separate Dedicated Exit Gate lodge wings, portal & outer waiting courtyard
+  if (x > 36.8 && x < 54.2 && z > -94.8 && z < -70.0) return true;
   // North perimeter wall corridor outside lodge
   if (z > -76.8 && z < -74.2 && Math.abs(x) >= 13.0) return true;
   // Keep 4-sided perimeter wall edges clear
@@ -828,6 +830,11 @@ export class VegetationSystem {
       { x: 11.2, z: -58.5, r: 1.3, type: 'lavender' },
       { x: 32.5, z: -53.0, r: 1.4, type: 'marigold' },
       { x: 39.5, z: -56.5, r: 1.5, type: 'rose' },
+      // Dedicated Exit Gate Outer & Inner Garden Beds (flanking walkway, zero obstruction!)
+      { x: 35.0, z: -79.2, r: 1.5, type: 'tulip' },
+      { x: 56.2, z: -79.2, r: 1.5, type: 'rose' },
+      { x: 50.8, z: -67.8, r: 1.4, type: 'lavender' },
+      { x: 40.2, z: -67.8, r: 1.4, type: 'marigold' },
       // North Plaza & Lion Walkway Verges
       { x: -20.5, z: -42.5, r: 1.5, type: 'tulip' },
       { x: -9.0, z: -38.5, r: 1.3, type: 'marigold' },

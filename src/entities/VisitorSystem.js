@@ -17,12 +17,13 @@ const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Danie
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
 const CHILD_NAMES = ['Timmy', 'Lily', 'Max', 'Mia', 'Leo Jr.', 'Ruby', 'Benny', 'Ella'];
 
+// Dedicated outer exit route from the separate Exit Gate (45.5, -75.5) -> Exit Courtyard -> East Parking aisle
 const EXIT_WAYPOINTS = [
-  { x: 3.4, z: -74 },
-  { x: 3.4, z: -81.2 },
-  { x: 9.4, z: -81.2 },
-  { x: 9.4, z: -102 },
-  { x: 4.5, z: -114 }
+  { x: 45.5, z: -76.5 },
+  { x: 45.5, z: -84.0 },
+  { x: 45.5, z: -92.0 },
+  { x: 39.5, z: -104.0 },
+  { x: 30.5, z: -112.0 }
 ];
 
 // Solid architectural building footprints so visitors steer cleanly around them
@@ -153,6 +154,22 @@ export class VisitorSystem {
       }
     }
 
+    // 2C. Seed 4 visitors actively leaving through the separate Exit Gate so exit traffic is visible immediately!
+    const seedExitSpots = [
+      { x: 45.0, z: -61.5, route: [this.nav.pois.exitGate], exitStep: 0 },
+      { x: 45.5, z: -70.5, route: [this.nav.pois.exitGate], exitStep: 0 },
+      { x: 45.5, z: -77.5, route: [], exitStep: 1 },
+      { x: 44.0, z: -94.0, route: [], exitStep: 3 }
+    ];
+    for (const es of seedExitSpots) {
+      const v = this.spawnVisitor('leaving', es.x, es.z, 0);
+      v.route = [...es.route];
+      v.exitStep = es.exitStep;
+      v.visitsDone = 7;
+      v.hasPaidEntry = true;
+      this.worldState.recordEntryPayment(this.worldState.ticketPrice);
+    }
+
     // 3. Populate remaining paid visitors cleanly across all interior zoo walkways & habitats (200 total!)
     const walkNodes = this.nav.nodes.filter((n) => n.z > -72);
     const remaining = Math.max(0, this.maxVisitors - this.visitors.length);
@@ -265,10 +282,13 @@ export class VisitorSystem {
     v.visitsDone += 1;
     v.talkPartner = null;
 
-    // After 6+ activities, some visitors depart naturally back to the zoo exit/parking
+    // After 6+ activities, some visitors depart naturally via the SEPARATE Exit Gate (45.5, -75.5)!
     if (v.visitsDone > 6 && Math.random() < 0.35) {
       v.targetEnclosure = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.gateExit);
+      v.targetShop = null;
+      v.targetStation = null;
+      v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.exitGate);
+      v.exitStep = 0;
       v.mode = 'leaving';
       v.isRunning = false;
       return;
@@ -948,7 +968,7 @@ export class VisitorSystem {
         }
       } else if (v.mode === 'leaving') {
         if (v.route.length === 0) {
-          // Follow dedicated exit walkway outside the queue back to Parking
+          // Cross through the dedicated Exit Gate -> Exit Waiting Courtyard -> East Parking aisle
           if (v.exitStep === undefined) v.exitStep = 0;
           if (v.exitStep >= EXIT_WAYPOINTS.length) {
             this.despawnVisitor(v);
@@ -956,10 +976,18 @@ export class VisitorSystem {
           }
           const wp = EXIT_WAYPOINTS[v.exitStep];
           const dist = Math.hypot(wp.x - v.x, wp.z - v.z);
-          if (dist < 1.1) {
+          if (dist < 1.15) {
             v.exitStep += 1;
+            // Some guests pause briefly in the outer courtyard looking around before heading to parking
+            if (v.exitStep === 2 && !v.exitPaused && Math.random() < 0.28) {
+              v.exitPaused = true;
+              v.waitTimer = 1.6 + Math.random() * 1.4;
+            }
+          } else if (v.waitTimer > 0 && v.exitStep === 2) {
+            v.waitTimer -= dt;
+            v.lookYaw = Math.sin(frameNow * 0.002 + v.idlePhase) * 0.55;
           } else {
-            targetMoveSpeed = v.baseSpeed;
+            targetMoveSpeed = v.exitStep === 1 ? v.baseSpeed * 0.88 : v.baseSpeed;
             this.steerMove(v, wp.x, wp.z, targetMoveSpeed, dt, true);
           }
         } else {

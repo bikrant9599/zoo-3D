@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   BENCH_SPOTS,
   BOLLARD_SPOTS,
+  EXIT_GATE,
   PATH_ROUTES,
   PLAZA_SPOTS,
   QUEUE_SLOTS,
@@ -48,6 +49,7 @@ export class ZooArchitecture {
     this.buildWalkingPaths();
     this.buildParkingLot();
     this.buildEntranceAndQueue();
+    this.buildExitGateAndPlaza();
     this.buildPerimeterBoundaryWall();
     this.buildFoodCourtAndWashrooms();
     this.buildLakeBoardwalk();
@@ -517,9 +519,297 @@ export class ZooArchitecture {
     sprite.position.set(0, 1.55, 0);
     trayGrp.add(sprite);
 
-    trayGrp.position.set(x, y, z);
+      trayGrp.position.set(x, y, z);
     parentGrp.add(trayGrp);
     return { trayGrp, stacks, canvas, ctx, tex, sprite, lastVal: -1 };
+  }
+
+  buildExitGateAndPlaza() {
+    const grp = new THREE.Group();
+    const gx = EXIT_GATE.x;
+    const gz = EXIT_GATE.z;
+
+    const padMat = new THREE.MeshStandardMaterial({
+      map: this.textures.pathColor,
+      bumpMap: this.textures.pathBump,
+      bumpScale: 0.03,
+      roughness: 0.86
+    });
+    const wallMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#8f6b4b', roughness: 0.82 });
+    const stoneMat = new THREE.MeshStandardMaterial({ map: this.textures.concrete, color: '#8d9296', roughness: 0.9 });
+    const roofMat = new THREE.MeshStandardMaterial({ map: this.textures.shingles, roughness: 0.78 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: '#1f2830', metalness: 0.7, roughness: 0.35 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#c49a45', metalness: 0.65, roughness: 0.35 });
+    const woodMat = new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b472d', roughness: 0.86 });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: '#ffe4a8',
+      emissive: '#ffb84d',
+      emissiveIntensity: 0.16,
+      roughness: 0.2
+    });
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: '#fff4d4',
+      emissive: '#ffd280',
+      emissiveIntensity: 0.22,
+      roughness: 0.2
+    });
+    const greenAccentMat = new THREE.MeshStandardMaterial({
+      color: '#10b981',
+      emissive: '#059669',
+      emissiveIntensity: 0.45,
+      roughness: 0.35
+    });
+
+    // 1. Paved Outer Exit Waiting Courtyard & Inner Approach Pad (flush above grass!)
+    const outerPad = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.08, 18.0), padMat);
+    outerPad.position.set(gx, 0.025, gz - 9.2);
+    outerPad.receiveShadow = true;
+    grp.add(outerPad);
+    registerPavedApron(gx, gz - 9.2, 8.2, 9.0, 0);
+
+    // Threshold stone apron right beneath the exit portal
+    const portalPad = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.085, 8.0), padMat);
+    portalPad.position.set(gx, 0.032, gz);
+    portalPad.receiveShadow = true;
+    grp.add(portalPad);
+    registerPavedApron(gx, gz, 4.4, 4.0, 0);
+
+    // 2. Architectural Exit Lodge matching Main Entrance Lodge (left/right wings, 6.2m wide open exit portal!)
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.9, 6.4), wallMat);
+      wing.position.set(gx + side * 4.7, 2.45, gz);
+      wing.castShadow = true;
+      wing.receiveShadow = true;
+      grp.add(wing);
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.25, 6.6), stoneMat);
+      base.position.set(gx + side * 4.7, 0.625, gz);
+      base.castShadow = true;
+      grp.add(base);
+
+      // Warm matching lodge windows (front & back)
+      const winF = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), glowMat);
+      winF.position.set(gx + side * 4.7, 3.0, gz + 3.22);
+      grp.add(winF);
+      const winB = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), glowMat);
+      winB.rotation.y = Math.PI;
+      winB.position.set(gx + side * 4.7, 3.0, gz - 3.22);
+      grp.add(winB);
+    }
+
+    // Central Exit Archway Header Bridge
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(6.3, 1.85, 6.4), wallMat);
+    archTop.position.set(gx, 4.45, gz);
+    archTop.castShadow = true;
+    grp.add(archTop);
+
+    // Pitched Charcoal Shingle Roof spanning entire Exit Lodge
+    const roofShape = new THREE.Shape();
+    roofShape.moveTo(-7.6, 0);
+    roofShape.lineTo(0, 3.1);
+    roofShape.lineTo(7.6, 0);
+    roofShape.closePath();
+    const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 7.8, bevelEnabled: false });
+    roofGeo.translate(0, 0, -3.9);
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.set(gx, 4.9, gz);
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    grp.add(roof);
+
+    // Dormer Peak matching Main Entrance silhouette
+    const dormer = new THREE.Mesh(new THREE.ConeGeometry(2.6, 2.1, 4), roofMat);
+    dormer.rotation.y = Math.PI / 4;
+    dormer.position.set(gx, 6.6, gz + 1.8);
+    dormer.castShadow = true;
+    grp.add(dormer);
+
+    // Crisp EXIT Signboards on BOTH sides (inside zoo facing departing guests + outside facing parking!)
+    const exitInsideTex = makeSignTexture('EXIT  ↑', 'THANK YOU FOR VISITING • TO PARKING', '#134e4a', '#facc15');
+    const exitInsideMat = new THREE.MeshBasicMaterial({ map: exitInsideTex });
+    const signIn = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.45, 0.2), exitInsideMat);
+    signIn.position.set(gx, 4.45, gz + 3.28);
+    grp.add(signIn);
+
+    const exitOutTex = makeSignTexture('EXIT ONLY', 'NO ENTRY • MAIN ENTRANCE ←', '#4a1d1f', '#fde047');
+    const exitOutMat = new THREE.MeshBasicMaterial({ map: exitOutTex });
+    const signOut = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.45, 0.2), exitOutMat);
+    signOut.position.set(gx, 4.45, gz - 3.28);
+    grp.add(signOut);
+
+    // Subtle green wayfinding light strip under the archway
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.14, 0.18), greenAccentMat);
+    strip.position.set(gx, 3.48, gz + 3.15);
+    grp.add(strip);
+
+    // 3. One-Way Exit Gate Barrier Posts on outer sides of the wide 6.2m portal (clear 4.4m center path!)
+    const chromeMat = new THREE.MeshStandardMaterial({ color: '#c4cdd4', metalness: 0.85, roughness: 0.22 });
+    for (const bx of [gx - 2.65, gx + 2.65]) {
+      const bPost = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.15, 8), chromeMat);
+      bPost.position.set(bx, 0.575, gz + 0.4);
+      grp.add(bPost);
+
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.06), chromeMat);
+      arm.position.set(bx + (bx < gx ? 0.3 : -0.3), 0.92, gz + 0.4);
+      grp.add(arm);
+
+      const capLed = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), greenAccentMat);
+      capLed.position.set(bx, 1.2, gz + 0.4);
+      grp.add(capLed);
+    }
+
+    // 4. Outer Courtyard Decorative Perimeter Railing (open South to gate & open West-North to parking walkway!)
+    const postMat = new THREE.MeshStandardMaterial({ color: '#1b3830', metalness: 0.55, roughness: 0.4 });
+    const railMat = new THREE.MeshStandardMaterial({ color: '#d4a348', roughness: 0.45 });
+    const railSpans = [
+      // East courtyard fence (full north-south edge)
+      { x0: gx + 7.9, z0: gz - 3.6, x1: gx + 7.9, z1: gz - 17.8 },
+      // West courtyard fence (leaves opening toward parking path z = -88..-94)
+      { x0: gx - 7.9, z0: gz - 3.6, x1: gx - 7.9, z1: gz - 11.2 },
+      // North-east courtyard fence leaving wide exit walkway opening on West-North side
+      { x0: gx + 7.9, z0: gz - 17.8, x1: gx + 2.6, z1: gz - 17.8 }
+    ];
+    for (const r of railSpans) {
+      const len = Math.hypot(r.x1 - r.x0, r.z1 - r.z0);
+      const yaw = -Math.atan2(r.z1 - r.z0, r.x1 - r.x0);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.08), railMat);
+      bar.position.set((r.x0 + r.x1) * 0.5, 0.92, (r.z0 + r.z1) * 0.5);
+      bar.rotation.y = yaw;
+      grp.add(bar);
+
+      const nPosts = Math.max(2, Math.round(len / 3.0));
+      for (let i = 0; i <= nPosts; i++) {
+        const t = i / nPosts;
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.085, 1.0, 6), postMat);
+        p.position.set(r.x0 + (r.x1 - r.x0) * t, 0.5, r.z0 + (r.z1 - r.z0) * t);
+        grp.add(p);
+      }
+    }
+
+    // 5. Outer Waiting Area Benches & Trash Bins (aligned neatly on courtyard edges, clear of center path!)
+    for (const [bx, bz, ry] of [
+      [gx + 6.4, gz - 7.2, -Math.PI / 2],
+      [gx + 6.4, gz - 13.0, -Math.PI / 2],
+      [gx - 6.4, gz - 7.2, Math.PI / 2]
+    ]) {
+      const bench = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.58), woodMat);
+      seat.position.y = 0.48;
+      bench.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.52, 0.09), woodMat);
+      back.position.set(0, 0.78, -0.25);
+      bench.add(back);
+      for (const lx of [-0.75, 0.75]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, 0.52), ironMat);
+        leg.position.set(lx, 0.23, 0);
+        bench.add(leg);
+      }
+      bench.position.set(bx, 0.06, bz);
+      bench.rotation.y = ry;
+      grp.add(bench);
+    }
+
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.78, 8), postMat);
+    bin.position.set(gx + 6.4, 0.45, gz - 15.2);
+    grp.add(bin);
+
+    // 6. Heritage Streetlights flanking Exit Courtyard & Inside Approach Path (clear of walkways!)
+    for (const [lx, lz, ry] of [
+      [gx - 7.5, gz - 16.5, Math.PI * 0.25],
+      [gx + 7.5, gz - 16.5, -Math.PI * 0.25],
+      [gx - 7.5, gz - 5.2, Math.PI / 2],
+      [gx + 7.5, gz - 5.2, -Math.PI / 2],
+      [gx - 3.6, gz + 6.0, Math.PI / 2],
+      [gx + 3.6, gz + 6.0, -Math.PI / 2]
+    ]) {
+      const lamp = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.45, 8), ironMat);
+      base.position.y = 0.22;
+      lamp.add(base);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.11, 4.15, 8), ironMat);
+      pole.position.y = 2.3;
+      lamp.add(pole);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.68), ironMat);
+      arm.position.set(0, 4.32, 0.3);
+      lamp.add(arm);
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), bulbMat);
+      lantern.position.set(0, 4.18, 0.58);
+      lamp.add(lantern);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.22, 8), brassMat);
+      cap.position.set(0, 4.4, 0.58);
+      lamp.add(cap);
+      lamp.position.set(lx, 0, lz);
+      lamp.rotation.y = ry;
+      grp.add(lamp);
+    }
+
+    // 7. Exit Information Board (outside courtyard edge) + Directional Signposts (inside zoo beside path!)
+    const infoBoard = new THREE.Group();
+    for (const px of [-0.95, 0.95]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.3, 6), woodMat);
+      p.position.set(px, 1.15, 0);
+      infoBoard.add(p);
+    }
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 1.25, 0.12),
+      new THREE.MeshBasicMaterial({
+        map: makeSignTexture('EXIT & PARKING INFO', '← PARKING LOT • OPEN 8:30 AM – 4:30 PM', '#18362e', '#f5b942')
+      })
+    );
+    board.position.set(0, 1.85, 0);
+    infoBoard.add(board);
+    infoBoard.position.set(gx + 5.1, 0.04, gz - 10.1);
+    infoBoard.rotation.y = -Math.PI / 2;
+    grp.add(infoBoard);
+
+    // Inside Zoo Directional Signpost at Rabbit/Tiger/Exit junction (safely beside walkway!)
+    const dirSign = new THREE.Group();
+    const dPole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 2.6, 6), ironMat);
+    dPole.position.y = 1.3;
+    dirSign.add(dPole);
+    const dBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(2.8, 0.85, 0.12),
+      new THREE.MeshBasicMaterial({
+        map: makeSignTexture('EXIT GATE  ↗', 'TO PARKING LOT', '#134e4a', '#facc15')
+      })
+    );
+    dBoard.position.y = 2.35;
+    dirSign.add(dBoard);
+    dirSign.position.set(37.2, 0, -49.2);
+    dirSign.rotation.y = -0.35;
+    grp.add(dirSign);
+
+    // 8. Decorative Planter Boxes & Greenery flanking outer Exit Gate corners (zero path obstruction!)
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#3e7a2f', roughness: 0.86, flatShading: true });
+    const flowerMats = [
+      new THREE.MeshStandardMaterial({ color: '#e03131', roughness: 0.6 }),
+      new THREE.MeshStandardMaterial({ color: '#fcc419', roughness: 0.6 }),
+      new THREE.MeshStandardMaterial({ color: '#ae3ec9', roughness: 0.6 })
+    ];
+    for (const [px, pz] of [
+      [gx - 9.2, gz - 6.0],
+      [gx + 9.2, gz - 6.0],
+      [gx - 9.2, gz - 11.2],
+      [gx + 9.2, gz - 15.8],
+      [gx - 4.8, gz + 4.8],
+      [gx + 4.8, gz + 4.8]
+    ]) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.42, 1.6), stoneMat);
+      box.position.set(px, 0.21, pz);
+      grp.add(box);
+      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.62, 0), leafMat);
+      bush.position.set(px, 0.65, pz);
+      bush.scale.set(1.15, 0.72, 1.15);
+      grp.add(bush);
+      for (let f = 0; f < 4; f++) {
+        const ang = (f / 4) * Math.PI * 2 + 0.4;
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 5, 4), flowerMats[(f + Math.round(Math.abs(px))) % 3]);
+        fl.position.set(px + Math.cos(ang) * 0.42, 0.92, pz + Math.sin(ang) * 0.42);
+        grp.add(fl);
+      }
+    }
+
+    this.rootGroup.add(grp);
   }
 
   updateCashVisuals() {
@@ -579,8 +869,10 @@ export class ZooArchitecture {
     const segments = [
       // North Wall West Wing (minX -> -13 at z = minZ)
       { x1: minX, z1: minZ, x2: -13.0, z2: minZ },
-      // North Wall East Wing (+13 -> maxX at z = minZ)
-      { x1: 13.0, z1: minZ, x2: maxX, z2: minZ },
+      // North Wall East Segment A (+13 -> Exit Gate West Wing at x = 39.2)
+      { x1: 13.0, z1: minZ, x2: EXIT_GATE.x - EXIT_GATE.wingOuterHalfW, z2: minZ },
+      // North Wall East Segment B (Exit Gate East Wing at x = 51.8 -> maxX)
+      { x1: EXIT_GATE.x + EXIT_GATE.wingOuterHalfW, z1: minZ, x2: maxX, z2: minZ },
       // West Boundary Wall
       { x1: minX, z1: minZ, x2: minX, z2: maxZ },
       // East Boundary Wall
