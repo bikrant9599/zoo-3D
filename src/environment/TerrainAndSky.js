@@ -129,7 +129,9 @@ export class EnvironmentSystem {
         uNormalMap: { value: this.textures.waterNormal },
         uFogColor: { value: new THREE.Color('#c8dff0') },
         uFogDensity: { value: 0.0022 },
-        uRevealDiscs: ZONE_UNIFORMS.uRevealDiscs
+        uRevealDiscs: ZONE_UNIFORMS.uRevealDiscs,
+        uNorthBays: ZONE_UNIFORMS.uNorthBays,
+        uTier1Done: ZONE_UNIFORMS.uTier1Done
       },
       vertexShader: `
         uniform float uTime;

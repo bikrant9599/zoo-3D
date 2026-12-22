@@ -2,25 +2,48 @@ import * as THREE from 'three';
 import { ENCLOSURE_SPECS } from '../zoo/ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 import { TRAIN_STATIONS } from '../zoo/TrainLayout.js';
+import { TIER_1_FENCE_Z } from '../data/ProgressionConfig.js';
 
-// Per-Attraction Tight Color Halo Shader System!
-// - NO big colored zone rectangles washing color across all the grass.
-// - ONLY Entrance/Exit/Rabbit/Gift Shop start colored in a tight perimeter.
-// - When the player unlocks a shop or enclosure, ONLY that exact shop/cage and a tight
-//   halo around it smoothly fade from black-and-white -> full realistic color!
+// Per-Attraction Tight Color Halos + Paired North-Bay Section Reveals!
+// - Individual unlocked shop/enclosure smoothly blooms color around itself & its viewing counter/queue.
+// - Once ALL enclosures/shops inside a North Tier bay are unlocked (e.g. BOTH Kangaroo + Fox!),
+//   their ENTIRE section bay (grass corners, trees, railway curve, viewing avenue, wall edge)
+//   smoothly washes into full vibrant realistic color, stopping crisp at the straight fence & locked neighbors!
 
 export const MAX_REVEAL_DISCS = 60;
+
+// 7 Clean North-Tier Section Bays (west -> east, all strictly north of TIER_1_FENCE_Z = -7.6!)
+export const NORTH_SECTION_BAYS = [
+  { id: 'bay_far_west', minX: -176.5, maxX: -124.0, requires: { enc: ['kangaroo', 'fox'], shop: [] } },
+  { id: 'bay_mid_west', minX: -124.0, maxX: -84.0, requires: { enc: ['gorilla', 'hippo'], shop: [] } },
+  { id: 'bay_inner_west', minX: -84.0, maxX: -22.0, requires: { enc: ['zebra', 'monkey'], shop: [] } },
+  { id: 'bay_center', minX: -22.0, maxX: 43.0, requires: { enc: ['rabbit', 'lion'], shop: ['gift_shop', 'coffee_shop'] } },
+  { id: 'bay_mid_east', minX: 43.0, maxX: 92.0, requires: { enc: ['tiger'], shop: [] } },
+  { id: 'bay_far_east_in', minX: 92.0, maxX: 130.0, requires: { enc: ['crocodile', 'alligator'], shop: [] } },
+  { id: 'bay_far_east_out', minX: 130.0, maxX: 176.5, requires: { enc: ['tortoise', 'iguana'], shop: [] } }
+];
 
 // Ordered list of all 45 enclosures + 10 shops + 2 train stations = 57 reveal discs
 export const REVEAL_ENTRIES = [];
 for (const enc of ENCLOSURE_SPECS) {
+  // Nudge center gently toward the viewing counter booth so booth + queue + deck are always colored too!
+  let cx = enc.center.x;
+  let cz = enc.center.z;
+  if (enc.viewingCounter?.boothPos) {
+    const dx = enc.viewingCounter.boothPos.x - cx;
+    const dz = enc.viewingCounter.boothPos.z - cz;
+    const dl = Math.hypot(dx, dz) || 1;
+    const shift = Math.min(3.5, dl * 0.25);
+    cx += (dx / dl) * shift;
+    cz += (dz / dl) * shift;
+  }
   REVEAL_ENTRIES.push({
     key: `enc:${enc.id}`,
     kind: 'enclosure',
     id: enc.id,
-    x: enc.center.x,
-    z: enc.center.z,
-    radius: Math.max(enc.rx, enc.rz) + 7.5
+    x: cx,
+    z: cz,
+    radius: Math.max(enc.rx, enc.rz) + 10.5
   });
 }
 for (const shop of SHOP_SPECS) {
@@ -40,7 +63,7 @@ for (const st of TRAIN_STATIONS) {
     id: st.id === 'east_station' ? 'train_2' : 'train_1',
     x: st.platformCenter.x,
     z: st.platformCenter.z,
-    radius: 13.5
+    radius: 14.5
   });
 }
 
@@ -50,23 +73,22 @@ for (let i = 0; i < MAX_REVEAL_DISCS; i++) {
   _discArray.push(e ? new THREE.Vector4(e.x, e.z, e.radius, 0.0) : new THREE.Vector4(0, 0, 1, 0));
 }
 
+const _bayArray = NORTH_SECTION_BAYS.map((b) => new THREE.Vector4(b.minX, b.maxX, -76.5, 0.0));
+
 export const ZONE_UNIFORMS = {
   uRevealDiscs: { value: _discArray },
+  uNorthBays: { value: _bayArray },
+  uTier1Done: { value: 0.0 },
   uRevealCount: { value: Math.min(REVEAL_ENTRIES.length, MAX_REVEAL_DISCS) },
-  // Legacy compat refs kept harmlessly in case any module inspects them
   uZoneWest: { value: 0.0 },
   uZoneCentral: { value: 0.0 },
   uZoneEast: { value: 0.0 },
   uZoneSouth: { value: 0.0 }
 };
 
-// Pure JS match of the tight starter core (Main Entrance + Parking + Exit Courtyard + Gift Shop/Rabbit walkway)
 export function isPointInStarterZone(x, z) {
-  // Entrance lodge, queue, parking & immediate forecourt
   if (x >= -34.0 && x <= 34.0 && z >= -142.0 && z <= -70.0) return true;
-  // Separate Exit Gate courtyard & walkway
   if (x >= 38.0 && x <= 53.5 && z >= -96.0 && z <= -70.0) return true;
-  // Tight concourse linking Entrance -> Gift Shop -> Rabbit -> Exit
   if (x >= -4.5 && x <= 48.0 && z >= -74.0 && z <= -50.0) return true;
   return false;
 }
@@ -96,28 +118,41 @@ const ZONE_GLSL_VERT_BODY = `
 
 export const REVEAL_GLSL_FUNC = `
 uniform vec4 uRevealDiscs[${MAX_REVEAL_DISCS}];
+uniform vec4 uNorthBays[${NORTH_SECTION_BAYS.length}];
+uniform float uTier1Done;
 float _zooColorFactor(vec2 _zp) {
-  // 1. Tight Starter Core: Entrance + Parking + Exit Gate + connecting plaza strip (NOT the whole map!)
+  // 1. Tight Starter Core: Entrance + Parking + Exit Gate + connecting plaza strip
   float _inEntry = smoothstep(-35.0, -31.0, _zp.x) * (1.0 - smoothstep(31.0, 35.0, _zp.x)) * (1.0 - smoothstep(-71.5, -67.5, _zp.y));
   float _inExit = smoothstep(36.5, 39.5, _zp.x) * (1.0 - smoothstep(52.0, 55.0, _zp.x)) * smoothstep(-97.0, -94.0, _zp.y) * (1.0 - smoothstep(-71.5, -68.5, _zp.y));
   float _inStrip = smoothstep(-5.5, -2.5, _zp.x) * (1.0 - smoothstep(46.0, 49.0, _zp.x)) * smoothstep(-74.0, -71.0, _zp.y) * (1.0 - smoothstep(-51.5, -48.5, _zp.y));
   float _cf = max(max(_inEntry, _inExit), _inStrip);
 
-  // 2. Per-attraction tight circular halos — ONLY unlocked shops, enclosures & stations bloom color!
+  // 2. Full North-Tier Section Bays — when ALL enclosures/shops in a bay are unlocked (e.g. Kangaroo + Fox!),
+  //    the ENTIRE bay (corners, trees, wall edge, tracks, avenue) turns full realistic color!
+  float _northMask = 1.0 - smoothstep(${(TIER_1_FENCE_Z - 1.2).toFixed(2)}, ${(TIER_1_FENCE_Z + 0.6).toFixed(2)}, _zp.y);
+  for (int b = 0; b < ${NORTH_SECTION_BAYS.length}; b++) {
+    vec4 _by = uNorthBays[b];
+    if (_by.w < 0.002) continue;
+    float _bx = smoothstep(_by.x - 1.5, _by.x + 1.5, _zp.x) * (1.0 - smoothstep(_by.y - 1.5, _by.y + 1.5, _zp.x));
+    float _bz = smoothstep(_by.z - 1.5, _by.z + 1.5, _zp.y) * _northMask;
+    _cf = max(_cf, _bx * _bz * _by.w);
+  }
+
+  // 3. Per-attraction tight circular halos for individual unlocks!
+  float _discAllow = mix(_northMask, 1.0, uTier1Done);
   for (int i = 0; i < ${MAX_REVEAL_DISCS}; i++) {
     vec4 _d = uRevealDiscs[i];
     if (_d.w < 0.002) continue;
     float _dist = length(_zp - _d.xy);
     float _m = smoothstep(_d.z, max(0.5, _d.z - 2.8), _dist) * _d.w;
+    if (_d.y < ${TIER_1_FENCE_Z.toFixed(2)}) _m *= _discAllow;
     _cf = max(_cf, _m);
   }
   return clamp(_cf, 0.0, 1.0);
 }
 `;
 
-// Injects per-attraction tight grayscale halo shader into MeshStandardMaterial / MeshBasicMaterial
-// Safely chains any existing onBeforeCompile (e.g., wind sway shaders) and customProgramCacheKey!
-export function applyWorldZoneGrayscale(mat, cacheTag = 'zdisc_v2') {
+export function applyWorldZoneGrayscale(mat, cacheTag = 'zbay_v3') {
   if (!mat || typeof mat.onBeforeCompile !== 'function') return mat;
   if (mat.userData && mat.userData._zooZoneShaderApplied) return mat;
   if (mat.userData) mat.userData._zooZoneShaderApplied = true;
@@ -127,6 +162,8 @@ export function applyWorldZoneGrayscale(mat, cacheTag = 'zdisc_v2') {
   mat.onBeforeCompile = (shader, renderer) => {
     if (prevCompile) prevCompile(shader, renderer);
     shader.uniforms.uRevealDiscs = ZONE_UNIFORMS.uRevealDiscs;
+    shader.uniforms.uNorthBays = ZONE_UNIFORMS.uNorthBays;
+    shader.uniforms.uTier1Done = ZONE_UNIFORMS.uTier1Done;
 
     if (!shader.vertexShader.includes('vZooWorldPos')) {
       shader.vertexShader = ZONE_GLSL_VERT_DECL + shader.vertexShader.replace(
@@ -150,7 +187,17 @@ export function applyWorldZoneGrayscale(mat, cacheTag = 'zdisc_v2') {
   return mat;
 }
 
-// Smoothly animates each unlocked shop / enclosure / station halo independently (0.0 -> 1.0 over ~1.15s)!
+export function isNorthBayComplete(bay, worldState) {
+  for (const id of bay.requires.enc) {
+    if (!worldState.isEnclosureUnlocked(id)) return false;
+  }
+  for (const id of bay.requires.shop) {
+    if (!worldState.isShopUnlocked(id)) return false;
+  }
+  return true;
+}
+
+// Smoothly animates each unlocked shop/enclosure halo AND completed North-Tier section bay!
 export function updateZoneColorTransitions(dt, worldState, instant = false) {
   const rate = instant ? 100 : dt * 0.9;
   const discs = ZONE_UNIFORMS.uRevealDiscs.value;
@@ -162,12 +209,22 @@ export function updateZoneColorTransitions(dt, worldState, instant = false) {
     else if (e.kind === 'train') target = worldState.isTrainUnlocked(e.id) ? 1 : 0;
 
     const d = discs[i];
-    if (instant) {
-      d.w = target;
-    } else if (d.w < target) {
-      d.w = Math.min(target, d.w + rate);
-    } else if (d.w > target) {
-      d.w = Math.max(target, d.w - rate);
-    }
+    if (instant) d.w = target;
+    else if (d.w < target) d.w = Math.min(target, d.w + rate);
+    else if (d.w > target) d.w = Math.max(target, d.w - rate);
   }
+
+  const bays = ZONE_UNIFORMS.uNorthBays.value;
+  for (let b = 0; b < NORTH_SECTION_BAYS.length; b++) {
+    const target = isNorthBayComplete(NORTH_SECTION_BAYS[b], worldState) ? 1 : 0;
+    const v = bays[b];
+    if (instant) v.w = target;
+    else if (v.w < target) v.w = Math.min(target, v.w + rate);
+    else if (v.w > target) v.w = Math.max(target, v.w - rate);
+  }
+
+  const t1Target = worldState.isTier1Complete() ? 1 : 0;
+  if (instant) ZONE_UNIFORMS.uTier1Done.value = t1Target;
+  else if (ZONE_UNIFORMS.uTier1Done.value < t1Target) ZONE_UNIFORMS.uTier1Done.value = Math.min(t1Target, ZONE_UNIFORMS.uTier1Done.value + rate);
+  else ZONE_UNIFORMS.uTier1Done.value = t1Target;
 }
