@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ellipseDist, getTerrainHeight } from '../zoo/ZooLayout.js';
+import { getTrainStationSurfaceY } from '../zoo/TrainLayout.js';
 
 function damp(a, b, lambda, dt) {
   return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * dt));
@@ -206,7 +207,8 @@ export class ManagerCharacter {
     this.moveBlend = damp(this.moveBlend, isMoving ? Math.min(1, this.currentSpeed / this.walkSpeed) : 0, 12, dt);
     this.runBlend = damp(this.runBlend, isMoving && this.isRunning ? 1 : 0, 10, dt);
 
-    const groundY = Math.max(0.05, getTerrainHeight(this.x, this.z));
+    const surfY = getTrainStationSurfaceY(this.x, this.z);
+    const groundY = surfY !== null ? surfY : Math.max(0.05, getTerrainHeight(this.x, this.z));
     r.root.position.set(this.x, groundY, this.z);
     r.root.rotation.y = this.yaw;
 
@@ -216,7 +218,8 @@ export class ManagerCharacter {
       if (halfStep !== this.lastStepHalf) {
         this.lastStepHalf = halfStep;
         const inRabbitGrass = ellipseDist(this.x, this.z, 26, -63, 12.5, 10.0) < 1.0;
-        const onDeck = (this.x > 16 && this.x < 24 && this.z > -54 && this.z < -51.5) ||
+        const onRamp = surfY !== null && surfY > 0.08 && surfY < 0.41;
+        const onDeck = onRamp || (this.x > 16 && this.x < 24 && this.z > -54 && this.z < -51.5) ||
                        (Math.hypot(this.x - (-4), this.z - 5) < 4.2);
         const surface = inRabbitGrass ? 'grass' : onDeck ? 'wood' : 'stone';
         this.audio?.playFootstep(this.isRunning, surface);

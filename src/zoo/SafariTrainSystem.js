@@ -563,8 +563,15 @@ export class SafariTrainSystem {
       const grp = new THREE.Group();
       const yBase = getTerrainHeight(st.platformCenter.x, st.platformCenter.z);
 
-      // Register wide paved apron so visitors walk cleanly onto station platform & queue!
-      registerPavedApron(st.platformCenter.x, st.platformCenter.z, 12.2, 6.8, st.rotY);
+      // Register properly oriented wide paved apron (hw = perpendicular out, hd = along track!)
+      // Covers entire 21m platform, both access ramps, booth, queue slots & exit plaza
+      registerPavedApron(
+        st.trackPos.x + st.platformNormal.x * 6.0,
+        st.trackPos.z + st.platformNormal.z * 6.0,
+        5.1,
+        11.2,
+        st.rotY
+      );
 
       // Build station group aligned with track tangent (+Z = along track forward, +X = outward toward platform or opposite)
       // Easier: compute world angle from platformNormal (+X local = toward track? Use exact basis matrix!)
@@ -585,20 +592,57 @@ export class SafariTrainSystem {
       deck.castShadow = true;
       platGrp.add(deck);
 
-      // Yellow tactile safety stripe along train-facing edge
+      // Yellow tactile safety stripe flush along train-facing edge
       const safety = new THREE.Mesh(
-        new THREE.BoxGeometry(0.28, 0.03, st.platformLength - 0.2),
+        new THREE.BoxGeometry(0.28, 0.016, st.platformLength - 0.2),
         yellowMat
       );
-      safety.position.set(trackSideSign * (st.platformWidth * 0.5 - 0.22), 0.43, 0);
+      safety.position.set(trackSideSign * (st.platformWidth * 0.5 - 0.22), st.platformTopY + 0.008, 0);
       platGrp.add(safety);
 
-      // Back wooden access ramps so visitors walk seamlessly onto platform
-      for (const rz of [-5.2, 5.2]) {
-        const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.36, 4.2), this.mats.mahogany);
-        ramp.position.set(backSideSign * (st.platformWidth * 0.5 + 1.15), 0.14, rz);
-        ramp.rotation.z = backSideSign * -0.14;
+      // Solid stone station plaza behind platform (inside platGrp so orientation is exact!)
+      const plazaDepth = 4.7;
+      const plazaLen = 19.2;
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(plazaDepth, st.apronTopY, plazaLen), stoneMat);
+      pad.position.set(
+        backSideSign * (st.platformWidth * 0.5 + plazaDepth * 0.5),
+        st.apronTopY * 0.5,
+        0
+      );
+      pad.receiveShadow = true;
+      platGrp.add(pad);
+
+      // Exact flush solid wedge wooden back access ramps (zero gap, zero floating lip, zero ground step!)
+      const rampRun = st.rampOutEnd - st.backEdgeOut; // 2.2 m
+      const rampShape = new THREE.Shape();
+      rampShape.moveTo(0, 0);
+      rampShape.lineTo(rampRun, 0);
+      rampShape.lineTo(rampRun, st.apronTopY);
+      rampShape.lineTo(0, st.platformTopY);
+      rampShape.closePath();
+      const rampGeo = new THREE.ExtrudeGeometry(rampShape, {
+        depth: st.rampWidth,
+        bevelEnabled: false
+      });
+      // Center along local Z (along track) so extrusion spans [-rampWidth/2, +rampWidth/2]
+      rampGeo.translate(0, 0, -st.rampWidth * 0.5);
+      // Mirror X when backSideSign === -1 so thick edge (x=0, y=0.42) always meets the platform back wall!
+      if (backSideSign < 0) {
+        rampGeo.scale(-1, 1, 1);
+        // Flip winding after negative scale so outward normals face up!
+        const pos = rampGeo.attributes.position;
+        for (let vi = 0; vi < pos.count; vi += 3) {
+          const x1 = pos.getX(vi + 1), y1 = pos.getY(vi + 1), z1 = pos.getZ(vi + 1);
+          pos.setXYZ(vi + 1, pos.getX(vi + 2), pos.getY(vi + 2), pos.getZ(vi + 2));
+          pos.setXYZ(vi + 2, x1, y1, z1);
+        }
+        rampGeo.computeVertexNormals();
+      }
+      for (const rz of [st.leftRampAlong, st.rightRampAlong]) {
+        const ramp = new THREE.Mesh(rampGeo, this.mats.mahogany);
+        ramp.position.set(backSideSign * st.platformWidth * 0.5, 0, rz);
         ramp.receiveShadow = true;
+        ramp.castShadow = true;
         platGrp.add(ramp);
       }
 
@@ -645,13 +689,42 @@ export class SafariTrainSystem {
       clockFrame.position.set(backSideSign * 0.2, 3.7, canopyLen * 0.46);
       platGrp.add(clockFrame);
 
-      for (const bz of [-3.4, 3.4]) {
-        const bSeat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 2.1), this.mats.mahogany);
-        bSeat.position.set(backSideSign * st.platformWidth * 0.25, 0.85, bz);
+      // Two grounded waiting benches with sturdy cast-iron legs & armrests seated flush on deck (y = 0.42 m!)
+      const deckY = st.platformTopY;
+      const benchX = backSideSign * (st.platformWidth * 0.5 - 0.58);
+      for (const bz of [-1.35, 1.35]) {
+        const seatTopY = deckY + 0.44;
+        const bSeat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.07, 2.05), this.mats.mahogany);
+        bSeat.position.set(benchX, seatTopY - 0.035, bz);
+        bSeat.castShadow = true;
+        bSeat.receiveShadow = true;
         platGrp.add(bSeat);
-        const bBack = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 2.1), this.mats.mahogany);
-        bBack.position.set(backSideSign * (st.platformWidth * 0.25 + 0.24), 1.12, bz);
+
+        const bBack = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.46, 2.05), this.mats.mahogany);
+        bBack.position.set(benchX + backSideSign * 0.23, seatTopY + 0.26, bz);
+        bBack.castShadow = true;
         platGrp.add(bBack);
+
+        // Two cast-iron end frames + rear backrest posts grounded strictly at y = deckY (0.42 m)
+        for (const lz of [-0.82, 0.82]) {
+          for (const lxOff of [-0.18, 0.18]) {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.41, 0.06), this.mats.iron);
+            leg.position.set(benchX + lxOff, deckY + 0.205, bz + lz);
+            leg.castShadow = true;
+            platGrp.add(leg);
+          }
+          const footBar = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.08), this.mats.iron);
+          footBar.position.set(benchX, deckY + 0.02, bz + lz);
+          platGrp.add(footBar);
+
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 0.06), this.mats.iron);
+          arm.position.set(benchX, seatTopY + 0.18, bz + lz);
+          platGrp.add(arm);
+
+          const backPost = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.56, 0.055), this.mats.iron);
+          backPost.position.set(benchX + backSideSign * 0.24, seatTopY + 0.21, bz + lz);
+          platGrp.add(backPost);
+        }
       }
 
       grp.add(platGrp);
@@ -720,18 +793,18 @@ export class SafariTrainSystem {
           id: `train_booth_${st.id}`,
           cx: st.boothPos.x,
           cz: st.boothPos.z,
-          hw: 1.15,
-          hd: 0.95
+          hw: 1.08,
+          hd: 0.98
         });
       }
 
-      // Queue Stanchion Guide Rails behind queue slots
+      // Queue Stanchion Guide Rails behind queue slots (seated squarely on stone plaza!)
       for (let i = 0; i < st.queueSlots.length; i++) {
         const sl = st.queueSlots[i];
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.9, 6), postMat);
-        const sideX = st.platformNormal.x * 0.65;
-        const sideZ = st.platformNormal.z * 0.65;
-        post.position.set(sl.x + sideX, yBase + 0.45, sl.z + sideZ);
+        const sideX = st.platformNormal.x * 0.72;
+        const sideZ = st.platformNormal.z * 0.72;
+        post.position.set(sl.x + sideX, yBase + st.apronTopY + 0.45, sl.z + sideZ);
         grp.add(post);
         if (i < st.queueSlots.length - 1) {
           const sl2 = st.queueSlots[i + 1];
@@ -739,22 +812,11 @@ export class SafariTrainSystem {
           const midZ = (sl.z + sl2.z) * 0.5 + sideZ;
           const len = Math.hypot(sl2.x - sl.x, sl2.z - sl.z);
           const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.05), ropeMat);
-          rail.position.set(midX, yBase + 0.82, midZ);
+          rail.position.set(midX, yBase + st.apronTopY + 0.82, midZ);
           rail.rotation.y = -Math.atan2(sl2.z - sl.z, sl2.x - sl.x);
           grp.add(rail);
         }
       }
-
-      // Decorative paving pad linking station back to nearest road approach
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.07, 4.6), stoneMat);
-      pad.position.set(
-        (st.boothPos.x + st.exitSpot.x) * 0.5,
-        yBase + 0.035,
-        (st.boothPos.z + st.exitSpot.z) * 0.5
-      );
-      pad.rotation.y = st.rotY;
-      pad.receiveShadow = true;
-      grp.add(pad);
 
       this.staticRoot.add(grp);
       this.stationVisuals.set(st.id, {

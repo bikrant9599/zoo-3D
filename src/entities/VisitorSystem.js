@@ -12,6 +12,7 @@ import {
 } from '../zoo/ZooLayout.js';
 import { VisitorFactory } from './VisitorFactory.js';
 import { findNearestVisibleEnclosure } from '../zoo/SafariTrainSystem.js';
+import { getTrainStationSurfaceY } from '../zoo/TrainLayout.js';
 
 const MALE_NAMES = ['Liam', 'Noah', 'Ethan', 'Lucas', 'Marcus', 'Oliver', 'Daniel', 'Arjun', 'Leo', 'Sam'];
 const FEMALE_NAMES = ['Maya', 'Sophia', 'Chloe', 'Priya', 'Elena', 'Ava', 'Hannah', 'Nora', 'Zoe', 'claire'];
@@ -658,6 +659,7 @@ export class VisitorSystem {
             wOcc.add(wIdx);
             v.trainWaitIdx = wIdx;
             v.trainWaitSpot = st.waitSpots[wIdx];
+            v.trainWaitPhase = 'to_foot';
             v.mode = 'train_wait_platform';
           }
         }
@@ -665,6 +667,24 @@ export class VisitorSystem {
         const st = v.targetStation;
         if (!st || !this.trainSystem) {
           this.assignNextZooDestination(v);
+        } else if (v.trainWaitPhase === 'to_foot' && st.leftRampFoot) {
+          const rf = st.leftRampFoot;
+          const dist = Math.hypot(rf.x - v.x, rf.z - v.z);
+          if (dist < 0.6) {
+            v.trainWaitPhase = 'to_top';
+          } else {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, rf.x, rf.z, targetMoveSpeed, dt, false);
+          }
+        } else if (v.trainWaitPhase === 'to_top' && st.leftRampTop) {
+          const rt = st.leftRampTop;
+          const dist = Math.hypot(rt.x - v.x, rt.z - v.z);
+          if (dist < 0.55) {
+            v.trainWaitPhase = 'on_platform';
+          } else {
+            targetMoveSpeed = v.baseSpeed;
+            this.steerMove(v, rt.x, rt.z, targetMoveSpeed, dt, false);
+          }
         } else {
           const wp = v.trainWaitSpot || st.platformCenter;
           const dist = Math.hypot(wp.x - v.x, wp.z - v.z);
@@ -701,6 +721,7 @@ export class VisitorSystem {
           if (v.trainSeatRef && this.trainSystem) this.trainSystem.releaseSeat(v.trainSeatRef);
           v.trainSeatRef = null;
           v.trainRef = null;
+          v.trainWaitPhase = 'on_platform';
           v.mode = 'train_wait_platform';
         } else {
           const door = this.trainSystem.getDoorWorldPos(train, v.trainSeatRef.coachIdx, st);
@@ -748,6 +769,7 @@ export class VisitorSystem {
             v.x = door.x;
             v.z = door.z;
             v.rideY = 0.42;
+            v.trainExitPhase = 'to_top';
             v.mode = 'train_exiting';
             continue;
           }
@@ -786,11 +808,26 @@ export class VisitorSystem {
         const st = v.targetStation;
         if (!st) {
           this.assignNextZooDestination(v);
+        } else if (v.trainExitPhase === 'to_top' && st.rightRampTop) {
+          const rt = st.rightRampTop;
+          const dist = Math.hypot(rt.x - v.x, rt.z - v.z);
+          if (dist < 0.65) {
+            v.trainExitPhase = 'to_exit';
+          } else {
+            targetMoveSpeed = v.baseSpeed;
+            const dx = rt.x - v.x;
+            const dz = rt.z - v.z;
+            const dl = Math.hypot(dx, dz) || 1;
+            v.yaw = Math.atan2(dx, dz);
+            v.x += (dx / dl) * Math.min(dist, targetMoveSpeed * dt);
+            v.z += (dz / dl) * Math.min(dist, targetMoveSpeed * dt);
+          }
         } else {
           const dist = Math.hypot(st.exitSpot.x - v.x, st.exitSpot.z - v.z);
           if (dist < 1.1) {
             v.currNode = this.findNearestNavNode(st.entryNodeHint.x, st.entryNodeHint.z);
             v.targetStation = null;
+            v.trainExitPhase = null;
             this.assignNextZooDestination(v);
           } else {
             targetMoveSpeed = v.baseSpeed;
@@ -1184,11 +1221,13 @@ export class VisitorSystem {
       const isRiding = v.mode === 'train_riding';
       if (!isRiding && d2 > 7225 && ((this._frameTick + i) & 3) !== 0) {
         // >85m away: update world root position smoothly every frame, skip heavy 30-joint trig
-        v.rig.root.position.set(v.x, v.mode === 'train_wait_platform' ? 0.46 : Math.max(0.05, getTerrainHeight(v.x, v.z)), v.z);
+        const surfY = getTrainStationSurfaceY(v.x, v.z);
+        v.rig.root.position.set(v.x, surfY !== null ? surfY : Math.max(0.05, getTerrainHeight(v.x, v.z)), v.z);
         v.rig.root.rotation.y = v.yaw;
       } else if (!isRiding && d2 > 1764 && ((this._frameTick + i) & 1) !== 0) {
         // 42m–85m away: update root every frame, animate joints at 30 Hz
-        v.rig.root.position.set(v.x, v.mode === 'train_wait_platform' ? 0.46 : Math.max(0.05, getTerrainHeight(v.x, v.z)), v.z);
+        const surfY = getTrainStationSurfaceY(v.x, v.z);
+        v.rig.root.position.set(v.x, surfY !== null ? surfY : Math.max(0.05, getTerrainHeight(v.x, v.z)), v.z);
         v.rig.root.rotation.y = v.yaw;
       } else {
         this.animateHuman(v, dt, frameNow);
@@ -1404,11 +1443,12 @@ export class VisitorSystem {
     r.carryCone.visible = !hideProp && v.carriedProp === 'icecream';
     r.carrySnack.visible = !hideProp && v.carriedProp === 'snack';
 
-    // Ground height calibration (stone walkways sit around +0.05; seated train passengers match coach deck!)
+    // Ground height calibration (station decks/ramps/plazas exact, stone walkways +0.05, train seats match coach!)
+    const surfY = isRiding ? null : getTrainStationSurfaceY(v.x, v.z);
     const groundY = isRiding
       ? v.rideY
-      : v.mode === 'train_wait_platform'
-        ? 0.46
+      : surfY !== null
+        ? surfY
         : Math.max(0.05, getTerrainHeight(v.x, v.z));
     r.root.position.set(v.x, groundY, v.z);
     r.root.rotation.y = v.yaw;

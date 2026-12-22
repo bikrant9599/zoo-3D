@@ -181,26 +181,38 @@ function buildStationDef(cfg) {
     z: samp.z + samp.tz * along + lz * out
   });
 
-  // 4 clean ticket queue slots leading up to the separate Train Ticket Booth
-  const boothPos = toWorld(-5.6, platDist + 3.2);
-  const managerCollectPos = toWorld(-5.6, platDist + 5.4);
+  // Back edge of platform sits at out = platDist + platformWidth * 0.5 = 5.9
+  // Two symmetric wooden access ramps run out = 5.9 -> 8.1 at along = ±5.88 (clear of pillars ±2.94 / ±8.82!)
+  const backEdgeOut = platDist + 2.2;
+  const rampOutEnd = backEdgeOut + 2.2;
+  const leftRampAlong = -5.88;
+  const rightRampAlong = 5.88;
+
+  // Separate Train Ticket Booth centered cleanly on the stone plaza between both ramps (zero overlap!)
+  const boothPos = toWorld(0, backEdgeOut + 1.6); // out = 7.5 (back edge 6.82 clear of platform 5.9!)
+  const managerCollectPos = toWorld(0, backEdgeOut + 3.9); // out = 9.8
   const queueSlots = [
-    toWorld(-10.4, platDist + 4.3),
-    toWorld(-8.8, platDist + 4.3),
-    toWorld(-7.2, platDist + 4.3),
-    toWorld(-5.6, platDist + 4.3)
+    toWorld(-4.5, backEdgeOut + 3.25),
+    toWorld(-3.0, backEdgeOut + 3.25),
+    toWorld(-1.5, backEdgeOut + 3.25),
+    toWorld(0.0, backEdgeOut + 3.25)
   ];
 
-  // Platform waiting spots (spread neatly along boarding side, safe behind yellow line)
+  const leftRampFoot = toWorld(leftRampAlong, rampOutEnd + 0.5);
+  const leftRampTop = toWorld(leftRampAlong, backEdgeOut - 0.5);
+  const rightRampTop = toWorld(rightRampAlong, backEdgeOut - 0.5);
+  const rightRampFoot = toWorld(rightRampAlong, rampOutEnd + 0.5);
+
+  // Platform waiting spots (2 neat rows clear of yellow stripe, canopy pillars AND back benches!)
   const waitSpots = [];
   for (let i = 0; i < 12; i++) {
     const col = (i % 6) - 2.5;
     const row = Math.floor(i / 6);
-    waitSpots.push(toWorld(col * 1.9, platDist - 0.35 + row * 1.15));
+    waitSpots.push(toWorld(col * 1.9, platDist - 0.65 + row * 1.2));
   }
 
-  // Exit step-off points behind platform edge
-  const exitSpot = toWorld(6.5, platDist + 3.6);
+  // Exit step-off point directly beyond the right access ramp on the stone plaza
+  const exitSpot = toWorld(rightRampAlong, rampOutEnd + 1.25);
 
   return {
     id: cfg.id,
@@ -215,6 +227,17 @@ function buildStationDef(cfg) {
     platformCenter: platCenter,
     platformLength: 21.0,
     platformWidth: 4.4,
+    platformTopY: 0.42,
+    apronTopY: 0.06,
+    backEdgeOut,
+    rampOutEnd,
+    leftRampAlong,
+    rightRampAlong,
+    rampWidth: 3.4,
+    leftRampFoot,
+    leftRampTop,
+    rightRampTop,
+    rightRampFoot,
     rotY: trackYaw,
     boothPos,
     managerCollectPos,
@@ -256,6 +279,43 @@ export function isNearTrainStation(x, z, pad = 2.5) {
     if (Math.hypot(dx, dz) < 13.5 + pad) return true;
   }
   return false;
+}
+
+// Exact walkable surface elevation for elevated station decks, sloped wooden ramps & back stone plaza
+// Returns null when (x, z) is outside every train station footprint so terrain height is used untouched!
+export function getTrainStationSurfaceY(x, z) {
+  for (let i = 0; i < TRAIN_STATIONS.length; i++) {
+    const st = TRAIN_STATIONS[i];
+    const dx = x - st.trackPos.x;
+    const dz = z - st.trackPos.z;
+    // Fast coarse reject
+    if (dx > 16 || dx < -16 || dz > 16 || dz < -16) continue;
+
+    const along = dx * st.trackTan.x + dz * st.trackTan.z;
+    const out = dx * st.platformNormal.x + dz * st.platformNormal.z;
+
+    // 1. Main elevated concrete boarding platform deck (y = 0.42 m)
+    if (Math.abs(along) <= st.platformLength * 0.5 + 0.14 && out >= 1.38 && out <= st.backEdgeOut + 0.05) {
+      return st.platformTopY;
+    }
+
+    // 2. Smoothly sloped solid wooden back access ramps (y = 0.42 -> 0.06 m)
+    const halfRampW = st.rampWidth * 0.5 + 0.08;
+    if (
+      out > st.backEdgeOut + 0.05 &&
+      out <= st.rampOutEnd + 0.05 &&
+      (Math.abs(along - st.leftRampAlong) <= halfRampW || Math.abs(along - st.rightRampAlong) <= halfRampW)
+    ) {
+      const t = (out - st.backEdgeOut) / (st.rampOutEnd - st.backEdgeOut);
+      return st.platformTopY + (st.apronTopY - st.platformTopY) * Math.min(1, Math.max(0, t));
+    }
+
+    // 3. Flush stone station plaza behind platform (y = 0.06 m)
+    if (Math.abs(along) <= 9.65 && out > st.backEdgeOut + 0.05 && out <= st.backEdgeOut + 4.75) {
+      return st.apronTopY;
+    }
+  }
+  return null;
 }
 
 // Automatically compute every crossing where the railway crosses a pedestrian PATH_ROUTES curve
