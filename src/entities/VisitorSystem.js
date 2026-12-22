@@ -120,7 +120,7 @@ export class VisitorSystem {
 
   isNodeAccessible(node) {
     if (!node) return false;
-    return this.worldState.isZoneUnlocked(getZoneIdForPoint(node.x, node.z));
+    return true;
   }
 
   seedInitialVisitors() {
@@ -312,20 +312,15 @@ export class VisitorSystem {
       (e) =>
         e.active !== false &&
         this.worldState.isEnclosureUnlocked(e.id) &&
-        this.worldState.isZoneUnlocked(getZoneIdForPoint(e.center.x, e.center.z)) &&
         !v.paidEnclosures.has(e.id)
     );
     const shops = this.shopSystem
-      ? this.shopSystem.shops.filter(
-          (s) =>
-            this.worldState.isShopUnlocked(s.spec.id) &&
-            this.worldState.isZoneUnlocked(getZoneIdForPoint(s.spec.center.x, s.spec.center.z))
-        )
+      ? this.shopSystem.shops.filter((s) => this.worldState.isShopUnlocked(s.spec.id))
       : [];
     const unlockedStations = this.trainSystem
       ? this.trainSystem.stations.filter((st) => {
           const tId = st.id === 'east_station' ? 'train_2' : 'train_1';
-          return this.worldState.isTrainUnlocked(tId) && this.worldState.isZoneUnlocked(getZoneIdForPoint(st.platformCenter.x, st.platformCenter.z));
+          return this.worldState.isTrainUnlocked(tId);
         })
       : [];
     const r = Math.random();
@@ -368,13 +363,30 @@ export class VisitorSystem {
       v.mode = 'shop_walk';
       v.isRunning = false;
     } else if (r < 0.90) {
-      // Only pick benches inside currently UNLOCKED zones!
+      // Only pick benches inside Starter Core or right beside an unlocked shop/enclosure!
       const freeBenchIndices = [];
       for (let bi = 0; bi < BENCH_SPOTS.length; bi++) {
         if (this.occupiedBenches.has(bi)) continue;
-        if (this.worldState.isZoneUnlocked(getZoneIdForPoint(BENCH_SPOTS[bi].x, BENCH_SPOTS[bi].z))) {
-          freeBenchIndices.push(bi);
+        const bx = BENCH_SPOTS[bi].x;
+        const bz = BENCH_SPOTS[bi].z;
+        let nearUnlocked = isPointInStarterZone(bx, bz);
+        if (!nearUnlocked) {
+          for (const enc of ENCLOSURE_SPECS) {
+            if (this.worldState.isEnclosureUnlocked(enc.id) && Math.hypot(bx - enc.center.x, bz - enc.center.z) < Math.max(enc.rx, enc.rz) + 8) {
+              nearUnlocked = true;
+              break;
+            }
+          }
         }
+        if (!nearUnlocked && this.shopSystem) {
+          for (const sh of this.shopSystem.shops) {
+            if (this.worldState.isShopUnlocked(sh.spec.id) && Math.hypot(bx - sh.spec.center.x, bz - sh.spec.center.z) < 12) {
+              nearUnlocked = true;
+              break;
+            }
+          }
+        }
+        if (nearUnlocked) freeBenchIndices.push(bi);
       }
       if (freeBenchIndices.length > 0) {
         const idx = freeBenchIndices[Math.floor(Math.random() * freeBenchIndices.length)];
@@ -393,10 +405,13 @@ export class VisitorSystem {
       v.targetEnclosure = null;
       v.route = bfsPath(this.nav.nodes, v.currNode, rabbitNode);
       v.mode = 'explore_poi';
-    } else if (this.worldState.isZoneUnlocked('central_expansion')) {
-      const poi = Math.random() < 0.5 ? this.nav.pois.centralLake : this.nav.pois.washrooms;
+    } else if (this.worldState.getUnlockedEnclosureCount() >= 4) {
+      // Only stroll freely toward unlocked enclosures/shops once several areas are open
+      const safeTarget = shops.length > 0
+        ? this.findNearestNavNode(shops[Math.floor(Math.random() * shops.length)].queueSlots[0].x, shops[Math.floor(Math.random() * shops.length)].queueSlots[0].z)
+        : this.findNearestNavNode(9.5, -50.2);
       v.targetEnclosure = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, poi);
+      v.route = bfsPath(this.nav.nodes, v.currNode, safeTarget);
       v.mode = 'explore_poi';
       v.isRunning = false;
     } else {

@@ -5,7 +5,7 @@ import {
   ellipseDist,
   getTerrainHeight
 } from '../zoo/ZooLayout.js';
-import { ZONE_UNIFORMS, applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
+import { ZONE_UNIFORMS, REVEAL_GLSL_FUNC, applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
 
 export class EnvironmentSystem {
   constructor(scene, textures) {
@@ -129,10 +129,7 @@ export class EnvironmentSystem {
         uNormalMap: { value: this.textures.waterNormal },
         uFogColor: { value: new THREE.Color('#c8dff0') },
         uFogDensity: { value: 0.0022 },
-        uZoneWest: ZONE_UNIFORMS.uZoneWest,
-        uZoneCentral: ZONE_UNIFORMS.uZoneCentral,
-        uZoneEast: ZONE_UNIFORMS.uZoneEast,
-        uZoneSouth: ZONE_UNIFORMS.uZoneSouth
+        uRevealDiscs: ZONE_UNIFORMS.uRevealDiscs
       },
       vertexShader: `
         uniform float uTime;
@@ -158,10 +155,7 @@ export class EnvironmentSystem {
         uniform sampler2D uNormalMap;
         uniform vec3 uFogColor;
         uniform float uFogDensity;
-        uniform float uZoneWest;
-        uniform float uZoneCentral;
-        uniform float uZoneEast;
-        uniform float uZoneSouth;
+        ${REVEAL_GLSL_FUNC}
 
         varying vec3 vWorldPos;
         varying vec2 vUv;
@@ -195,13 +189,8 @@ export class EnvironmentSystem {
           float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
           col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-          // Zone grayscale mask (locked ponds & water holes render monochrome silver-gray!)
-          vec2 _zp = vWorldPos.xz;
-          float _isEast = smoothstep(87.5, 90.5, _zp.x);
-          float _isSouth = (1.0 - _isEast) * smoothstep(99.2, 102.2, _zp.y);
-          float _isWest = (1.0 - _isEast) * (1.0 - _isSouth) * (1.0 - smoothstep(-14.0, -11.0, _zp.x));
-          float _isCentral = (1.0 - _isEast) * (1.0 - _isSouth) * (1.0 - _isWest);
-          float _cf = clamp(_isWest * uZoneWest + _isCentral * uZoneCentral + _isEast * uZoneEast + _isSouth * uZoneSouth, 0.0, 1.0);
+          // Per-attraction tight grayscale mask (locked ponds & water holes render monochrome silver-gray!)
+          float _cf = _zooColorFactor(vWorldPos.xz);
           float _wLum = dot(col, vec3(0.299, 0.587, 0.114));
           col = mix(vec3(mix(0.14, 0.72, _wLum)), col, _cf);
 

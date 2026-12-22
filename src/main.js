@@ -354,20 +354,19 @@ class ZooTycoonApp {
     `;
 
     if (this._ledgerTab === 'zones') {
-      const zoneItems = Object.values(ZONE_PROGRESSION).map((z) => {
-        const unlocked = this.worldState.isZoneUnlocked(z.id);
-        const gate = EXPANSION_GATES.find((g) => g.zoneId === z.id);
-        const hint = gate ? this.directionHint(gate.interactPos.x, gate.interactPos.z) : 'Starter Area';
-        return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
+      const nextShop = this.expansionBounds?.getNextLockedShop();
+      const nextItems = [];
+      if (nextShop) {
+        const uPrice = getShopUnlockPrice(nextShop.id);
+        const hint = this.directionHint(nextShop.collectSpot?.x ?? nextShop.center.x, nextShop.collectSpot?.z ?? nextShop.center.z);
+        nextItems.push(`<div class="ledger-item locked">
           <div>
-            <div class="ledger-item-title">🗺️ ${z.name}</div>
-            <div class="ledger-item-meta">${unlocked
-              ? (z.unlockPrice === 0 ? 'Starter Hub • Always Open' : `Expanded • ${hint}`)
-              : `Unlock ${formatINR(z.unlockPrice)} • Gate ${hint}`}</div>
+            <div class="ledger-item-title">⭐ Next Shop: ${nextShop.name}</div>
+            <div class="ledger-item-meta">${nextShop.type} • Unlock ${formatINR(uPrice)} • ${hint}</div>
           </div>
-          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'OPEN' : 'LOCKED'}</span>
-        </div>`;
-      });
+          <span class="ledger-badge lock">NEXT</span>
+        </div>`);
+      }
       const trainItems = Object.values(TRAIN_PROGRESSION).map((t) => {
         const unlocked = this.worldState.isTrainUnlocked(t.id);
         const st = this.trainSystem.stations.find((s) => s.id === t.stationId);
@@ -383,7 +382,7 @@ class ZooTycoonApp {
           <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'RUNNING' : 'LOCKED'}</span>
         </div>`;
       });
-      listEl.innerHTML = [...zoneItems, ...trainItems].join('');
+      listEl.innerHTML = [...nextItems, ...trainItems].join('');
     } else if (this._ledgerTab === 'enclosures') {
       const items = [...ENCLOSURE_SPECS].sort((a, b) => {
         const ua = this.worldState.isEnclosureUnlocked(a.id) ? 0 : 1;
@@ -750,6 +749,7 @@ class ZooTycoonApp {
         if (spec) this.spawnSpeciesPopulation(spec, enc);
         this.manager.triggerAction('collect', enc.viewingCounter?.boothPos.x ?? this.manager.x, enc.viewingCounter?.boothPos.z ?? this.manager.z);
         this.audio.playCashCollect();
+        this.expansionBounds?.syncZoneStates();
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
@@ -850,10 +850,12 @@ class ZooTycoonApp {
         if (ring) ring.material = this.ringMatGold;
         this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
         this.audio.playCashCollect();
+        this.expansionBounds?.syncZoneStates();
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
-        this.showToast(`🏪 Unlocked ${shop.spec.name}! Staff & products active. Balance: ${formatINR(this.worldState.cash)}`);
+        const nextS = this.expansionBounds?.getNextLockedShop();
+        this.showToast(`🏪 Unlocked ${shop.spec.name}!${nextS ? ` Next cordon moved to ${nextS.name}.` : ''} Balance: ${formatINR(this.worldState.cash)}`);
       }
     });
   }
@@ -1053,7 +1055,7 @@ class ZooTycoonApp {
       document.getElementById('ui-stats').innerHTML = statsHtml;
     }
 
-    const unlockedHtml = `Z ${this.worldState.getUnlockedZoneCount()}/5 • E ${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} • S ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} • T ${this.worldState.getUnlockedTrainCount()}/2`;
+    const unlockedHtml = `E ${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} • S ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} • T ${this.worldState.getUnlockedTrainCount()}/2`;
     if (c.unlocked !== unlockedHtml) {
       c.unlocked = unlockedHtml;
       document.getElementById('ui-unlocked').innerHTML = unlockedHtml;
