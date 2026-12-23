@@ -566,22 +566,20 @@ class ZooTycoonApp {
       };
     }
 
-    // 1. Main Entrance Entry Counter (Entry Fees ONLY)
+    // 1. Main Entrance Entry Counter (only show single "Collect Money" when cash > 0!)
     if (Math.hypot(mx - 1.5, mz - (-76.8)) < 4.5 || Math.hypot(mx - 1.5, mz - (-79.2)) < 4.2) {
       const waiting = this.worldState.ticketCounterCash;
-      return {
-        key: `ticket_${waiting}`,
-        meta: waiting > 0
-          ? `Main Entry Counter (₹100/guest): <b>₹${waiting.toLocaleString()}</b> waiting`
-          : `Main Entry Counter (₹100/guest): <b>₹0</b> waiting`,
-        buttons: waiting > 0
-          ? [{ label: `Collect Entry Fees (₹${waiting.toLocaleString()})`, key: 'E', cls: '', fn: () => this.collectTicketCash() }]
-          : [],
-        primaryAction: waiting > 0 ? () => this.collectTicketCash() : null
-      };
+      if (waiting > 0) {
+        return {
+          key: `ticket_${waiting}`,
+          meta: '',
+          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTicketCash() }],
+          primaryAction: () => this.collectTicketCash()
+        };
+      }
     }
 
-    // 1B. Individual Animal Viewing Counters (LOCKED = Unlock flow, UNLOCKED = Collect/Care flow!)
+    // 1B. Individual Animal Viewing Counters (LOCKED = Unlock, UNLOCKED = ONLY "Collect Money" when INSIDE & cash > 0!)
     for (const enc of ENCLOSURE_SPECS) {
       if (!enc.viewingCounter) continue;
       const vc = enc.viewingCounter;
@@ -591,7 +589,8 @@ class ZooTycoonApp {
       const nearBooth = Math.hypot(mx - vc.boothPos.x, mz - vc.boothPos.z) < 3.8;
       const dk = vc.viewingDeck;
       const nearDeck = dk && Math.abs(mx - dk.x) < dk.w * 0.5 + 1.8 && Math.abs(mz - dk.z) < dk.d * 0.5 + 1.8;
-      if (!nearCollect && !nearBooth && !nearDeck) continue;
+      const insideHere = this.visitorSystem.isManagerAtCounter(this.manager, vc);
+      if (!nearCollect && !nearBooth && !nearDeck && !insideHere) continue;
 
       const unlocked = this.worldState.isEnclosureUnlocked(enc.id);
       if (!unlocked) {
@@ -614,34 +613,17 @@ class ZooTycoonApp {
       }
 
       const waiting = cState.cash;
-      const eCare = this.worldState.getEnclosureCare(enc.id);
-      const gCounts = enc.fenceStyle === 'aquarium'
-        ? this.aquariumSystem.getGenderCountsBySpecies(enc.id)
-        : this.animalSystem.getGenderCountsBySpecies(enc.id);
-      if (nearCollect || nearBooth || waiting > 0) {
-        const queuedHere = this.visitorSystem.countQueuedAtEnclosure(enc.id);
-        const insideHere = this.visitorSystem.isManagerAtCounter(this.manager, vc);
-        const qTag = insideHere
-          ? (queuedHere > 0 ? ` • <b>IN COUNTER</b> • Serving <b>${queuedHere}</b> queued` : ' • <b>IN COUNTER</b>')
-          : (queuedHere > 0 ? ` • Enter left door to serve <b>${queuedHere}</b> queued` : ' • Left door open');
+      if (insideHere && waiting > 0) {
         return {
-          key: `vc_${enc.id}_${waiting}_${queuedHere}_${insideHere ? 1 : 0}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
-          meta: `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ${formatINR(cState.viewingFee)})${qTag}: <b>${formatINR(waiting)}</b> waiting`,
-          buttons: waiting > 0
-            ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
-            : [
-                { label: `Feed ${cState.animalName} (${Math.round(eCare.foodLevel)}%)`, key: 'E', cls: '', fn: () => this.doCareEnclosure(enc, 'feed') },
-                { label: `Clean Habitat (${Math.round(eCare.cleanliness)}%)`, key: 'B', cls: 'teal', fn: () => this.doCareEnclosure(enc, 'clean') }
-              ],
-          primaryAction: waiting > 0
-            ? () => this.collectEnclosureCash(enc.id)
-            : () => this.doCareEnclosure(enc, 'feed'),
-          secondaryAction: waiting === 0 ? () => this.doCareEnclosure(enc, 'clean') : null
+          key: `vc_${enc.id}_${waiting}`,
+          meta: '',
+          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }],
+          primaryAction: () => this.collectEnclosureCash(enc.id)
         };
       }
     }
 
-    // 1C. Individual Shop Cash Registers (LOCKED = Unlock flow, UNLOCKED = Collect flow!)
+    // 1C. Individual Shop Cash Registers (LOCKED = Unlock, UNLOCKED = ONLY "Collect Money" when INSIDE & cash > 0!)
     for (const shop of this.shopSystem.shops) {
       const sState = this.worldState.shopCounters[shop.spec.id];
       if (!sState) continue;
@@ -670,21 +652,17 @@ class ZooTycoonApp {
       }
 
       const waiting = sState.cash;
-      const queuedHere = this.visitorSystem.countQueuedAtShop(shop.spec.id);
-      const qTag = insideHere
-        ? (queuedHere > 0 ? ` • <b>IN COUNTER</b> • Serving <b>${queuedHere}</b> queued` : ' • <b>IN COUNTER</b>')
-        : (queuedHere > 0 ? ` • Enter left door to serve <b>${queuedHere}</b> queued` : ' • Left door open');
-      return {
-        key: `shop_${shop.spec.id}_${waiting}_${queuedHere}_${insideHere ? 1 : 0}`,
-        meta: `${sState.name} (${sState.type} • ${sState.salesCount} sold)${qTag}: <b>${formatINR(waiting)}</b> waiting`,
-        buttons: waiting > 0
-          ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }]
-          : [],
-        primaryAction: waiting > 0 ? () => this.collectShopCash(shop) : null
-      };
+      if (insideHere && waiting > 0) {
+        return {
+          key: `shop_${shop.spec.id}_${waiting}`,
+          meta: '',
+          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }],
+          primaryAction: () => this.collectShopCash(shop)
+        };
+      }
     }
 
-    // 1D. Separate Safari Train Station Ticket Counters (LOCKED = Unlock Train 1/2, UNLOCKED = Collect cash!)
+    // 1D. Separate Safari Train Station Ticket Counters (LOCKED = Unlock, UNLOCKED = ONLY "Collect Money" when cash > 0!)
     for (const st of this.trainSystem.stations) {
       const tState = this.worldState.trainCounters[st.id];
       if (!tState) continue;
@@ -713,15 +691,14 @@ class ZooTycoonApp {
       }
 
       const waiting = tState.cash;
-      const riders = this.trainSystem.getPassengerCount();
-      return {
-        key: `train_${st.id}_${waiting}_${riders}`,
-        meta: `${st.name} (Ticket ${formatINR(tState.ticketPrice)} • ${tState.ticketsSold} sold • ${riders} riding): <b>${formatINR(waiting)}</b> waiting`,
-        buttons: waiting > 0
-          ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTrainCash(st) }]
-          : [],
-        primaryAction: waiting > 0 ? () => this.collectTrainCash(st) : null
-      };
+      if (waiting > 0) {
+        return {
+          key: `train_${st.id}_${waiting}`,
+          meta: '',
+          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTrainCash(st) }],
+          primaryAction: () => this.collectTrainCash(st)
+        };
+      }
     }
 
     // 2. Rabbit Water Bowl (inside Fluffy Rabbit Meadow)
@@ -776,19 +753,6 @@ class ZooTycoonApp {
           { label: 'Add Rabbit (₹350)', key: 'E', cls: '', fn: () => this.doBuyRabbit(rabbitSpec) }
         ],
         primaryAction: () => this.doBuyRabbit(rabbitSpec)
-      };
-    }
-
-    // 6. Greet Nearby Visitor
-    const nearGuest = this.visitorSystem.findNearestVisitor(mx, mz, 2.5);
-    if (nearGuest) {
-      return {
-        key: `guest_${nearGuest.id}`,
-        meta: `Visitor <b>${nearGuest.name}</b> • Happiness <b>${nearGuest.happiness}%</b>`,
-        buttons: [
-          { label: `Greet ${nearGuest.name}`, key: 'E', cls: 'teal', fn: () => this.doGreetVisitor(nearGuest) }
-        ],
-        primaryAction: () => this.doGreetVisitor(nearGuest)
       };
     }
 
@@ -1100,7 +1064,8 @@ class ZooTycoonApp {
     if (this.lastPromptKey === zone.key) return;
     this.lastPromptKey = zone.key;
 
-    metaEl.innerHTML = zone.meta;
+    metaEl.innerHTML = zone.meta || '';
+    metaEl.style.display = zone.meta ? '' : 'none';
     btnsEl.innerHTML = '';
     for (const b of zone.buttons) {
       const btn = document.createElement('button');
