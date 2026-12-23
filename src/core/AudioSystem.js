@@ -29,6 +29,16 @@ export class AudioSystem {
     this.activeCashSrc = null;
     this.activeCashAudio = null;
     this.activeCashTimer = null;
+
+    // Uploaded Bengal Tiger proximity roar/growl (plays when unlocked & customer or organizer is near cage)
+    this.tigerSoundUrl = './sounds/tiger-roar.mp3';
+    this.tigerBuffer = null;
+    this.tigerLoadPromise = null;
+    this.activeTigerSrc = null;
+    this.activeTigerGain = null;
+    this.activeTigerAudio = null;
+    this.tigerSoundTimer = 0.25;
+    this.tigerWasNear = false;
   }
 
   init() {
@@ -101,6 +111,36 @@ export class AudioSystem {
     this.noiseBuffer = noiseBuffer;
     this.initialized = true;
     this.loadCashCollectSound();
+    this.loadTigerSound();
+  }
+
+  loadTigerSound() {
+    if (this.tigerBuffer || this.tigerLoadPromise || !this.ctx) return this.tigerLoadPromise;
+    this.tigerLoadPromise = fetch(this.tigerSoundUrl)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then((buf) => {
+        if (buf) this.tigerBuffer = buf;
+        return buf;
+      })
+      .catch(() => null);
+    return this.tigerLoadPromise;
+  }
+
+  stopActiveTigerSound() {
+    if (this.activeTigerSrc) {
+      try { this.activeTigerSrc.stop(); } catch {}
+      try { this.activeTigerSrc.disconnect(); } catch {}
+      this.activeTigerSrc = null;
+    }
+    this.activeTigerGain = null;
+    if (this.activeTigerAudio) {
+      try {
+        this.activeTigerAudio.pause();
+        this.activeTigerAudio.currentTime = 0;
+      } catch {}
+      this.activeTigerAudio = null;
+    }
   }
 
   loadCashCollectSound() {
@@ -144,7 +184,10 @@ export class AudioSystem {
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.muted) this.stopActiveCashSound();
+    if (this.muted) {
+      this.stopActiveCashSound();
+      this.stopActiveTigerSound();
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
     }
@@ -216,6 +259,87 @@ export class AudioSystem {
         this.playUnderwaterBubbles(atten);
         this.bubbleTimer = 1.4 + Math.random() * 2.1;
       }
+    }
+
+    // 6. Bengal Tiger cage proximity roar/growl (when unlocked & customer OR organizer is around cage)
+    const tigerUnlocked = Boolean(context.tigerUnlocked);
+    const tigerDist = context.tigerDist ?? 999;
+    const tigerVisitorNear = Boolean(context.tigerVisitorNear);
+    const tigerNear = tigerUnlocked && (tigerVisitorNear || tigerDist < 34);
+
+    // Real-time spatial attenuation for organizer distance (soft distant volume if only a customer is near!)
+    const targetTigerVol = !tigerUnlocked
+      ? 0
+      : tigerDist <= 22
+        ? 0.78
+        : tigerDist < 52
+          ? Math.max(0.2, 0.78 * (1 - (tigerDist - 22) / 30))
+          : tigerVisitorNear
+            ? 0.18
+            : 0;
+
+    if (this.activeTigerGain && this.ctx) {
+      this.activeTigerGain.gain.setTargetAtTime(targetTigerVol, now, 0.2);
+    } else if (this.activeTigerAudio) {
+      this.activeTigerAudio.volume = targetTigerVol;
+    }
+
+    if (tigerNear) {
+      if (!this.tigerWasNear) {
+        this.tigerWasNear = true;
+        // Play promptly when organizer or a customer enters Tiger cage area (if not already roaring!)
+        if (!this.activeTigerSrc && !this.activeTigerAudio) {
+          this.tigerSoundTimer = Math.min(this.tigerSoundTimer, 0.35);
+        }
+      }
+      this.tigerSoundTimer -= dt;
+      if (this.tigerSoundTimer <= 0 && !this.activeTigerSrc && !this.activeTigerAudio) {
+        this.playTigerRoar(targetTigerVol);
+        this.tigerSoundTimer = 14 + Math.random() * 8;
+      }
+    } else {
+      this.tigerWasNear = false;
+      this.tigerSoundTimer = 0.35;
+    }
+  }
+
+  playTigerRoar(volume = 0.7) {
+    if (this.muted || volume <= 0.01) return;
+    if (!this.initialized) this.init();
+    if (this.activeTigerSrc || this.activeTigerAudio) return;
+
+    if (this.ctx && this.tigerBuffer && this.masterGain) {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.tigerBuffer;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      this.activeTigerSrc = src;
+      this.activeTigerGain = gain;
+      src.onended = () => {
+        if (this.activeTigerSrc === src) {
+          this.activeTigerSrc = null;
+          this.activeTigerGain = null;
+        }
+      };
+      src.start(now, 0);
+      return;
+    }
+
+    this.loadTigerSound();
+    if (typeof Audio !== 'undefined') {
+      const el = new Audio(this.tigerSoundUrl);
+      el.currentTime = 0;
+      el.volume = Math.min(1, Math.max(0.05, volume));
+      this.activeTigerAudio = el;
+      el.onended = () => {
+        if (this.activeTigerAudio === el) this.activeTigerAudio = null;
+      };
+      el.play().catch(() => {
+        if (this.activeTigerAudio === el) this.activeTigerAudio = null;
+      });
     }
   }
 

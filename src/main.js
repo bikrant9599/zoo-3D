@@ -1171,9 +1171,11 @@ class ZooTycoonApp {
     updateZoneColorTransitions(rawDt, this.worldState, false);
     this.expansionBounds?.update(rawDt);
 
-    // Spatial audio context (nearby crowd, excited kids, rabbit meadow proximity)
+    // Spatial audio context (nearby crowd, excited kids, rabbit meadow, aquarium & tiger cage proximity)
     let nearbyVisitors = 0;
     let happyChildNear = false;
+    let tigerVisitorNear = false;
+    const tigerUnlocked = this.worldState.isEnclosureUnlocked('tiger');
     for (let i = 0; i < this.visitorSystem.visitors.length; i++) {
       const v = this.visitorSystem.visitors[i];
       const d = Math.hypot(v.x - this.manager.x, v.z - this.manager.z);
@@ -1183,10 +1185,16 @@ class ZooTycoonApp {
           happyChildNear = true;
         }
       }
+      if (tigerUnlocked && !tigerVisitorNear && v.mode !== 'train_riding') {
+        if (Math.hypot(v.x - 64, v.z - (-42)) < 28) {
+          tigerVisitorNear = true;
+        }
+      }
     }
     const rabbitDist = Math.hypot(this.manager.x - 26, this.manager.z - (-63));
     const aquariumDist = Math.hypot(this.manager.x - 97, this.manager.z - 48);
-    this.audio.update(rawDt, { nearbyVisitors, happyChildNear, rabbitDist, aquariumDist });
+    const tigerDist = Math.hypot(this.manager.x - 64, this.manager.z - (-42));
+    this.audio.update(rawDt, { nearbyVisitors, happyChildNear, rabbitDist, aquariumDist, tigerUnlocked, tigerDist, tigerVisitorNear });
 
     if (simDt > 0) {
       this.animalSystem.update(simDt, this.worldState.timeOfDay, this.manager);
