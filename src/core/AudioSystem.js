@@ -344,21 +344,86 @@ export class AudioSystem {
     osc.stop(now + 0.065);
   }
 
+  // Pure Money-Theme Collection Sound: cash-drawer latch + crisp bill rustle + classic "Cha-Ching!" bell + cascading coin clinks!
   playCashCollect() {
     if (!this.initialized || this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
-    [880, 1174.66, 1567.98].forEach((freq, idx) => {
-      const t = now + idx * 0.065;
+
+    // 1. Crisp mechanical cash-register drawer snap
+    if (this.noiseBuffer) {
+      const snap = this.ctx.createBufferSource();
+      snap.buffer = this.noiseBuffer;
+      const snapFilter = this.ctx.createBiquadFilter();
+      snapFilter.type = 'bandpass';
+      snapFilter.frequency.value = 2600;
+      snapFilter.Q.value = 3.2;
+      const snapGain = this.ctx.createGain();
+      snapGain.gain.setValueAtTime(0.001, now);
+      snapGain.gain.linearRampToValueAtTime(0.22, now + 0.008);
+      snapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+      snap.connect(snapFilter);
+      snapFilter.connect(snapGain);
+      snapGain.connect(this.masterGain);
+      snap.start(now);
+      snap.stop(now + 0.06);
+
+      // 2. Crisp paper banknote count/flutter rustle
+      const rustle = this.ctx.createBufferSource();
+      rustle.buffer = this.noiseBuffer;
+      const rFilter = this.ctx.createBiquadFilter();
+      rFilter.type = 'highpass';
+      rFilter.frequency.value = 3400;
+      const rGain = this.ctx.createGain();
+      rGain.gain.setValueAtTime(0.001, now + 0.03);
+      rGain.gain.linearRampToValueAtTime(0.085, now + 0.065);
+      rGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+      rustle.connect(rFilter);
+      rFilter.connect(rGain);
+      rGain.connect(this.masterGain);
+      rustle.start(now + 0.03);
+      rustle.stop(now + 0.17);
+    }
+
+    // 3. Classic bright brass cash-register bell "CHA-CHING!" (metallic overtones)
+    const bellTime = now + 0.045;
+    const bellPartials = [
+      { freq: 1396.9, amp: 0.14, decay: 0.42 }, // bright brass fundamental
+      { freq: 2793.8, amp: 0.09, decay: 0.34 }, // octave ring
+      { freq: 4186.0, amp: 0.06, decay: 0.25 }, // crisp shimmer
+      { freq: 5274.0, amp: 0.035, decay: 0.18 } // metallic strike sparkle
+    ];
+    for (const p of bellPartials) {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.11, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, bellTime);
+      gain.gain.setValueAtTime(0.001, bellTime);
+      gain.gain.linearRampToValueAtTime(p.amp, bellTime + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, bellTime + p.decay);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(bellTime);
+      osc.stop(bellTime + p.decay + 0.02);
+    }
+
+    // 4. Sparkling metallic coin clinks cascading into the till
+    const coinTimes = [0.11, 0.155, 0.195, 0.24, 0.295];
+    const coinFreqs = [3520, 4186, 3951, 4698, 5274];
+    coinTimes.forEach((off, idx) => {
+      const t = now + off;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const f = coinFreqs[idx];
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.03, t + 0.06);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.065 - idx * 0.007, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
       osc.connect(gain);
       gain.connect(this.masterGain);
       osc.start(t);
-      osc.stop(t + 0.26);
+      osc.stop(t + 0.12);
     });
   }
 

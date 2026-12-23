@@ -106,7 +106,141 @@ export class VisitorSystem {
     this._crowdActors = [];
     this._frameTick = 0;
 
+    // Organizer-presence payment & queue patience rules (applied to ALL 10 shops & ALL 45 cage counters!)
+    this.organizerShopRadius = 5.2;
+    this.organizerCounterRadius = 5.4;
+    this.queuePatienceLimit = 18.0; // Seconds waiting without Organizer before turning ANGRY
+    this.angryLeaveLimit = 10.0;    // Seconds after becoming angry before customer leaves without paying!
+    this.angryToastCooldown = 0;
+    this.onAngryEvent = null;       // Optional callback({ type: 'angry'|'left', visitor, counterName })
+    this._angryMats = null;
+    this._waitMat = null;
+
     this.seedInitialVisitors();
+  }
+
+  getAngrySpriteMat(secsLeft) {
+    if (!this._angryMats) {
+      this._angryMats = [];
+      for (let s = 0; s <= 10; s++) {
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 96;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.94)';
+        ctx.beginPath();
+        ctx.roundRect(6, 6, 116, 72, 20);
+        ctx.fill();
+        ctx.strokeStyle = '#fecaca';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 34px Outfit, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`😡 ${s}s`, 64, 54);
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        this._angryMats.push(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      }
+    }
+    const idx = Math.max(0, Math.min(10, Math.ceil(secsLeft)));
+    return this._angryMats[idx];
+  }
+
+  ensureAngrySprite(v) {
+    if (!v.angrySprite) {
+      const sp = new THREE.Sprite(this.getAngrySpriteMat(10));
+      sp.scale.set(1.05, 0.78, 1);
+      sp.position.set(0, v.rig.isChild ? 1.85 : 2.28, 0);
+      sp.visible = false;
+      v.rig.root.add(sp);
+      v.angrySprite = sp;
+    }
+    return v.angrySprite;
+  }
+
+  calmVisitor(v) {
+    v.queueWaitTime = 0;
+    v.isAngry = false;
+    v.angryTimer = 0;
+    if (v.angrySprite) v.angrySprite.visible = false;
+  }
+
+  isManagerAtShop(manager, shop) {
+    if (!manager || !shop) return false;
+    return (
+      Math.hypot(manager.x - shop.serviceSpot.x, manager.z - shop.serviceSpot.z) <= this.organizerShopRadius ||
+      Math.hypot(manager.x - shop.collectSpot.x, manager.z - shop.collectSpot.z) <= this.organizerShopRadius
+    );
+  }
+
+  isManagerAtCounter(manager, vc) {
+    if (!manager || !vc) return false;
+    return (
+      Math.hypot(manager.x - vc.boothPos.x, manager.z - vc.boothPos.z) <= this.organizerCounterRadius ||
+      Math.hypot(manager.x - vc.managerCollectPos.x, manager.z - vc.managerCollectPos.z) <= this.organizerCounterRadius
+    );
+  }
+
+  // Shared patience -> angry -> leave-after-10s state machine for every Shop & Cage Counter!
+  // Returns true if the visitor stayed in queue, false if they gave up and left angry.
+  tickQueuePatience(v, dt, isBeingServed, counterName) {
+    if (isBeingServed) {
+      this.calmVisitor(v);
+      return true;
+    }
+
+    if (!v.isAngry) {
+      v.queueWaitTime += dt;
+      if (v.queueWaitTime >= this.queuePatienceLimit) {
+        v.isAngry = true;
+        v.angryTimer = this.angryLeaveLimit;
+        v.happiness = Math.max(15, v.happiness - 18);
+        const sp = this.ensureAngrySprite(v);
+        sp.material = this.getAngrySpriteMat(v.angryTimer);
+        sp.visible = true;
+        if (this.onAngryEvent && this.angryToastCooldown <= 0) {
+          this.angryToastCooldown = 6.0;
+          this.onAngryEvent({ type: 'angry', visitor: v, counterName });
+        }
+      }
+      return true;
+    }
+
+    // Angry countdown -> after 10 seconds, leave the counter without paying!
+    v.angryTimer -= dt;
+    const sp = this.ensureAngrySprite(v);
+    sp.material = this.getAngrySpriteMat(v.angryTimer);
+    sp.visible = true;
+
+    if (v.angryTimer <= 0) {
+      this.calmVisitor(v);
+      v.happiness = Math.max(10, v.happiness - 12);
+      if (this.onAngryEvent && this.angryToastCooldown <= 0) {
+        this.angryToastCooldown = 5.0;
+        this.onAngryEvent({ type: 'left', visitor: v, counterName });
+      }
+      return false;
+    }
+    return true;
+  }
+
+  countQueuedAtShop(shopId) {
+    let n = 0;
+    for (let i = 0; i < this.visitors.length; i++) {
+      const v = this.visitors[i];
+      if ((v.mode === 'shop_queue' || v.mode === 'shop_paying') && v.targetShop?.spec?.id === shopId) n++;
+    }
+    return n;
+  }
+
+  countQueuedAtEnclosure(encId) {
+    let n = 0;
+    for (let i = 0; i < this.visitors.length; i++) {
+      const v = this.visitors[i];
+      if ((v.mode === 'vc_queue' || v.mode === 'vc_paying') && v.targetEnclosure?.id === encId) n++;
+    }
+    return n;
   }
 
   refreshTargetPopulation() {
@@ -241,6 +375,10 @@ export class VisitorSystem {
       hasPaidEntry: mode !== 'parking' && mode !== 'queue' && mode !== 'paying',
       paidEnclosures: new Set(),
       payTimer: 0,
+      queueWaitTime: 0,
+      isAngry: false,
+      angryTimer: 0,
+      angrySprite: null,
       currNode: this.nav.pois.gateExit,
       route: [],
       targetEnclosure: null,
@@ -529,6 +667,7 @@ export class VisitorSystem {
     }
 
     // Continuous crowd inflow from parking lot along central walkway
+    if (this.angryToastCooldown > 0) this.angryToastCooldown -= dt;
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.visitors.length < this.maxVisitors && parkingCount < 6) {
       const startX = (Math.random() - 0.5) * 2.8;
@@ -954,12 +1093,14 @@ export class VisitorSystem {
         const shop = v.targetShop;
         if (!shop || !this.worldState.isShopUnlocked(shop.spec.id)) {
           if (shop && shopOccupied[shop.spec.id]) shopOccupied[shop.spec.id].delete(v.shopSlotIdx);
+          this.calmVisitor(v);
           v.shopSlotIdx = -1;
           v.targetShop = null;
           this.assignNextZooDestination(v);
         } else {
           const slot = shop.queueSlots[v.shopSlotIdx];
           const dist = Math.hypot(slot.x - v.x, slot.z - v.z);
+          const managerHere = this.isManagerAtShop(manager, shop);
           if (dist > 0.28) {
             targetMoveSpeed = v.baseSpeed * 1.15;
             this.steerMove(v, slot.x, slot.z, targetMoveSpeed, dt, false);
@@ -970,31 +1111,60 @@ export class VisitorSystem {
                 occ.delete(v.shopSlotIdx);
                 v.shopSlotIdx += 1;
                 occ.add(v.shopSlotIdx);
+              } else if (!this.tickQueuePatience(v, dt, false, shop.spec.name)) {
+                occ.delete(v.shopSlotIdx);
+                v.shopSlotIdx = -1;
+                v.targetShop = null;
+                this.assignNextZooDestination(v);
               }
             } else {
               v.mode = 'shop_paying';
-              v.payTimer = 0.65;
+              v.payTimer = 0.55;
+            }
+          }
+          // Even front-row moving/waiting guests turn angry if Organizer stays away too long!
+          if (dist <= 0.28 && v.mode === 'shop_queue' && v.shopSlotIdx === shop.queueSlots.length - 1) {
+            if (!this.tickQueuePatience(v, dt, managerHere, shop.spec.name)) {
+              if (shopOccupied[shop.spec.id]) shopOccupied[shop.spec.id].delete(v.shopSlotIdx);
+              v.shopSlotIdx = -1;
+              v.targetShop = null;
+              this.assignNextZooDestination(v);
             }
           }
         }
       } else if (v.mode === 'shop_paying') {
         const shop = v.targetShop;
-        if (!shop) {
+        if (!shop || !this.worldState.isShopUnlocked(shop.spec.id)) {
+          if (shop && shopOccupied[shop.spec.id]) shopOccupied[shop.spec.id].delete(v.shopSlotIdx);
+          this.calmVisitor(v);
+          v.shopSlotIdx = -1;
+          v.targetShop = null;
           this.assignNextZooDestination(v);
         } else {
           const faceShop = Math.atan2(shop.spec.center.x - v.x, shop.spec.center.z - v.z);
           const diff = Math.atan2(Math.sin(faceShop - v.yaw), Math.cos(faceShop - v.yaw));
           v.yaw += diff * Math.min(1, dt * 8);
-          v.payTimer -= dt;
-          if (v.payTimer <= 0) {
-            // Shop purchase money stays strictly inside THAT shop's register until Manager collects it!
-            this.worldState.recordShopPurchase(shop.spec.id);
+
+          // STRICT RULE: Customer ONLY pays when the Organizer (Manager) is physically at this shop counter!
+          const managerHere = this.isManagerAtShop(manager, shop);
+          if (!this.tickQueuePatience(v, dt, managerHere, shop.spec.name)) {
             if (shopOccupied[shop.spec.id]) shopOccupied[shop.spec.id].delete(v.shopSlotIdx);
             v.shopSlotIdx = -1;
-            v.carriedProp = shop.spec.propType;
-            v.happiness = Math.min(100, v.happiness + 5);
             v.targetShop = null;
             this.assignNextZooDestination(v);
+          } else if (managerHere) {
+            v.payTimer -= dt;
+            if (v.payTimer <= 0) {
+              // Shop purchase money goes strictly into THAT shop's growing 3D cash pile until collected!
+              this.worldState.recordShopPurchase(shop.spec.id);
+              if (shopOccupied[shop.spec.id]) shopOccupied[shop.spec.id].delete(v.shopSlotIdx);
+              this.calmVisitor(v);
+              v.shopSlotIdx = -1;
+              v.carriedProp = shop.spec.propType;
+              v.happiness = Math.min(100, v.happiness + 5);
+              v.targetShop = null;
+              this.assignNextZooDestination(v);
+            }
           }
         }
       } else if (v.mode === 'vc_queue') {
@@ -1002,6 +1172,7 @@ export class VisitorSystem {
         const vc = enc?.viewingCounter;
         if (!vc || !this.worldState.isEnclosureUnlocked(enc.id)) {
           if (enc && vcOccupied[enc.id]) vcOccupied[enc.id].delete(v.vcSlotIdx);
+          this.calmVisitor(v);
           v.vcSlotIdx = -1;
           this.assignNextZooDestination(v);
         } else {
@@ -1022,6 +1193,12 @@ export class VisitorSystem {
                 const desiredYaw = Math.atan2(nextS.x - v.x, nextS.z - v.z);
                 const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
                 v.yaw += diff * Math.min(1, dt * 7);
+                if (!this.tickQueuePatience(v, dt, false, `${enc.shortName || enc.name} Counter`)) {
+                  occ.delete(v.vcSlotIdx);
+                  v.vcSlotIdx = -1;
+                  v.targetEnclosure = null;
+                  this.assignNextZooDestination(v);
+                }
               }
             } else {
               v.mode = 'vc_paying';
@@ -1032,26 +1209,40 @@ export class VisitorSystem {
       } else if (v.mode === 'vc_paying') {
         const enc = v.targetEnclosure;
         const vc = enc?.viewingCounter;
-        if (!vc) {
+        if (!vc || !this.worldState.isEnclosureUnlocked(enc.id)) {
+          if (enc && vcOccupied[enc.id]) vcOccupied[enc.id].delete(v.vcSlotIdx);
+          this.calmVisitor(v);
+          v.vcSlotIdx = -1;
           this.assignNextZooDestination(v);
         } else {
           // Face the viewing counter booth
           const faceBooth = Math.atan2(vc.boothPos.x - v.x, vc.boothPos.z - v.z);
           const diff = Math.atan2(Math.sin(faceBooth - v.yaw), Math.cos(faceBooth - v.yaw));
           v.yaw += diff * Math.min(1, dt * 8);
-          v.payTimer -= dt;
-          if (v.payTimer <= 0) {
-            // Animal Viewing Fee ONLY paid here, once per animal enclosure, stored at this counter!
-            if (!v.paidEnclosures.has(enc.id)) {
-              this.worldState.recordViewingPayment(enc.id);
-              v.paidEnclosures.add(enc.id);
-            }
+
+          // STRICT RULE: Customer ONLY pays when the Organizer (Manager) is physically at this cage counter!
+          const managerHere = this.isManagerAtCounter(manager, vc);
+          if (!this.tickQueuePatience(v, dt, managerHere, `${enc.shortName || enc.name} Counter`)) {
             if (vcOccupied[enc.id]) vcOccupied[enc.id].delete(v.vcSlotIdx);
             v.vcSlotIdx = -1;
+            v.targetEnclosure = null;
+            this.assignNextZooDestination(v);
+          } else if (managerHere) {
+            v.payTimer -= dt;
+            if (v.payTimer <= 0) {
+              // Animal Viewing Fee ONLY paid here, once per animal enclosure, stored in growing 3D cash box!
+              if (!v.paidEnclosures.has(enc.id)) {
+                this.worldState.recordViewingPayment(enc.id);
+                v.paidEnclosures.add(enc.id);
+              }
+              if (vcOccupied[enc.id]) vcOccupied[enc.id].delete(v.vcSlotIdx);
+              this.calmVisitor(v);
+              v.vcSlotIdx = -1;
 
-            // Step into a dedicated unoccupied standing spot in the designated viewing area (kids prefer front row!)
-            if (!this.assignViewingSpot(v, enc, vcViewOccupied)) {
-              this.assignNextZooDestination(v);
+              // Step into a dedicated unoccupied standing spot in the designated viewing area (kids prefer front row!)
+              if (!this.assignViewingSpot(v, enc, vcViewOccupied)) {
+                this.assignNextZooDestination(v);
+              }
             }
           }
         }
@@ -1693,6 +1884,20 @@ export class VisitorSystem {
         const holdAmt = 0.45 + sip * 0.55;
         armRX = THREE.MathUtils.lerp(armRX, -0.58 - sip * 0.45, holdAmt);
         elbowRX = THREE.MathUtils.lerp(elbowRX, -1.05 - sip * 0.55, holdAmt);
+      }
+    }
+
+    // Annoyed waiting pose when angry (impatient head shake + subtle foot tap & arms out!)
+    if (v.isAngry) {
+      const angT = now * 0.011 + v.idlePhase;
+      armLX = THREE.MathUtils.lerp(armLX, -0.35 + Math.sin(angT) * 0.14, 0.85);
+      armRX = THREE.MathUtils.lerp(armRX, -0.35 - Math.sin(angT) * 0.14, 0.85);
+      elbowLX = THREE.MathUtils.lerp(elbowLX, -1.2, 0.85);
+      elbowRX = THREE.MathUtils.lerp(elbowRX, -1.2, 0.85);
+      pelvisY += Math.abs(Math.sin(angT * 0.7)) * 0.025;
+      spineY = THREE.MathUtils.lerp(spineY, Math.sin(angT * 1.4) * 0.12, 0.7);
+      if (v.angrySprite) {
+        v.angrySprite.position.y = (v.rig.isChild ? 1.85 : 2.28) + Math.sin(angT) * 0.05;
       }
     }
 

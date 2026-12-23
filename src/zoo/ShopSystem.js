@@ -4,6 +4,7 @@ import { getTerrainHeight, nearestRoadPoint, registerPavedApron } from './ZooLay
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR, getShopUnlockPrice } from '../data/ProgressionConfig.js';
+import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -188,17 +189,10 @@ export class ShopSystem {
     frontGlass.position.set(0, 2.38, d * 0.5 - 0.05);
     grp.add(frontGlass);
 
-    // Physical Cash Stacks on Counter + Floating Cash Badge Sprite
-    const billMat = this.mats.bill;
-    const stacks = [];
-    for (let i = 0; i < 4; i++) {
-      const st = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.26), billMat);
-      st.position.set(0.25 + i * 0.18, 1.36, d * 0.5 - 0.05);
-      st.visible = false;
-      st.userData.dynamic = true;
-      grp.add(st);
-      stacks.push(st);
-    }
+    // Dedicated 3D Growing Money Section ("CASH BOX") right on the shop counter ledge!
+    const moneyTray = createMoneyTray({ width: Math.min(1.38, w * 0.34), depth: 0.56 });
+    moneyTray.root.position.set(w * 0.24, 1.31, d * 0.5 - 0.12);
+    grp.add(moneyTray.root);
 
     const canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -317,7 +311,7 @@ export class ShopSystem {
       queueSlots,
       collectSpot,
       serviceSpot,
-      stacks,
+      moneyTray,
       canvas,
       ctx,
       tex,
@@ -353,10 +347,7 @@ export class ShopSystem {
     for (const shop of this.shops) {
       const state = this.worldState.shopCounters[shop.spec.id];
       const amount = state ? state.cash : 0;
-      const stackCount = Math.min(4, Math.ceil(amount / 180));
-      shop.stacks.forEach((s, idx) => {
-        s.visible = idx < stackCount;
-      });
+      updateMoneyTray(shop.moneyTray, amount, shop.spec.itemPrice || 100);
       shop.sprite.visible = amount > 0;
       if (shop.lastVal === amount) continue;
       shop.lastVal = amount;

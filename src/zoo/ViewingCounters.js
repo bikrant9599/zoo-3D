@@ -3,6 +3,7 @@ import { ENCLOSURE_SPECS, distToCurvedRoads, nearestRoadPoint, registerPavedApro
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR } from '../data/ProgressionConfig.js';
+import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942', line3 = '') {
   const c = document.createElement('canvas');
@@ -171,18 +172,10 @@ export class ViewingCounterSystem {
       booth.add(strut);
     }
 
-    // Physical Cash Tray & Stacks on counter ledge
-    const billMat = this.mats.bill;
-    const stacks = [];
-    for (let i = 0; i < 4; i++) {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.28), billMat);
-      s.position.set(-0.26 + i * 0.17, 1.26, 0.72);
-      s.castShadow = false;
-      s.visible = false;
-      s.userData.dynamic = true;
-      booth.add(s);
-      stacks.push(s);
-    }
+    // Dedicated 3D Growing Money Section ("CASH BOX") right on the viewing counter ledge!
+    const moneyTray = createMoneyTray({ width: 0.96, depth: 0.42 });
+    moneyTray.root.position.set(0.38, 1.21, 0.72);
+    booth.add(moneyTray.root);
 
     // Floating live uncollected cash sprite
     const canvas = document.createElement('canvas');
@@ -474,7 +467,7 @@ export class ViewingCounterSystem {
       spec,
       vc,
       signMat,
-      stacks,
+      moneyTray,
       canvas,
       ctx,
       tex,
@@ -513,10 +506,7 @@ export class ViewingCounterSystem {
     for (const [id, vis] of this.counters.entries()) {
       const state = this.worldState.enclosureCounters[id];
       const amount = state ? state.cash : 0;
-      const stackCount = Math.min(4, Math.ceil(amount / 100));
-      vis.stacks.forEach((s, i) => {
-        s.visible = i < stackCount;
-      });
+      updateMoneyTray(vis.moneyTray, amount, state?.viewingFee || 300);
       vis.sprite.visible = amount > 0;
       if (vis.lastVal === amount) continue;
       vis.lastVal = amount;

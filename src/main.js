@@ -103,6 +103,13 @@ class ZooTycoonApp {
     this.buildWorldInteractionRings();
     this.applyProgressionState();
     this.visitorSystem = new VisitorSystem(this.scene, this.worldState, this.collisionWorld, this.shopSystem, this.trainSystem, this.expansionBounds);
+    this.visitorSystem.onAngryEvent = ({ type, visitor, counterName }) => {
+      if (type === 'angry') {
+        this.showToast(`😡 ${visitor.name} is angry waiting at ${counterName}! Serve in 10s or they leave!`);
+      } else {
+        this.showToast(`🚶 ${visitor.name} got tired of waiting and left ${counterName} without paying.`);
+      }
+    };
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.manager.trainSystem = this.trainSystem;
     this.manager.expansionBounds = this.expansionBounds;
@@ -558,9 +565,11 @@ class ZooTycoonApp {
         ? this.aquariumSystem.getGenderCountsBySpecies(enc.id)
         : this.animalSystem.getGenderCountsBySpecies(enc.id);
       if (nearCollect || nearBooth || waiting > 0) {
+        const queuedHere = this.visitorSystem.countQueuedAtEnclosure(enc.id);
+        const qTag = queuedHere > 0 ? ` • Serving <b>${queuedHere}</b> queued` : '';
         return {
-          key: `vc_${enc.id}_${waiting}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
-          meta: `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ${formatINR(cState.viewingFee)}): <b>${formatINR(waiting)}</b> waiting`,
+          key: `vc_${enc.id}_${waiting}_${queuedHere}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
+          meta: `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ${formatINR(cState.viewingFee)})${qTag}: <b>${formatINR(waiting)}</b> waiting`,
           buttons: waiting > 0
             ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
             : [
@@ -603,9 +612,11 @@ class ZooTycoonApp {
       }
 
       const waiting = sState.cash;
+      const queuedHere = this.visitorSystem.countQueuedAtShop(shop.spec.id);
+      const qTag = queuedHere > 0 ? ` • Serving <b>${queuedHere}</b> queued` : '';
       return {
-        key: `shop_${shop.spec.id}_${waiting}`,
-        meta: `${sState.name} (${sState.type} • ${sState.salesCount} sold): <b>${formatINR(waiting)}</b> waiting`,
+        key: `shop_${shop.spec.id}_${waiting}_${queuedHere}`,
+        meta: `${sState.name} (${sState.type} • ${sState.salesCount} sold)${qTag}: <b>${formatINR(waiting)}</b> waiting`,
         buttons: waiting > 0
           ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }]
           : [],
