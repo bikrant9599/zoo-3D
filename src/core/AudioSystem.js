@@ -59,6 +59,16 @@ export class AudioSystem {
     this.activeElephantAudio = null;
     this.elephantSoundTimer = 0.25;
     this.elephantWasNear = false;
+
+    // Uploaded Reticulated Giraffe proximity vocalization (plays when unlocked & customer or organizer is near cage)
+    this.giraffeSoundUrl = './sounds/giraffe-sound.mp3';
+    this.giraffeBuffer = null;
+    this.giraffeLoadPromise = null;
+    this.activeGiraffeSrc = null;
+    this.activeGiraffeGain = null;
+    this.activeGiraffeAudio = null;
+    this.giraffeSoundTimer = 0.25;
+    this.giraffeWasNear = false;
   }
 
   init() {
@@ -134,6 +144,36 @@ export class AudioSystem {
     this.loadTigerSound();
     this.loadLionSound();
     this.loadElephantSound();
+    this.loadGiraffeSound();
+  }
+
+  loadGiraffeSound() {
+    if (this.giraffeBuffer || this.giraffeLoadPromise || !this.ctx) return this.giraffeLoadPromise;
+    this.giraffeLoadPromise = fetch(this.giraffeSoundUrl)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then((buf) => {
+        if (buf) this.giraffeBuffer = buf;
+        return buf;
+      })
+      .catch(() => null);
+    return this.giraffeLoadPromise;
+  }
+
+  stopActiveGiraffeSound() {
+    if (this.activeGiraffeSrc) {
+      try { this.activeGiraffeSrc.stop(); } catch {}
+      try { this.activeGiraffeSrc.disconnect(); } catch {}
+      this.activeGiraffeSrc = null;
+    }
+    this.activeGiraffeGain = null;
+    if (this.activeGiraffeAudio) {
+      try {
+        this.activeGiraffeAudio.pause();
+        this.activeGiraffeAudio.currentTime = 0;
+      } catch {}
+      this.activeGiraffeAudio = null;
+    }
   }
 
   loadElephantSound() {
@@ -269,6 +309,7 @@ export class AudioSystem {
       this.stopActiveTigerSound();
       this.stopActiveLionSound();
       this.stopActiveElephantSound();
+      this.stopActiveGiraffeSound();
     }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
@@ -460,6 +501,85 @@ export class AudioSystem {
     } else {
       this.elephantWasNear = false;
       this.elephantSoundTimer = 0.35;
+    }
+
+    // 9. Acacia Giraffe Reserve proximity sound (unlocked & customer OR organizer near cage)
+    const giraffeUnlocked = Boolean(context.giraffeUnlocked);
+    const giraffeDist = context.giraffeDist ?? 999;
+    const giraffeVisitorNear = Boolean(context.giraffeVisitorNear);
+    const giraffeNear = giraffeUnlocked && (giraffeVisitorNear || giraffeDist < 32);
+
+    const targetGiraffeVol = !giraffeUnlocked
+      ? 0
+      : giraffeDist <= 21
+        ? 0.72
+        : giraffeDist < 50
+          ? Math.max(0.18, 0.72 * (1 - (giraffeDist - 21) / 29))
+          : giraffeVisitorNear
+            ? 0.16
+            : 0;
+
+    if (this.activeGiraffeGain && this.ctx) {
+      this.activeGiraffeGain.gain.setTargetAtTime(targetGiraffeVol, now, 0.2);
+    } else if (this.activeGiraffeAudio) {
+      this.activeGiraffeAudio.volume = targetGiraffeVol;
+    }
+
+    if (giraffeNear) {
+      if (!this.giraffeWasNear) {
+        this.giraffeWasNear = true;
+        if (!this.activeGiraffeSrc && !this.activeGiraffeAudio) {
+          this.giraffeSoundTimer = Math.min(this.giraffeSoundTimer, 0.35);
+        }
+      }
+      this.giraffeSoundTimer -= dt;
+      if (this.giraffeSoundTimer <= 0 && !this.activeGiraffeSrc && !this.activeGiraffeAudio) {
+        this.playGiraffeSound(targetGiraffeVol);
+        this.giraffeSoundTimer = 16 + Math.random() * 8;
+      }
+    } else {
+      this.giraffeWasNear = false;
+      this.giraffeSoundTimer = 0.35;
+    }
+  }
+
+  playGiraffeSound(volume = 0.65) {
+    if (this.muted || volume <= 0.01) return;
+    if (!this.initialized) this.init();
+    if (this.activeGiraffeSrc || this.activeGiraffeAudio) return;
+
+    if (this.ctx && this.giraffeBuffer && this.masterGain) {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.giraffeBuffer;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      this.activeGiraffeSrc = src;
+      this.activeGiraffeGain = gain;
+      src.onended = () => {
+        if (this.activeGiraffeSrc === src) {
+          this.activeGiraffeSrc = null;
+          this.activeGiraffeGain = null;
+        }
+      };
+      src.start(now, 0);
+      return;
+    }
+
+    this.loadGiraffeSound();
+    if (typeof Audio !== 'undefined') {
+      const el = new Audio(this.giraffeSoundUrl);
+      el.currentTime = 0;
+      el.volume = Math.min(1, Math.max(0.05, volume));
+      this.activeGiraffeAudio = el;
+      el.onended = () => {
+        if (this.activeGiraffeAudio === el) this.activeGiraffeAudio = null;
+      };
+      el.play().catch(() => {
+        if (this.activeGiraffeAudio === el) this.activeGiraffeAudio = null;
+      });
     }
   }
 
