@@ -166,20 +166,35 @@ export class VisitorSystem {
     if (v.angrySprite) v.angrySprite.visible = false;
   }
 
+  // STRICT RULE: Organizer must be physically INSIDE the shop behind the counter (via open left -X doorway)!
   isManagerAtShop(manager, shop) {
     if (!manager || !shop) return false;
+    const dx = manager.x - shop.spec.center.x;
+    const dz = manager.z - shop.spec.center.z;
+    const c = Math.cos(shop.spec.rotY || 0);
+    const s = Math.sin(shop.spec.rotY || 0);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
     return (
-      Math.hypot(manager.x - shop.serviceSpot.x, manager.z - shop.serviceSpot.z) <= this.organizerShopRadius ||
-      Math.hypot(manager.x - shop.collectSpot.x, manager.z - shop.collectSpot.z) <= this.organizerShopRadius
+      lx >= -shop.spec.w * 0.5 - 0.22 &&
+      lx <= shop.spec.w * 0.5 - 0.05 &&
+      lz >= -shop.spec.d * 0.5 + 0.05 &&
+      lz <= shop.spec.d * 0.5 - 0.20
     );
   }
 
+  // STRICT RULE: Organizer must be physically INSIDE the viewing booth (via open left -X doorway)!
   isManagerAtCounter(manager, vc) {
     if (!manager || !vc) return false;
-    return (
-      Math.hypot(manager.x - vc.boothPos.x, manager.z - vc.boothPos.z) <= this.organizerCounterRadius ||
-      Math.hypot(manager.x - vc.managerCollectPos.x, manager.z - vc.managerCollectPos.z) <= this.organizerCounterRadius
-    );
+    const dx = manager.x - vc.boothPos.x;
+    const dz = manager.z - vc.boothPos.z;
+    const c = Math.cos(vc.boothYaw || 0);
+    const s = Math.sin(vc.boothYaw || 0);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    const hw = vc.boothHalfW ?? 1.0;
+    const hd = vc.boothHalfD ?? 0.8;
+    return lx >= -hw - 0.18 && lx <= hw - 0.04 && lz >= -hd + 0.04 && lz <= hd - 0.04;
   }
 
   // Shared patience -> angry -> leave-after-10s state machine for every Shop & Cage Counter!

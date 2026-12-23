@@ -58,6 +58,7 @@ export class ShopSystem {
       wood: new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b472d', roughness: 0.84 }),
       stone: new THREE.MeshStandardMaterial({ map: this.textures.concrete, color: '#8a8e92', roughness: 0.88 }),
       innerFloor: new THREE.MeshStandardMaterial({ color: '#4c3e32', roughness: 0.9 }),
+      doorMat: new THREE.MeshStandardMaterial({ color: '#1f513c', roughness: 0.85 }),
       glass: new THREE.MeshStandardMaterial({ color: '#cfeef9', transparent: true, opacity: 0.34, roughness: 0.08, depthWrite: false }),
       skin: new THREE.MeshStandardMaterial({ color: '#d89f78', roughness: 0.65 }),
       reg: new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.4 }),
@@ -116,13 +117,29 @@ export class ShopSystem {
     backWall.receiveShadow = true;
     grp.add(backWall);
 
-    for (const s of [-1, 1]) {
-      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, d), wallMat);
-      sideWall.position.set(s * (w * 0.5 - 0.11), h * 0.5 + 0.16, 0);
-      sideWall.castShadow = true;
-      sideWall.receiveShadow = true;
-      grp.add(sideWall);
+    // Right (+X) wall closed; LEFT (-X) side is a wide OPEN walk-in doorway for the Organizer!
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, d), wallMat);
+    rightWall.position.set(w * 0.5 - 0.11, h * 0.5 + 0.16, 0);
+    rightWall.castShadow = true;
+    rightWall.receiveShadow = true;
+    grp.add(rightWall);
+
+    // Structural front/rear pillars + overhead lintel framing the OPEN left (-X) doorway
+    for (const pz of [-d * 0.5 + 0.11, d * 0.5 - 0.11]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, 0.22), wallMat);
+      post.position.set(-w * 0.5 + 0.11, h * 0.5 + 0.16, pz);
+      post.castShadow = true;
+      grp.add(post);
     }
+    const leftLintel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, d), wallMat);
+    leftLintel.position.set(-w * 0.5 + 0.11, h - 0.05, 0);
+    grp.add(leftLintel);
+
+    // Welcome threshold mat at left doorway so entrance is unmistakably readable
+    const doorMat = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, Math.max(1.2, d - 0.9)), this.mats.doorMat);
+    doorMat.position.set(-w * 0.5 - 0.14, 0.16, 0);
+    doorMat.receiveShadow = true;
+    grp.add(doorMat);
 
     // Interior Dark Flooring
     const innerFloor = new THREE.Mesh(
@@ -165,7 +182,7 @@ export class ShopSystem {
     const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 8), accentMat);
     visor.position.y = 1.71;
     staff.add(visor);
-    staff.position.set(0, 0.16, 0.18);
+    staff.position.set(w * 0.25, 0.16, 0.18);
     grp.add(staff);
     this.staffMeshes.push(staff);
 
@@ -292,14 +309,25 @@ export class ShopSystem {
       registerPavedApron((apronWorld.x + roadPt.x) * 0.5, (apronWorld.z + roadPt.z) * 0.5, 1.65, (connLen + 1.2) * 0.5, connYaw);
     }
 
-    if (this.collisionWorld && this.collisionWorld.extraAABBs) {
-      this.collisionWorld.extraAABBs.push({
-        id: `shop_${spec.id}`,
-        cx: spec.center.x,
-        cz: spec.center.z,
-        hw: Math.abs(Math.cos(spec.rotY)) * (w * 0.5) + Math.abs(Math.sin(spec.rotY)) * (d * 0.5) + 0.1,
-        hd: Math.abs(Math.sin(spec.rotY)) * (w * 0.5) + Math.abs(Math.cos(spec.rotY)) * (d * 0.5) + 0.1
-      });
+    // Register 3 thin rotated OBB walls (Front Counter, Back Wall, Right Wall) — LEFT (-X) doorway is OPEN!
+    if (this.collisionWorld && this.collisionWorld.extraOBBs) {
+      const cosY = Math.cos(spec.rotY);
+      const sinY = Math.sin(spec.rotY);
+      const addWallOBB = (id, lx, lz, hw, hd) => {
+        this.collisionWorld.extraOBBs.push({
+          id,
+          cx: spec.center.x + lx * cosY + lz * sinY,
+          cz: spec.center.z - lx * sinY + lz * cosY,
+          hw,
+          hd,
+          cos: cosY,
+          sin: sinY,
+          boundR: Math.hypot(hw, hd)
+        });
+      };
+      addWallOBB(`shop_front_${spec.id}`, 0, d * 0.5 - 0.25, w * 0.5, 0.30);
+      addWallOBB(`shop_back_${spec.id}`, 0, -d * 0.5 + 0.11, w * 0.5, 0.14);
+      addWallOBB(`shop_right_${spec.id}`, w * 0.5 - 0.11, 0, 0.14, d * 0.5);
     }
 
     this.shops.push({

@@ -119,6 +119,33 @@ function resolveAABB(pos, radius, box) {
   }
 }
 
+function resolveOBB(pos, radius, seg) {
+  const dx = pos.x - seg.cx;
+  const dz = pos.z - seg.cz;
+  const c = seg.cos;
+  const s = seg.sin;
+  let lx = dx * c - dz * s;
+  let lz = dx * s + dz * c;
+  const minX = -seg.hw - radius;
+  const maxX = seg.hw + radius;
+  const minZ = -seg.hd - radius;
+  const maxZ = seg.hd + radius;
+
+  if (lx > minX && lx < maxX && lz > minZ && lz < maxZ) {
+    const dl = lx - minX;
+    const dr = maxX - lx;
+    const dt = lz - minZ;
+    const db = maxZ - lz;
+    const m = Math.min(dl, dr, dt, db);
+    if (m === dl) lx = minX;
+    else if (m === dr) lx = maxX;
+    else if (m === dt) lz = minZ;
+    else lz = maxZ;
+    pos.x = seg.cx + lx * c + lz * s;
+    pos.z = seg.cz - lx * s + lz * c;
+  }
+}
+
 function resolveCircle(pos, radius, c) {
   const dx = pos.x - c.x;
   const dz = pos.z - c.z;
@@ -135,7 +162,8 @@ export class CollisionWorld {
   constructor() {
     this.cellSize = 2.4;
     this.grid = new Map();
-    this.extraAABBs = []; // Populated dynamically by ViewingCounterSystem
+    this.extraAABBs = []; // Populated dynamically by ViewingCounterSystem / ShopSystem
+    this.extraOBBs = [];  // Thin oriented wall segments (allows open left walk-in booths & shops!)
     this._tmpPos = { x: 0, z: 0 };
 
     // Pre-bin static circles into an 8m spatial grid for O(1) lookups at 500+ visitors!
@@ -178,6 +206,13 @@ export class CollisionWorld {
       const box = this.extraAABBs[i];
       if (Math.abs(pos.x - box.cx) < box.hw + radius && Math.abs(pos.z - box.cz) < box.hd + radius) {
         resolveAABB(pos, radius, box);
+      }
+    }
+    for (let i = 0; i < this.extraOBBs.length; i++) {
+      const seg = this.extraOBBs[i];
+      const maxSpan = seg.boundR + radius;
+      if (Math.abs(pos.x - seg.cx) < maxSpan && Math.abs(pos.z - seg.cz) < maxSpan) {
+        resolveOBB(pos, radius, seg);
       }
     }
 

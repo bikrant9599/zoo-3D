@@ -73,6 +73,7 @@ export class ViewingCounterSystem {
       rope: new THREE.MeshStandardMaterial({ color: '#e3a634', roughness: 0.5 }),
       bill: new THREE.MeshStandardMaterial({ color: '#3fa35b', roughness: 0.5 }),
       frame: new THREE.MeshStandardMaterial({ color: '#1c2026', roughness: 0.55, metalness: 0.4 }),
+      doorMat: new THREE.MeshStandardMaterial({ color: '#1f513c', roughness: 0.85 }),
       pad: new THREE.MeshStandardMaterial({ map: this.textures.pathColor, roughness: 0.88 })
     };
 
@@ -100,47 +101,89 @@ export class ViewingCounterSystem {
     const postMat = this.mats.post;
     const ropeMat = this.mats.rope;
 
-    // 1. 3D Timber & Glass Viewing Kiosk
+    // 1. Hollow Walk-In Timber & Glass Viewing Kiosk (LEFT / -X side 100% OPEN for Organizer!)
     const bx = vc.boothPos.x;
     const bz = vc.boothPos.z;
+    const boothW = 2.0;
+    const boothD = 1.6;
+    const wallT = 0.10;
     const booth = new THREE.Group();
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.15, 1.3), woodMat);
-    base.position.y = 0.58;
-    base.castShadow = true;
-    base.receiveShadow = true;
-    booth.add(base);
+    // Solid booth floor slab + subtle emerald walk-in threshold mat at open LEFT (-X) doorway
+    const boothFloor = new THREE.Mesh(new THREE.BoxGeometry(boothW, 0.08, boothD), this.mats.pad);
+    boothFloor.position.set(0, 0.02, 0);
+    boothFloor.receiveShadow = true;
+    booth.add(boothFloor);
 
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.1, 1.2), glassMat);
-    upper.position.y = 1.68;
-    booth.add(upper);
+    const thresholdMat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.035, boothD - 0.34), this.mats.doorMat);
+    thresholdMat.position.set(-boothW * 0.5 - 0.12, 0.02, 0);
+    thresholdMat.receiveShadow = true;
+    booth.add(thresholdMat);
 
-    // Corner timber pillars
-    for (const px of [-0.82, 0.82]) {
-      for (const pz of [-0.56, 0.56]) {
-        const col = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 0.12), woodMat);
-        col.position.set(px, 1.72, pz);
-        col.castShadow = false;
+    // Front (+Z) waist wall — leaves upper window clear for serving customers
+    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(boothW, 1.12, wallT), woodMat);
+    frontWall.position.set(0, 0.58, boothD * 0.5 - wallT * 0.5);
+    frontWall.castShadow = true;
+    frontWall.receiveShadow = true;
+    booth.add(frontWall);
+
+    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(boothW - 0.24, 1.05, 0.04), glassMat);
+    frontGlass.position.set(0, 1.68, boothD * 0.5 - wallT * 0.5);
+    booth.add(frontGlass);
+
+    // Back (-Z) full waist wall + upper glass window
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(boothW, 1.12, wallT), woodMat);
+    backWall.position.set(0, 0.58, -boothD * 0.5 + wallT * 0.5);
+    backWall.castShadow = true;
+    backWall.receiveShadow = true;
+    booth.add(backWall);
+
+    const backGlass = new THREE.Mesh(new THREE.BoxGeometry(boothW - 0.24, 1.05, 0.04), glassMat);
+    backGlass.position.set(0, 1.68, -boothD * 0.5 + wallT * 0.5);
+    booth.add(backGlass);
+
+    // Right (+X) closed waist wall + upper glass window (LEFT -X side stays COMPLETELY OPEN!)
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, 1.12, boothD - wallT * 2), woodMat);
+    rightWall.position.set(boothW * 0.5 - wallT * 0.5, 0.58, 0);
+    rightWall.castShadow = true;
+    rightWall.receiveShadow = true;
+    booth.add(rightWall);
+
+    const rightGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.05, boothD - 0.28), glassMat);
+    rightGlass.position.set(boothW * 0.5 - wallT * 0.5, 1.68, 0);
+    booth.add(rightGlass);
+
+    // Full-height corner timber pillars (supports roof cleanly around the open LEFT doorway!)
+    for (const px of [-boothW * 0.5 + 0.06, boothW * 0.5 - 0.06]) {
+      for (const pz of [-boothD * 0.5 + 0.06, boothD * 0.5 - 0.06]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.28, 0.12), woodMat);
+        col.position.set(px, 1.16, pz);
+        col.castShadow = true;
         booth.add(col);
       }
     }
 
-    // Counter ledge facing south (+Z)
-    const ledge = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.45), trimMat);
-    ledge.position.set(0, 1.16, 0.72);
+    // Open LEFT (-X) doorway lintel header beam so roof is framed & doorway reads clearly
+    const leftHeader = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.18, boothD), woodMat);
+    leftHeader.position.set(-boothW * 0.5 + 0.06, 2.19, 0);
+    booth.add(leftHeader);
+
+    // Counter ledge facing road (+Z)
+    const ledge = new THREE.Mesh(new THREE.BoxGeometry(boothW + 0.12, 0.1, 0.44), trimMat);
+    ledge.position.set(0, 1.16, boothD * 0.5 + 0.04);
     ledge.castShadow = false;
     booth.add(ledge);
 
-    // Proper Rectangular Hip Roof (rotateY baked BEFORE scaling so eaves sit squarely at maxZ = 0.83m!)
+    // Proper Rectangular Hip Roof (rotateY baked BEFORE scaling so eaves sit squarely at maxZ = 0.96m!)
     const roofGeo = new THREE.ConeGeometry(1.0, 0.95, 4);
     roofGeo.rotateY(Math.PI / 4);
-    roofGeo.scale(2.18 * Math.SQRT1_2, 1.0, 1.66 * Math.SQRT1_2);
+    roofGeo.scale(2.38 * Math.SQRT1_2, 1.0, 1.92 * Math.SQRT1_2);
     const roof = new THREE.Mesh(roofGeo, roofMat);
     roof.position.set(0, 2.755, 0); // minY = 2.28m resting flush on top of corner pillars!
     roof.castShadow = true;
     booth.add(roof);
 
-    // Visible Payment Signboard mounted cleanly IN FRONT of roof eaves (z=1.08m > roof maxZ=0.83m!)
+    // Visible Payment Signboard mounted cleanly IN FRONT of roof eaves (z=1.20m > roof maxZ=0.96m!)
     const isUnlocked = this.worldState.isEnclosureUnlocked(spec.id);
     const signTex = isUnlocked
       ? makeCounterSignTexture(
@@ -160,21 +203,21 @@ export class ViewingCounterSystem {
     const sign = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.86, 0.12), [
       this.mats.frame, this.mats.frame, this.mats.frame, this.mats.frame, signMat, signMat
     ]);
-    sign.position.set(0, 2.42, 1.08);
+    sign.position.set(0, 2.42, 1.20);
     sign.userData.dynamic = true;
     sign.userData.noGrayscale = true;
     booth.add(sign);
 
     // Steel mounting struts tying signboard cleanly back to front roof pillars
-    for (const sx of [-0.82, 0.82]) {
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.52), this.mats.frame);
-      strut.position.set(sx, 2.34, 0.82);
+    for (const sx of [-0.88, 0.88]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.56), this.mats.frame);
+      strut.position.set(sx, 2.34, 0.90);
       booth.add(strut);
     }
 
-    // Dedicated 3D Growing Money Section ("CASH BOX") right on the viewing counter ledge!
+    // Dedicated 3D Growing Green-Note Money Section ("CASH BOX") right on the viewing counter ledge!
     const moneyTray = createMoneyTray({ width: 0.96, depth: 0.42 });
-    moneyTray.root.position.set(0.38, 1.21, 0.72);
+    moneyTray.root.position.set(0.42, 1.21, boothD * 0.5 + 0.04);
     booth.add(moneyTray.root);
 
     // Floating live uncollected cash sprite
@@ -186,7 +229,7 @@ export class ViewingCounterSystem {
     tex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
     sprite.scale.set(2.3, 0.86, 1);
-    sprite.position.set(0, 3.82, 0.35);
+    sprite.position.set(0, 3.82, 0.42);
     sprite.visible = false;
     booth.add(sprite);
 
@@ -196,6 +239,11 @@ export class ViewingCounterSystem {
     booth.position.set(bx, 0.04, bz);
     booth.rotation.y = boothYaw;
     grp.add(booth);
+
+    // Save exact local-space booth orientation & size for VisitorSystem inside-counter payment check!
+    vc.boothYaw = boothYaw;
+    vc.boothHalfW = boothW * 0.5;
+    vc.boothHalfD = boothD * 0.5;
 
     // 1B. Continuous Paved Stone Connector linking Booth & Queue Bay cleanly to the Road
     const connMidX = (bx + roadPt.x) * 0.5;
@@ -450,15 +498,25 @@ export class ViewingCounterSystem {
       }
     }
 
-    // 4. Register static booth collider in CollisionWorld (compact core clear of 1.55m service window)
-    if (this.collisionWorld && this.collisionWorld.extraAABBs) {
-      this.collisionWorld.extraAABBs.push({
-        id: `vc_booth_${spec.id}`,
-        cx: bx,
-        cz: bz,
-        hw: 0.76,
-        hd: 0.76
-      });
+    // 4. Register 3 thin rotated OBB wall segments (Front, Back, Right) — LEFT (-X) side stays OPEN!
+    if (this.collisionWorld && this.collisionWorld.extraOBBs) {
+      const cosY = Math.cos(boothYaw);
+      const sinY = Math.sin(boothYaw);
+      const addWallOBB = (id, lx, lz, hw, hd) => {
+        this.collisionWorld.extraOBBs.push({
+          id,
+          cx: bx + lx * cosY + lz * sinY,
+          cz: bz - lx * sinY + lz * cosY,
+          hw,
+          hd,
+          cos: cosY,
+          sin: sinY,
+          boundR: Math.hypot(hw, hd)
+        });
+      };
+      addWallOBB(`vc_front_${spec.id}`, 0, boothD * 0.5 - 0.05, boothW * 0.5, 0.07);
+      addWallOBB(`vc_back_${spec.id}`, 0, -boothD * 0.5 + 0.05, boothW * 0.5, 0.07);
+      addWallOBB(`vc_right_${spec.id}`, boothW * 0.5 - 0.05, 0, 0.07, boothD * 0.5);
     }
 
     this.rootGroup.add(grp);

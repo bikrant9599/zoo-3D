@@ -566,9 +566,12 @@ class ZooTycoonApp {
         : this.animalSystem.getGenderCountsBySpecies(enc.id);
       if (nearCollect || nearBooth || waiting > 0) {
         const queuedHere = this.visitorSystem.countQueuedAtEnclosure(enc.id);
-        const qTag = queuedHere > 0 ? ` • Serving <b>${queuedHere}</b> queued` : '';
+        const insideHere = this.visitorSystem.isManagerAtCounter(this.manager, vc);
+        const qTag = insideHere
+          ? (queuedHere > 0 ? ` • <b>IN COUNTER</b> • Serving <b>${queuedHere}</b> queued` : ' • <b>IN COUNTER</b>')
+          : (queuedHere > 0 ? ` • Enter left door to serve <b>${queuedHere}</b> queued` : ' • Left door open');
         return {
-          key: `vc_${enc.id}_${waiting}_${queuedHere}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
+          key: `vc_${enc.id}_${waiting}_${queuedHere}_${insideHere ? 1 : 0}_${Math.round(eCare.foodLevel)}_${Math.round(eCare.cleanliness)}`,
           meta: `${cState.counterName} (${gCounts.M}♂/${gCounts.F}♀ • Fee ${formatINR(cState.viewingFee)})${qTag}: <b>${formatINR(waiting)}</b> waiting`,
           buttons: waiting > 0
             ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }]
@@ -590,7 +593,8 @@ class ZooTycoonApp {
       if (!sState) continue;
       const nearCollect = Math.hypot(mx - shop.collectSpot.x, mz - shop.collectSpot.z) < 3.6;
       const nearService = Math.hypot(mx - shop.serviceSpot.x, mz - shop.serviceSpot.z) < 3.8;
-      if (!nearCollect && !nearService) continue;
+      const insideHere = this.visitorSystem.isManagerAtShop(this.manager, shop);
+      if (!nearCollect && !nearService && !insideHere) continue;
 
       const unlocked = this.worldState.isShopUnlocked(shop.spec.id);
       if (!unlocked) {
@@ -613,9 +617,11 @@ class ZooTycoonApp {
 
       const waiting = sState.cash;
       const queuedHere = this.visitorSystem.countQueuedAtShop(shop.spec.id);
-      const qTag = queuedHere > 0 ? ` • Serving <b>${queuedHere}</b> queued` : '';
+      const qTag = insideHere
+        ? (queuedHere > 0 ? ` • <b>IN COUNTER</b> • Serving <b>${queuedHere}</b> queued` : ' • <b>IN COUNTER</b>')
+        : (queuedHere > 0 ? ` • Enter left door to serve <b>${queuedHere}</b> queued` : ' • Left door open');
       return {
-        key: `shop_${shop.spec.id}_${waiting}_${queuedHere}`,
+        key: `shop_${shop.spec.id}_${waiting}_${queuedHere}_${insideHere ? 1 : 0}`,
         meta: `${sState.name} (${sState.type} • ${sState.salesCount} sold)${qTag}: <b>${formatINR(waiting)}</b> waiting`,
         buttons: waiting > 0
           ? [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }]
@@ -902,48 +908,29 @@ class ZooTycoonApp {
     });
   }
 
-  openCollectConfirmModal(counterLabel, amount, onExecute) {
-    if (amount <= 0) return;
-    const bal = this.worldState.cash;
-    this.openConfirmModal({
-      title: `Collect Cash — ${counterLabel}`,
-      rows: [
-        { label: 'Available at Counter', value: formatINR(amount), cls: 'gold' },
-        { label: 'Current Zoo Balance', value: formatINR(bal) },
-        { label: 'New Available Balance', value: formatINR(bal + amount), cls: 'green' }
-      ],
-      okLabel: `Confirm Collect (${formatINR(amount)})`,
-      onConfirm: onExecute
-    });
-  }
-
+  // ONE-click instant cash collection (NO confirmation modal!) — atomic double-collect guard preserved.
   collectTicketCash() {
-    const waiting = this.worldState.ticketCounterCash;
-    if (waiting <= 0) return;
-    this.openCollectConfirmModal('Main Zoo Entry Counter', waiting, () => {
-      const amt = this.worldState.collectTicketCounter();
-      if (amt <= 0) return;
-      this.manager.triggerAction('collect', 1.5, -77.7);
-      this.audio.playCashCollect();
-      this.lastPromptKey = '';
-      if (this._ledgerOpen) this.renderLedger();
-      this.showToast(`💵 Collected ${formatINR(amt)} in Zoo Entry Fees!`);
-    });
+    const amt = this.worldState.collectTicketCounter();
+    if (amt <= 0) return;
+    this.manager.triggerAction('collect', 1.5, -77.7);
+    this.audio.playCashCollect();
+    this.worldState.save();
+    this.lastPromptKey = '';
+    if (this._ledgerOpen) this.renderLedger();
+    this.showToast(`💵 Collected ${formatINR(amt)} in Zoo Entry Fees!`);
   }
 
   collectEnclosureCash(enclosureId) {
     const cState = this.worldState.enclosureCounters[enclosureId];
-    if (!cState || cState.cash <= 0) return;
-    this.openCollectConfirmModal(cState.counterName, cState.cash, () => {
-      const amt = this.worldState.collectEnclosureCounter(enclosureId);
-      if (amt <= 0) return;
-      const vis = this.viewingCounters.counters.get(enclosureId);
-      this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
-      this.audio.playCashCollect();
-      this.lastPromptKey = '';
-      if (this._ledgerOpen) this.renderLedger();
-      this.showToast(`💵 Collected ${formatINR(amt)} from ${cState.counterName}!`);
-    });
+    const amt = this.worldState.collectEnclosureCounter(enclosureId);
+    if (amt <= 0) return;
+    const vis = this.viewingCounters.counters.get(enclosureId);
+    this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
+    this.audio.playCashCollect();
+    this.worldState.save();
+    this.lastPromptKey = '';
+    if (this._ledgerOpen) this.renderLedger();
+    this.showToast(`💵 Collected ${formatINR(amt)} from ${cState?.counterName || 'Counter'}!`);
   }
 
   doFeedRabbits() {
@@ -992,30 +979,26 @@ class ZooTycoonApp {
 
   collectShopCash(shop) {
     const sState = this.worldState.shopCounters[shop.spec.id];
-    if (!sState || sState.cash <= 0) return;
-    this.openCollectConfirmModal(sState.name, sState.cash, () => {
-      const amt = this.worldState.collectShopCounter(shop.spec.id);
-      if (amt <= 0) return;
-      this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
-      this.audio.playCashCollect();
-      this.lastPromptKey = '';
-      if (this._ledgerOpen) this.renderLedger();
-      this.showToast(`🏪 Collected ${formatINR(amt)} from ${sState.name}!`);
-    });
+    const amt = this.worldState.collectShopCounter(shop.spec.id);
+    if (amt <= 0) return;
+    this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
+    this.audio.playCashCollect();
+    this.worldState.save();
+    this.lastPromptKey = '';
+    if (this._ledgerOpen) this.renderLedger();
+    this.showToast(`🏪 Collected ${formatINR(amt)} from ${sState?.name || 'Shop'}!`);
   }
 
   collectTrainCash(station) {
     const tState = this.worldState.trainCounters[station.id];
-    if (!tState || tState.cash <= 0) return;
-    this.openCollectConfirmModal(tState.name, tState.cash, () => {
-      const amt = this.worldState.collectTrainCounter(station.id);
-      if (amt <= 0) return;
-      this.manager.triggerAction('collect', station.boothPos.x, station.boothPos.z);
-      this.audio.playCashCollect();
-      this.lastPromptKey = '';
-      if (this._ledgerOpen) this.renderLedger();
-      this.showToast(`🚂 Collected ${formatINR(amt)} in Train Tickets from ${tState.name}!`);
-    });
+    const amt = this.worldState.collectTrainCounter(station.id);
+    if (amt <= 0) return;
+    this.manager.triggerAction('collect', station.boothPos.x, station.boothPos.z);
+    this.audio.playCashCollect();
+    this.worldState.save();
+    this.lastPromptKey = '';
+    if (this._ledgerOpen) this.renderLedger();
+    this.showToast(`🚂 Collected ${formatINR(amt)} in Train Tickets from ${tState?.name || 'Station'}!`);
   }
 
   doBuyRabbit(rabbitSpec) {
