@@ -39,6 +39,16 @@ export class AudioSystem {
     this.activeTigerAudio = null;
     this.tigerSoundTimer = 0.25;
     this.tigerWasNear = false;
+
+    // Uploaded African Lion proximity roar (plays when unlocked & customer or organizer is near cage)
+    this.lionSoundUrl = './sounds/lion-roar.mp3';
+    this.lionBuffer = null;
+    this.lionLoadPromise = null;
+    this.activeLionSrc = null;
+    this.activeLionGain = null;
+    this.activeLionAudio = null;
+    this.lionSoundTimer = 0.25;
+    this.lionWasNear = false;
   }
 
   init() {
@@ -112,6 +122,36 @@ export class AudioSystem {
     this.initialized = true;
     this.loadCashCollectSound();
     this.loadTigerSound();
+    this.loadLionSound();
+  }
+
+  loadLionSound() {
+    if (this.lionBuffer || this.lionLoadPromise || !this.ctx) return this.lionLoadPromise;
+    this.lionLoadPromise = fetch(this.lionSoundUrl)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then((buf) => {
+        if (buf) this.lionBuffer = buf;
+        return buf;
+      })
+      .catch(() => null);
+    return this.lionLoadPromise;
+  }
+
+  stopActiveLionSound() {
+    if (this.activeLionSrc) {
+      try { this.activeLionSrc.stop(); } catch {}
+      try { this.activeLionSrc.disconnect(); } catch {}
+      this.activeLionSrc = null;
+    }
+    this.activeLionGain = null;
+    if (this.activeLionAudio) {
+      try {
+        this.activeLionAudio.pause();
+        this.activeLionAudio.currentTime = 0;
+      } catch {}
+      this.activeLionAudio = null;
+    }
   }
 
   loadTigerSound() {
@@ -187,6 +227,7 @@ export class AudioSystem {
     if (this.muted) {
       this.stopActiveCashSound();
       this.stopActiveTigerSound();
+      this.stopActiveLionSound();
     }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
@@ -300,6 +341,85 @@ export class AudioSystem {
     } else {
       this.tigerWasNear = false;
       this.tigerSoundTimer = 0.35;
+    }
+
+    // 7. African Lion cage proximity roar (when unlocked & customer OR organizer is around cage)
+    const lionUnlocked = Boolean(context.lionUnlocked);
+    const lionDist = context.lionDist ?? 999;
+    const lionVisitorNear = Boolean(context.lionVisitorNear);
+    const lionNear = lionUnlocked && (lionVisitorNear || lionDist < 34);
+
+    const targetLionVol = !lionUnlocked
+      ? 0
+      : lionDist <= 22
+        ? 0.78
+        : lionDist < 52
+          ? Math.max(0.2, 0.78 * (1 - (lionDist - 22) / 30))
+          : lionVisitorNear
+            ? 0.18
+            : 0;
+
+    if (this.activeLionGain && this.ctx) {
+      this.activeLionGain.gain.setTargetAtTime(targetLionVol, now, 0.2);
+    } else if (this.activeLionAudio) {
+      this.activeLionAudio.volume = targetLionVol;
+    }
+
+    if (lionNear) {
+      if (!this.lionWasNear) {
+        this.lionWasNear = true;
+        if (!this.activeLionSrc && !this.activeLionAudio) {
+          this.lionSoundTimer = Math.min(this.lionSoundTimer, 0.35);
+        }
+      }
+      this.lionSoundTimer -= dt;
+      if (this.lionSoundTimer <= 0 && !this.activeLionSrc && !this.activeLionAudio) {
+        this.playLionRoar(targetLionVol);
+        this.lionSoundTimer = 16 + Math.random() * 8;
+      }
+    } else {
+      this.lionWasNear = false;
+      this.lionSoundTimer = 0.35;
+    }
+  }
+
+  playLionRoar(volume = 0.7) {
+    if (this.muted || volume <= 0.01) return;
+    if (!this.initialized) this.init();
+    if (this.activeLionSrc || this.activeLionAudio) return;
+
+    if (this.ctx && this.lionBuffer && this.masterGain) {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.lionBuffer;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      this.activeLionSrc = src;
+      this.activeLionGain = gain;
+      src.onended = () => {
+        if (this.activeLionSrc === src) {
+          this.activeLionSrc = null;
+          this.activeLionGain = null;
+        }
+      };
+      src.start(now, 0);
+      return;
+    }
+
+    this.loadLionSound();
+    if (typeof Audio !== 'undefined') {
+      const el = new Audio(this.lionSoundUrl);
+      el.currentTime = 0;
+      el.volume = Math.min(1, Math.max(0.05, volume));
+      this.activeLionAudio = el;
+      el.onended = () => {
+        if (this.activeLionAudio === el) this.activeLionAudio = null;
+      };
+      el.play().catch(() => {
+        if (this.activeLionAudio === el) this.activeLionAudio = null;
+      });
     }
   }
 
