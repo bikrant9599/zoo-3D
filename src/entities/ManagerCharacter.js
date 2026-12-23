@@ -37,8 +37,9 @@ export class ManagerCharacter {
     this.actionTimer = 0;
     this.actionDuration = 1.0;
 
-    // Input state
+    // Input state (keyboard + mobile virtual joystick)
     this.keys = new Set();
+    this.touchMove = { x: 0, y: 0, mag: 0, active: false };
     this.bindInputs();
 
     this.rig.root.position.set(this.x, 0.05, this.z);
@@ -58,10 +59,30 @@ export class ManagerCharacter {
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.key.toLowerCase());
     });
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.setTouchMove(0, 0);
+    });
+  }
+
+  setTouchMove(right, forward) {
+    const mag = Math.min(1, Math.hypot(right, forward));
+    if (mag < 0.08) {
+      this.touchMove.x = 0;
+      this.touchMove.y = 0;
+      this.touchMove.mag = 0;
+      this.touchMove.active = false;
+    } else {
+      this.touchMove.x = right;
+      this.touchMove.y = forward;
+      this.touchMove.mag = mag;
+      this.touchMove.active = true;
+    }
   }
 
   hasMovementInput() {
     return (
+      this.touchMove.active ||
       this.keys.has('w') ||
       this.keys.has('s') ||
       this.keys.has('a') ||
@@ -135,7 +156,7 @@ export class ManagerCharacter {
       }
     }
 
-    // Movement vector relative to camera horizontal yaw
+    // Movement vector relative to camera horizontal yaw (seamless PC keyboard + mobile analog joystick)
     let moveForward = 0;
     let moveRight = 0;
     if (this.keys.has('w') || this.keys.has('arrowup')) moveForward += 1;
@@ -143,8 +164,17 @@ export class ManagerCharacter {
     if (this.keys.has('d') || this.keys.has('arrowright')) moveRight += 1;
     if (this.keys.has('a') || this.keys.has('arrowleft')) moveRight -= 1;
 
+    let analogScale = 1.0;
+    let joyRun = false;
+    if (this.touchMove.active && moveForward === 0 && moveRight === 0) {
+      moveRight = this.touchMove.x;
+      moveForward = this.touchMove.y;
+      analogScale = Math.min(1.0, Math.max(0.35, this.touchMove.mag));
+      joyRun = this.touchMove.mag > 0.8;
+    }
+
     const wantsMove = moveForward !== 0 || moveRight !== 0;
-    this.isRunning = wantsMove && this.keys.has('shift');
+    this.isRunning = wantsMove && (this.keys.has('shift') || joyRun);
 
     if (wantsMove) {
       // Cancel action smoothly if player deliberately starts walking
@@ -165,7 +195,7 @@ export class ManagerCharacter {
       dirX /= len;
       dirZ /= len;
 
-      const targetSpeed = this.isRunning ? this.runSpeed : this.walkSpeed;
+      const targetSpeed = (this.isRunning ? this.runSpeed : this.walkSpeed) * (joyRun ? 1.0 : analogScale);
       this.currentSpeed = damp(this.currentSpeed, targetSpeed, 14.5, dt);
 
       const desiredYaw = Math.atan2(dirX, dirZ);

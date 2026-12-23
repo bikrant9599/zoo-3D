@@ -2,8 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WildHorizon 3D — Zoo Manager Simulator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d151b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>WildPark Tycoon — 3D Zoo Simulator</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -97,15 +101,32 @@
       </div>
     </aside>
 
-    <!-- Subtle Minimal Controls Hint -->
+    <!-- Subtle Minimal Controls Hint (PC only) -->
     <div id="controls-hint">
       <span><b>WASD</b> Walk</span>
       <span><b>Shift</b> Run</span>
       <span><b>Drag</b> Rotate</span>
       <span><b>Scroll</b> Zoom</span>
       <span><b>E</b> Interact</span>
-      <span><b>L</b> Ledger</span>
+      <span><b>L / ESC</b> Menu</span>
       <span><b>V</b> Aerial View</span>
+    </div>
+
+    <!-- Mobile Touch Controls (auto-shown ONLY on touch devices; zero clutter on PC!) -->
+    <div id="mobile-controls" class="hidden" aria-label="Touch controls">
+      <div id="joy-base" role="application" aria-label="Movement joystick">
+        <div id="joy-knob"></div>
+      </div>
+      <div id="mobile-zoom">
+        <button id="btn-zoom-in" class="icon-btn zoom-btn" type="button" aria-label="Zoom in">＋</button>
+        <button id="btn-zoom-out" class="icon-btn zoom-btn" type="button" aria-label="Zoom out">－</button>
+      </div>
+    </div>
+
+    <!-- Non-blocking landscape recommendation banner on narrow portrait phones -->
+    <div id="rotate-hint" class="hidden">
+      <span>📱 Rotate phone to landscape for best 3D view</span>
+      <button id="btn-rotate-dismiss" class="icon-btn" type="button" aria-label="Dismiss">✕</button>
     </div>
 
     <!-- Floating Action Feedback Toasts -->

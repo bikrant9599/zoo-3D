@@ -8,9 +8,10 @@ import {
 import { ZONE_UNIFORMS, REVEAL_GLSL_FUNC, applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
 
 export class EnvironmentSystem {
-  constructor(scene, textures) {
+  constructor(scene, textures, options = {}) {
     this.scene = scene;
     this.textures = textures;
+    this.shadowSize = options.shadowSize || 1536;
     this.time = 0;
 
     this.sunLight = null;
@@ -322,7 +323,7 @@ export class EnvironmentSystem {
     this.sunLight = new THREE.DirectionalLight('#fff5df', 2.65);
     this.sunLight.position.copy(this._sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1536, 1536);
+    this.sunLight.shadow.mapSize.set(this.shadowSize, this.shadowSize);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 320;
     const d = 122;

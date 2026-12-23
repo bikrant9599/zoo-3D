@@ -27,9 +27,19 @@ export class ManagementCamera {
     this.keys = new Set();
     this.isDragging = false;
     this.lastMouse = { x: 0, y: 0 };
+    this.activePointers = new Map(); // pointerId -> { x, y, type } (supports simultaneous joystick + orbit + pinch zoom!)
+    this.lastPinchDist = 0;
 
     this.applyCameraTransform();
     this.bindEvents();
+  }
+
+  zoomBy(factor) {
+    this.desiredDistance = THREE.MathUtils.clamp(
+      this.desiredDistance * factor,
+      this.minDistance,
+      this.maxDistance
+    );
   }
 
   toggleAerialView() {
@@ -64,40 +74,63 @@ export class ManagementCamera {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
 
     el.addEventListener('pointerdown', (e) => {
-      if (e.button === 0 || e.button === 2) {
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      if (this.activePointers.size === 1) {
         this.isDragging = true;
         this.lastMouse = { x: e.clientX, y: e.clientY };
+        this.lastPinchDist = 0;
+      } else if (this.activePointers.size === 2) {
+        const pts = Array.from(this.activePointers.values());
+        this.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       }
     });
 
-    window.addEventListener('pointermove', (e) => {
-      if (!this.isDragging) return;
-      const dx = e.clientX - this.lastMouse.x;
-      const dy = e.clientY - this.lastMouse.y;
-      this.lastMouse = { x: e.clientX, y: e.clientY };
+    const onMove = (e) => {
+      if (!this.activePointers.has(e.pointerId)) return;
+      const prev = this.activePointers.get(e.pointerId);
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      prev.x = e.clientX;
+      prev.y = e.clientY;
 
-      this.desiredYaw -= dx * 0.0055;
+      if (this.activePointers.size >= 2) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (this.lastPinchDist > 8 && dist > 8) {
+          this.zoomBy(this.lastPinchDist / dist);
+        }
+        this.lastPinchDist = dist;
+        return;
+      }
+
+      const yawSens = prev.type === 'touch' ? 0.0072 : 0.0055;
+      const pitchSens = prev.type === 'touch' ? 0.0058 : 0.0045;
+      this.desiredYaw -= dx * yawSens;
       this.desiredPitch = THREE.MathUtils.clamp(
-        this.desiredPitch + dy * 0.0045,
+        this.desiredPitch + dy * pitchSens,
         this.minPitch,
         this.maxPitch
       );
-    });
+    };
+    window.addEventListener('pointermove', onMove);
 
-    window.addEventListener('pointerup', () => {
-      this.isDragging = false;
-    });
+    const onEnd = (e) => {
+      if (!this.activePointers.has(e.pointerId)) return;
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size < 2) this.lastPinchDist = 0;
+      this.isDragging = this.activePointers.size > 0;
+    };
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    el.addEventListener('lostpointercapture', onEnd);
 
     el.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
-        const factor = 1 + Math.sign(e.deltaY) * 0.11;
-        this.desiredDistance = THREE.MathUtils.clamp(
-          this.desiredDistance * factor,
-          this.minDistance,
-          this.maxDistance
-        );
+        this.zoomBy(1 + Math.sign(e.deltaY) * 0.11);
       },
       { passive: false }
     );

@@ -14,12 +14,17 @@
   margin: 0;
   padding: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html, body, #app {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0d151b;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   color: var(--text-main);
@@ -30,6 +35,7 @@ html, body, #app {
   width: 100%;
   height: 100%;
   cursor: grab;
+  touch-action: none;
 }
 
 #zoo-canvas:active {
@@ -39,9 +45,9 @@ html, body, #app {
 /* Minimal Essential Top Bar */
 #hud-top {
   position: fixed;
-  top: 14px;
-  left: 16px;
-  right: 16px;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right));
   z-index: 20;
   display: flex;
   align-items: center;
@@ -206,10 +212,10 @@ html, body, #app {
 /* Business Ledger Drawer */
 #ledger-drawer {
   position: fixed;
-  top: 78px;
-  right: 16px;
-  bottom: 42px;
-  width: min(390px, 92vw);
+  top: max(78px, calc(env(safe-area-inset-top) + 64px));
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(42px, calc(env(safe-area-inset-bottom) + 16px));
+  width: min(390px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -437,9 +443,11 @@ html, body, #app {
 /* Contextual Proximity Interaction Prompt */
 #interact-prompt {
   position: fixed;
-  bottom: 46px;
+  bottom: max(46px, calc(env(safe-area-inset-bottom) + 18px));
   left: 50%;
   transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 28px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  text-align: center;
   z-index: 25;
   display: flex;
   flex-direction: column;
@@ -542,8 +550,9 @@ html, body, #app {
 /* Toasts */
 #toast-container {
   position: fixed;
-  top: 82px;
-  left: 16px;
+  top: max(82px, calc(env(safe-area-inset-top) + 68px));
+  left: max(16px, env(safe-area-inset-left));
+  max-width: min(420px, calc(100vw - 32px));
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -567,7 +576,305 @@ html, body, #app {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Mobile Touch Controls (shown ONLY on touch devices via TouchControls.js) */
+#mobile-controls {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+}
+
+#mobile-controls.hidden {
+  display: none;
+}
+
+#joy-base {
+  position: fixed;
+  bottom: max(22px, calc(env(safe-area-inset-bottom) + 12px));
+  left: max(22px, calc(env(safe-area-inset-left) + 12px));
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: rgba(14, 21, 27, 0.46);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+#joy-base.active {
+  border-color: rgba(245, 185, 66, 0.72);
+  background: rgba(14, 21, 27, 0.62);
+}
+
+#joy-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #ffd778, #e59922);
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+  will-change: transform;
+}
+
+#mobile-zoom {
+  position: fixed;
+  bottom: max(26px, calc(env(safe-area-inset-bottom) + 16px));
+  right: max(20px, calc(env(safe-area-inset-right) + 12px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.zoom-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 20px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-glass);
+  border-color: var(--border-glass);
+  color: var(--text-main);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Optional non-blocking landscape hint on narrow portrait phones (sits cleanly below top bar!) */
+#rotate-hint {
+  position: fixed;
+  top: max(112px, calc(env(safe-area-inset-top) + 104px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(11, 17, 23, 0.88);
+  border: 1px solid rgba(245, 185, 66, 0.4);
+  font-size: 11px;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+#rotate-hint.hidden {
+  display: none;
+}
+
+/* Responsive layouts — preserves exact visual design, colors, fonts & icons */
+body.is-touch #controls-hint {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .icon-btn {
+    min-width: 38px;
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .act-btn {
+    min-height: 40px;
+    padding: 9px 14px;
+  }
+  .key-badge {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  #hud-top {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .hud-metrics {
+    gap: 6px;
+  }
+  .metric-pill {
+    padding: 4px 9px;
+  }
+  .metric-value {
+    font-size: 14px;
+  }
+  .metric-value.stats {
+    font-size: 12px;
+  }
+}
+
 @media (max-width: 960px) {
-  #hud-top { flex-wrap: wrap; }
-  #controls-hint { display: none; }
+  #hud-top {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .hud-metrics {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+    padding-bottom: 1px;
+  }
+  .hud-metrics::-webkit-scrollbar {
+    display: none;
+  }
+  .metric-pill {
+    flex-shrink: 0;
+  }
+  #controls-hint {
+    display: none;
+  }
+  body.is-touch #interact-prompt {
+    bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px));
+    max-width: calc(100vw - 290px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    padding: 9px 12px;
+  }
+}
+
+/* Mobile landscape (compact vertical height) */
+@media (max-height: 520px) and (max-width: 960px) {
+  #hud-top {
+    top: max(6px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    padding: 5px 10px;
+    border-radius: 12px;
+  }
+  .metric-label {
+    font-size: 7.5px;
+    letter-spacing: 0.6px;
+  }
+  .metric-value {
+    font-size: 12.5px;
+  }
+  .metric-value.stats, .metric-value small {
+    font-size: 10px;
+  }
+  .time-display {
+    gap: 4px;
+  }
+  #ui-time-icon {
+    font-size: 14px;
+  }
+  #ui-time-label {
+    font-size: 12px;
+  }
+  #ui-day-label {
+    font-size: 9px;
+  }
+  #toast-container {
+    top: max(58px, calc(env(safe-area-inset-top) + 52px));
+    left: max(10px, env(safe-area-inset-left));
+  }
+  .toast {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+  #ledger-drawer {
+    top: max(54px, calc(env(safe-area-inset-top) + 48px));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: max(8px, env(safe-area-inset-right));
+    width: min(370px, calc(100vw - 16px));
+  }
+  #joy-base {
+    width: 98px;
+    height: 98px;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    left: max(14px, env(safe-area-inset-left));
+  }
+  #joy-knob {
+    width: 42px;
+    height: 42px;
+  }
+  #mobile-zoom {
+    bottom: max(16px, env(safe-area-inset-bottom));
+    right: max(14px, env(safe-area-inset-right));
+    gap: 8px;
+  }
+  .zoom-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 18px;
+  }
+}
+
+/* Narrow portrait phones */
+@media (max-width: 640px) {
+  #hud-top {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    padding: 6px 9px;
+    border-radius: 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hud-metrics {
+    width: 100%;
+    order: 2;
+  }
+  .hud-right {
+    width: 100%;
+    order: 1;
+    justify-content: space-between;
+  }
+  .metric-label {
+    font-size: 8px;
+  }
+  .metric-value {
+    font-size: 13px;
+  }
+  .metric-value.stats {
+    font-size: 11px;
+  }
+  #toast-container {
+    top: max(108px, calc(env(safe-area-inset-top) + 100px));
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    max-width: none;
+  }
+  .toast {
+    font-size: 11.5px;
+    padding: 7px 11px;
+  }
+  #ledger-drawer {
+    top: max(104px, calc(env(safe-area-inset-top) + 96px));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: auto;
+  }
+  body.is-touch #interact-prompt {
+    bottom: max(150px, calc(env(safe-area-inset-bottom) + 140px));
+    max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    padding: 9px 12px;
+  }
+  .interact-meta {
+    font-size: 11px;
+  }
+  .interact-actions {
+    justify-content: center;
+  }
+  #joy-base {
+    width: 106px;
+    height: 106px;
+  }
+  #joy-knob {
+    width: 44px;
+    height: 44px;
+  }
 }

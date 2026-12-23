@@ -16,6 +16,7 @@ import { AnimalSystem } from './entities/AnimalAI.js';
 import { VisitorSystem } from './entities/VisitorSystem.js';
 import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
+import { TouchControls, detectMobileProfile } from './core/TouchControls.js';
 import { ANIMAL_SPECS } from './data/AnimalCatalog.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
 import { ExpansionBoundarySystem, EXPANSION_GATES } from './zoo/ExpansionBoundarySystem.js';
@@ -47,8 +48,15 @@ class ZooTycoonApp {
     this.shopRings = new Map();
     this._hudCache = {};
     this._frameCount = 0;
-    this._dpr = Math.min(window.devicePixelRatio, 1.25);
-    this._maxDpr = this._dpr;
+    this.deviceProfile = detectMobileProfile();
+    this._isMobile = this.deviceProfile.isMobile;
+    this._minDpr = this._isMobile ? 0.75 : 0.85;
+    this._maxDpr = this._isMobile
+      ? Math.min(window.devicePixelRatio || 1, this.deviceProfile.isLowEnd ? 0.9 : 1.05)
+      : Math.min(window.devicePixelRatio || 1, 1.35);
+    this._dpr = this._maxDpr;
+    this._shadowInterval = this._isMobile ? 4 : 3;
+    this._pageHidden = false;
     this._fpsAccum = 0;
     this._fpsFrames = 0;
     this._autoSaveTimer = 0;
@@ -60,6 +68,15 @@ class ZooTycoonApp {
     this.buildWorld();
     this.bindUI();
     window.addEventListener('beforeunload', () => this.worldState.save());
+    window.addEventListener('pagehide', () => this.worldState.save());
+    document.addEventListener('visibilitychange', () => {
+      this._pageHidden = Boolean(document.hidden);
+      if (this._pageHidden) {
+        this.worldState.save();
+      } else {
+        this.clock.getDelta(); // Drop background elapsed delta so sim never jumps on mobile resume
+      }
+    });
     if (this.worldState.hasSavedProgress) {
       this.showToast(`💾 Loaded saved zoo! ${this.worldState.getUnlockedEnclosureCount()}/45 Enclosures • ${this.worldState.getUnlockedShopCount()}/10 Shops unlocked.`);
     } else {
@@ -71,26 +88,30 @@ class ZooTycoonApp {
   initRendererAndScene() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: !this.deviceProfile.isLowEnd,
       powerPreference: 'high-performance'
     });
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    const vw = window.visualViewport?.width || window.innerWidth;
+    const vh = window.visualViewport?.height || window.innerHeight;
+    this.renderer.setSize(vw, vh);
     this.renderer.setPixelRatio(this._dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false; // Update smoothly every 3rd frame for huge GPU win!
+    this.renderer.shadowMap.autoUpdate = false; // Update smoothly every 3-4 frames for huge GPU win!
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.65, 900);
+    this.camera = new THREE.PerspectiveCamera(46, vw / vh, 0.65, 900);
   }
 
   buildWorld() {
     this.textures = createTextureLibrary();
-    this.envSystem = new EnvironmentSystem(this.scene, this.textures);
+    this.envSystem = new EnvironmentSystem(this.scene, this.textures, {
+      shadowSize: this._isMobile ? 1024 : 1536
+    });
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
     this.viewingCounters = new ViewingCounterSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
@@ -114,6 +135,7 @@ class ZooTycoonApp {
     this.manager.trainSystem = this.trainSystem;
     this.manager.expansionBounds = this.expansionBounds;
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
+    this.touchControls = new TouchControls(this.manager, this.camCtrl, this.audio);
   }
 
   getDefaultGendersForSpec(spec) {
@@ -237,13 +259,16 @@ class ZooTycoonApp {
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
 
-    window.addEventListener('resize', () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+    const handleResize = () => {
+      const w = Math.max(1, window.visualViewport?.width || window.innerWidth);
+      const h = Math.max(1, window.visualViewport?.height || window.innerHeight);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
-    });
+    };
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', () => setTimeout(handleResize, 160));
+    window.visualViewport?.addEventListener('resize', handleResize);
 
     // Camera view toggle (Third-Person <-> Aerial)
     document.getElementById('btn-view-toggle').addEventListener('click', () => {
@@ -298,8 +323,8 @@ class ZooTycoonApp {
       }
       if (k === 'l') {
         this.toggleLedger();
-      } else if (k === 'escape' && this._ledgerOpen) {
-        this.toggleLedger(false);
+      } else if (k === 'escape') {
+        this.toggleLedger();
       } else if (k === 'e' && this.activeZone?.primaryAction) {
         this.activeZone.primaryAction();
       } else if (k === 'b' && this.activeZone?.secondaryAction) {
@@ -1134,6 +1159,7 @@ class ZooTycoonApp {
 
   animate() {
     requestAnimationFrame(() => this.animate());
+    if (this._pageHidden) return; // Pause simulation & rendering while backgrounded to save mobile battery & heat
 
     const rawDt = Math.min(0.05, this.clock.getDelta());
     const simDt = rawDt * this.worldState.simSpeed;
@@ -1196,8 +1222,8 @@ class ZooTycoonApp {
       this.worldState.save();
     }
 
-    // Smooth shadow-map refresh every 3rd frame + adaptive DPR for rock-solid smooth frame pacing
-    if (this._frameCount % 3 === 0) {
+    // Smooth shadow-map refresh every 3rd frame (4th on mobile) + adaptive DPR for rock-solid smooth frame pacing
+    if (this._frameCount % this._shadowInterval === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
     this._fpsAccum += rawDt;
@@ -1206,8 +1232,8 @@ class ZooTycoonApp {
       const avgMs = (this._fpsAccum / this._fpsFrames) * 1000;
       this._fpsAccum = 0;
       this._fpsFrames = 0;
-      if (avgMs > 22 && this._dpr > 0.85) {
-        this._dpr = Math.max(0.85, +(this._dpr - 0.15).toFixed(2));
+      if (avgMs > 22 && this._dpr > this._minDpr) {
+        this._dpr = Math.max(this._minDpr, +(this._dpr - 0.12).toFixed(2));
         this.renderer.setPixelRatio(this._dpr);
       } else if (avgMs < 15.5 && this._dpr < this._maxDpr) {
         this._dpr = Math.min(this._maxDpr, +(this._dpr + 0.1).toFixed(2));
