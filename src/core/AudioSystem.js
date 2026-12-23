@@ -49,6 +49,16 @@ export class AudioSystem {
     this.activeLionAudio = null;
     this.lionSoundTimer = 0.25;
     this.lionWasNear = false;
+
+    // Uploaded African Savanna Elephant proximity trumpet (plays when unlocked & customer or organizer is near cage)
+    this.elephantSoundUrl = './sounds/elephant-trumpet.mp3';
+    this.elephantBuffer = null;
+    this.elephantLoadPromise = null;
+    this.activeElephantSrc = null;
+    this.activeElephantGain = null;
+    this.activeElephantAudio = null;
+    this.elephantSoundTimer = 0.25;
+    this.elephantWasNear = false;
   }
 
   init() {
@@ -123,6 +133,36 @@ export class AudioSystem {
     this.loadCashCollectSound();
     this.loadTigerSound();
     this.loadLionSound();
+    this.loadElephantSound();
+  }
+
+  loadElephantSound() {
+    if (this.elephantBuffer || this.elephantLoadPromise || !this.ctx) return this.elephantLoadPromise;
+    this.elephantLoadPromise = fetch(this.elephantSoundUrl)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then((buf) => {
+        if (buf) this.elephantBuffer = buf;
+        return buf;
+      })
+      .catch(() => null);
+    return this.elephantLoadPromise;
+  }
+
+  stopActiveElephantSound() {
+    if (this.activeElephantSrc) {
+      try { this.activeElephantSrc.stop(); } catch {}
+      try { this.activeElephantSrc.disconnect(); } catch {}
+      this.activeElephantSrc = null;
+    }
+    this.activeElephantGain = null;
+    if (this.activeElephantAudio) {
+      try {
+        this.activeElephantAudio.pause();
+        this.activeElephantAudio.currentTime = 0;
+      } catch {}
+      this.activeElephantAudio = null;
+    }
   }
 
   loadLionSound() {
@@ -228,6 +268,7 @@ export class AudioSystem {
       this.stopActiveCashSound();
       this.stopActiveTigerSound();
       this.stopActiveLionSound();
+      this.stopActiveElephantSound();
     }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
@@ -380,6 +421,85 @@ export class AudioSystem {
     } else {
       this.lionWasNear = false;
       this.lionSoundTimer = 0.35;
+    }
+
+    // 8. Elephant Savanna proximity trumpet (wide rx:27.5 enclosure; unlocked & customer OR organizer near)
+    const elephantUnlocked = Boolean(context.elephantUnlocked);
+    const elephantDist = context.elephantDist ?? 999;
+    const elephantVisitorNear = Boolean(context.elephantVisitorNear);
+    const elephantNear = elephantUnlocked && (elephantVisitorNear || elephantDist < 40);
+
+    const targetElephantVol = !elephantUnlocked
+      ? 0
+      : elephantDist <= 29
+        ? 0.78
+        : elephantDist < 60
+          ? Math.max(0.2, 0.78 * (1 - (elephantDist - 29) / 31))
+          : elephantVisitorNear
+            ? 0.18
+            : 0;
+
+    if (this.activeElephantGain && this.ctx) {
+      this.activeElephantGain.gain.setTargetAtTime(targetElephantVol, now, 0.2);
+    } else if (this.activeElephantAudio) {
+      this.activeElephantAudio.volume = targetElephantVol;
+    }
+
+    if (elephantNear) {
+      if (!this.elephantWasNear) {
+        this.elephantWasNear = true;
+        if (!this.activeElephantSrc && !this.activeElephantAudio) {
+          this.elephantSoundTimer = Math.min(this.elephantSoundTimer, 0.35);
+        }
+      }
+      this.elephantSoundTimer -= dt;
+      if (this.elephantSoundTimer <= 0 && !this.activeElephantSrc && !this.activeElephantAudio) {
+        this.playElephantTrumpet(targetElephantVol);
+        this.elephantSoundTimer = 16 + Math.random() * 8;
+      }
+    } else {
+      this.elephantWasNear = false;
+      this.elephantSoundTimer = 0.35;
+    }
+  }
+
+  playElephantTrumpet(volume = 0.7) {
+    if (this.muted || volume <= 0.01) return;
+    if (!this.initialized) this.init();
+    if (this.activeElephantSrc || this.activeElephantAudio) return;
+
+    if (this.ctx && this.elephantBuffer && this.masterGain) {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.elephantBuffer;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      this.activeElephantSrc = src;
+      this.activeElephantGain = gain;
+      src.onended = () => {
+        if (this.activeElephantSrc === src) {
+          this.activeElephantSrc = null;
+          this.activeElephantGain = null;
+        }
+      };
+      src.start(now, 0);
+      return;
+    }
+
+    this.loadElephantSound();
+    if (typeof Audio !== 'undefined') {
+      const el = new Audio(this.elephantSoundUrl);
+      el.currentTime = 0;
+      el.volume = Math.min(1, Math.max(0.05, volume));
+      this.activeElephantAudio = el;
+      el.onended = () => {
+        if (this.activeElephantAudio === el) this.activeElephantAudio = null;
+      };
+      el.play().catch(() => {
+        if (this.activeElephantAudio === el) this.activeElephantAudio = null;
+      });
     }
   }
 

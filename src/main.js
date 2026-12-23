@@ -1171,13 +1171,15 @@ class ZooTycoonApp {
     updateZoneColorTransitions(rawDt, this.worldState, false);
     this.expansionBounds?.update(rawDt);
 
-    // Spatial audio context (nearby crowd, excited kids, rabbit meadow, aquarium, tiger & lion cage proximity)
+    // Spatial audio context (nearby crowd, excited kids, rabbit meadow, aquarium, tiger, lion & elephant cage proximity)
     let nearbyVisitors = 0;
     let happyChildNear = false;
     let tigerVisitorNear = false;
     let lionVisitorNear = false;
+    let elephantVisitorNear = false;
     const tigerUnlocked = this.worldState.isEnclosureUnlocked('tiger');
     const lionUnlocked = this.worldState.isEnclosureUnlocked('lion');
+    const elephantUnlocked = this.worldState.isEnclosureUnlocked('elephant');
     for (let i = 0; i < this.visitorSystem.visitors.length; i++) {
       const v = this.visitorSystem.visitors[i];
       const d = Math.hypot(v.x - this.manager.x, v.z - this.manager.z);
@@ -1197,11 +1199,17 @@ class ZooTycoonApp {
           lionVisitorNear = true;
         }
       }
+      if (elephantUnlocked && !elephantVisitorNear && v.mode !== 'train_riding') {
+        if (Math.hypot(v.x - 0, v.z - 58) < 34) {
+          elephantVisitorNear = true;
+        }
+      }
     }
     const rabbitDist = Math.hypot(this.manager.x - 26, this.manager.z - (-63));
     const aquariumDist = Math.hypot(this.manager.x - 97, this.manager.z - 48);
     const tigerDist = Math.hypot(this.manager.x - 64, this.manager.z - (-42));
     const lionDist = Math.hypot(this.manager.x - 9.5, this.manager.z - (-28));
+    const elephantDist = Math.hypot(this.manager.x - 0, this.manager.z - 58);
     this.audio.update(rawDt, {
       nearbyVisitors,
       happyChildNear,
@@ -1212,7 +1220,10 @@ class ZooTycoonApp {
       tigerVisitorNear,
       lionUnlocked,
       lionDist,
-      lionVisitorNear
+      lionVisitorNear,
+      elephantUnlocked,
+      elephantDist,
+      elephantVisitorNear
     });
 
     if (simDt > 0) {
