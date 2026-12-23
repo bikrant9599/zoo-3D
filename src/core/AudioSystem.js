@@ -20,6 +20,15 @@ export class AudioSystem {
     this.trainChugTimer = 0.25;
     this.trainClackTimer = 0.55;
     this.trainChatterTimer = 2.8;
+
+    // Uploaded cash-collection clip (trimmed to initial 4.0s + hard 4.0s stop!)
+    this.cashSoundUrl = './sounds/cash-collect.mp3';
+    this.cashMaxDuration = 4.0;
+    this.cashBuffer = null;
+    this.cashLoadPromise = null;
+    this.activeCashSrc = null;
+    this.activeCashAudio = null;
+    this.activeCashTimer = null;
   }
 
   init() {
@@ -91,6 +100,39 @@ export class AudioSystem {
 
     this.noiseBuffer = noiseBuffer;
     this.initialized = true;
+    this.loadCashCollectSound();
+  }
+
+  loadCashCollectSound() {
+    if (this.cashBuffer || this.cashLoadPromise || !this.ctx) return this.cashLoadPromise;
+    this.cashLoadPromise = fetch(this.cashSoundUrl)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
+      .then((buf) => {
+        if (buf) this.cashBuffer = buf;
+        return buf;
+      })
+      .catch(() => null);
+    return this.cashLoadPromise;
+  }
+
+  stopActiveCashSound() {
+    if (this.activeCashTimer) {
+      clearTimeout(this.activeCashTimer);
+      this.activeCashTimer = null;
+    }
+    if (this.activeCashSrc) {
+      try { this.activeCashSrc.stop(); } catch {}
+      try { this.activeCashSrc.disconnect(); } catch {}
+      this.activeCashSrc = null;
+    }
+    if (this.activeCashAudio) {
+      try {
+        this.activeCashAudio.pause();
+        this.activeCashAudio.currentTime = 0;
+      } catch {}
+      this.activeCashAudio = null;
+    }
   }
 
   resume() {
@@ -102,6 +144,7 @@ export class AudioSystem {
 
   toggleMute() {
     this.muted = !this.muted;
+    if (this.muted) this.stopActiveCashSound();
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
     }
@@ -344,76 +387,65 @@ export class AudioSystem {
     osc.stop(now + 0.065);
   }
 
-  // Pure Money-Theme Collection Sound: cash-drawer latch + crisp green paper banknote riffle + brass register bell!
+  // Plays the user-uploaded cash-collection sound for ONLY the initial 4.0 seconds (money collect ONLY!)
   playCashCollect() {
-    if (!this.initialized || this.muted || !this.ctx) return;
-    const now = this.ctx.currentTime;
-
-    // 1. Crisp mechanical cash-register drawer snap
-    if (this.noiseBuffer) {
-      const snap = this.ctx.createBufferSource();
-      snap.buffer = this.noiseBuffer;
-      const snapFilter = this.ctx.createBiquadFilter();
-      snapFilter.type = 'bandpass';
-      snapFilter.frequency.value = 2600;
-      snapFilter.Q.value = 3.2;
-      const snapGain = this.ctx.createGain();
-      snapGain.gain.setValueAtTime(0.001, now);
-      snapGain.gain.linearRampToValueAtTime(0.22, now + 0.008);
-      snapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
-      snap.connect(snapFilter);
-      snapFilter.connect(snapGain);
-      snapGain.connect(this.masterGain);
-      snap.start(now);
-      snap.stop(now + 0.06);
-
-      // 2. Crisp paper banknote count/flutter rustle (green notes ONLY — zero coin clinks!)
-      const riffleOffsets = [0.03, 0.075, 0.12, 0.165, 0.21];
-      riffleOffsets.forEach((off, idx) => {
-        const rustle = this.ctx.createBufferSource();
-        rustle.buffer = this.noiseBuffer;
-        const rFilter = this.ctx.createBiquadFilter();
-        rFilter.type = 'bandpass';
-        rFilter.frequency.value = 3100 + idx * 240;
-        rFilter.Q.value = 1.6;
-        const rGain = this.ctx.createGain();
-        rGain.gain.setValueAtTime(0.001, now + off);
-        rGain.gain.linearRampToValueAtTime(0.095 - idx * 0.01, now + off + 0.012);
-        rGain.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.058);
-        rustle.connect(rFilter);
-        rFilter.connect(rGain);
-        rGain.connect(this.masterGain);
-        rustle.start(now + off);
-        rustle.stop(now + off + 0.065);
-      });
+    if (this.muted) return;
+    if (!this.initialized) this.init();
+    if (this.ctx && this.ctx.state === 'suspended') {
+      try { this.ctx.resume(); } catch {}
     }
 
-    // 3. Classic bright brass cash-register bell "CHA-CHING!"
-    const bellTime = now + 0.045;
-    const bellPartials = [
-      { freq: 1396.9, amp: 0.13, decay: 0.38 },
-      { freq: 2793.8, amp: 0.08, decay: 0.3 },
-      { freq: 4186.0, amp: 0.05, decay: 0.22 }
-    ];
-    for (const p of bellPartials) {
-      const osc = this.ctx.createOscillator();
+    this.stopActiveCashSound();
+    const maxSec = this.cashMaxDuration;
+
+    // Preferred path: sample-accurate Web Audio buffer routed through masterGain (mute-safe, mobile-safe)
+    if (this.ctx && this.cashBuffer && this.masterGain) {
+      const now = this.ctx.currentTime;
+      const playDur = Math.min(maxSec, this.cashBuffer.duration || maxSec);
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.cashBuffer;
+
       const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(p.freq, bellTime);
-      gain.gain.setValueAtTime(0.001, bellTime);
-      gain.gain.linearRampToValueAtTime(p.amp, bellTime + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, bellTime + p.decay);
-      osc.connect(gain);
+      gain.gain.setValueAtTime(1.0, now);
+      if (playDur > 0.16) {
+        gain.gain.setValueAtTime(1.0, now + playDur - 0.14);
+        gain.gain.linearRampToValueAtTime(0.0001, now + playDur);
+      }
+
+      src.connect(gain);
       gain.connect(this.masterGain);
-      osc.start(bellTime);
-      osc.stop(bellTime + p.decay + 0.02);
+      this.activeCashSrc = src;
+      src.onended = () => {
+        if (this.activeCashSrc === src) this.activeCashSrc = null;
+      };
+      src.start(now, 0, playDur);
+      return;
+    }
+
+    // Fallback while buffer decodes (strictly stopped after 4000ms!)
+    this.loadCashCollectSound();
+    if (typeof Audio !== 'undefined') {
+      const el = new Audio(this.cashSoundUrl);
+      el.currentTime = 0;
+      el.volume = 0.8;
+      this.activeCashAudio = el;
+      el.play().catch(() => {});
+      this.activeCashTimer = setTimeout(() => {
+        if (this.activeCashAudio === el) this.stopActiveCashSound();
+      }, maxSec * 1000);
     }
   }
 
   playActionChime(type = 'feed') {
     if (!this.initialized || this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const freqs = type === 'water' ? [523, 659, 784] : type === 'clean' ? [440, 587] : [659, 880];
+    const freqs = type === 'unlock'
+      ? [523, 659, 784, 1046]
+      : type === 'water'
+        ? [523, 659, 784]
+        : type === 'clean'
+          ? [440, 587]
+          : [659, 880];
     freqs.forEach((f, i) => {
       const t = now + i * 0.07;
       const osc = this.ctx.createOscillator();

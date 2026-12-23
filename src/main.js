@@ -807,7 +807,7 @@ class ZooTycoonApp {
         if (ring) ring.material = this.ringMatGold;
         if (spec) this.spawnSpeciesPopulation(spec, enc);
         this.manager.triggerAction('collect', enc.viewingCounter?.boothPos.x ?? this.manager.x, enc.viewingCounter?.boothPos.z ?? this.manager.z);
-        this.audio.playCashCollect();
+        this.audio.playActionChime('unlock');
         this.expansionBounds?.syncZoneStates();
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
@@ -845,7 +845,7 @@ class ZooTycoonApp {
         if (!res.ok) return;
         this.expansionBounds.syncZoneStates(false);
         this.visitorSystem.refreshTargetPopulation();
-        this.audio.playCashCollect();
+        this.audio.playActionChime('unlock');
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🗺️ ${zInfo.name} opened! Gate sliding open & colors restoring...`);
@@ -877,7 +877,7 @@ class ZooTycoonApp {
         if (!res.ok) return;
         this.trainSystem.syncTrainLockStates();
         this.visitorSystem.refreshTargetPopulation();
-        this.audio.playCashCollect();
+        this.audio.playActionChime('unlock');
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🚂 ${tInfo.name} is now running & accepting ₹60 tickets!`);
@@ -918,7 +918,7 @@ class ZooTycoonApp {
         const ring = this.shopRings.get(shop.spec.id);
         if (ring) ring.material = this.ringMatGold;
         this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
-        this.audio.playCashCollect();
+        this.audio.playActionChime('unlock');
         this.expansionBounds?.syncZoneStates();
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
