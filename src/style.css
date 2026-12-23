@@ -652,23 +652,30 @@ html, body, #app {
   -webkit-backdrop-filter: blur(10px);
 }
 
-/* Optional non-blocking landscape hint on narrow portrait phones (sits cleanly below top bar!) */
+/* Optional non-blocking landscape hint on narrow portrait phones (compact, sits cleanly below top bar!) */
 #rotate-hint {
   position: fixed;
-  top: max(112px, calc(env(safe-area-inset-top) + 104px));
+  top: max(106px, calc(env(safe-area-inset-top) + 98px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 28;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 5px 10px 5px 12px;
   border-radius: 999px;
-  background: rgba(11, 17, 23, 0.88);
-  border: 1px solid rgba(245, 185, 66, 0.4);
+  background: rgba(11, 17, 23, 0.84);
+  border: 1px solid rgba(245, 185, 66, 0.36);
   font-size: 11px;
   white-space: nowrap;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+#rotate-hint .icon-btn {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px 6px;
+  font-size: 11px;
 }
 
 #rotate-hint.hidden {
@@ -826,6 +833,14 @@ body.is-touch #controls-hint {
   .hud-metrics {
     width: 100%;
     order: 2;
+    gap: 6px;
+  }
+  .metric-pill {
+    white-space: nowrap;
+    padding: 4px 8px;
+  }
+  .metric-value.pending small {
+    display: none;
   }
   .hud-right {
     width: 100%;
@@ -833,7 +848,7 @@ body.is-touch #controls-hint {
     justify-content: space-between;
   }
   .metric-label {
-    font-size: 8px;
+    font-size: 7.5px;
   }
   .metric-value {
     font-size: 13px;
@@ -859,7 +874,7 @@ body.is-touch #controls-hint {
     width: auto;
   }
   body.is-touch #interact-prompt {
-    bottom: max(150px, calc(env(safe-area-inset-bottom) + 140px));
+    bottom: max(136px, calc(env(safe-area-inset-bottom) + 126px));
     max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
     padding: 9px 12px;
   }
@@ -870,11 +885,11 @@ body.is-touch #controls-hint {
     justify-content: center;
   }
   #joy-base {
-    width: 106px;
-    height: 106px;
+    width: 96px;
+    height: 96px;
   }
   #joy-knob {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
   }
 }

@@ -8,13 +8,16 @@ export function detectMobileProfile() {
   }
   const coarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   const hasTouch = coarse || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-  const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  const ua = navigator.userAgent || '';
+  const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const isAppleMobile = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && hasTouch);
   const smallScreen = Math.min(window.innerWidth, window.innerHeight) <= 920;
   const isMobile = uaMobile || (hasTouch && smallScreen);
+  // iOS Safari intentionally caps hardwareConcurrency & omits deviceMemory — never downgrade Apple Silicon phones!
   const cores = navigator.hardwareConcurrency || 4;
-  const mem = navigator.deviceMemory || 4;
-  const isLowEnd = isMobile && (cores <= 4 || mem <= 3);
-  return { isTouch: hasTouch, isMobile, isLowEnd };
+  const mem = navigator.deviceMemory;
+  const isLowEnd = isMobile && !isAppleMobile && typeof mem === 'number' && mem <= 2 && cores <= 2;
+  return { isTouch: hasTouch, isMobile, isLowEnd, isAppleMobile };
 }
 
 export class TouchControls {

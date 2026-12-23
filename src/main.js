@@ -50,10 +50,14 @@ class ZooTycoonApp {
     this._frameCount = 0;
     this.deviceProfile = detectMobileProfile();
     this._isMobile = this.deviceProfile.isMobile;
-    this._minDpr = this._isMobile ? 0.75 : 0.85;
+    const nativeDpr = window.devicePixelRatio || 1;
+    // Render crisp Retina resolution on phones (iPhone DPR=3 -> 2.0 MSAA instead of blurry 0.75!)
     this._maxDpr = this._isMobile
-      ? Math.min(window.devicePixelRatio || 1, this.deviceProfile.isLowEnd ? 0.9 : 1.05)
-      : Math.min(window.devicePixelRatio || 1, 1.35);
+      ? Math.min(nativeDpr, this.deviceProfile.isLowEnd ? 1.25 : 2.0)
+      : Math.min(nativeDpr, 1.75);
+    this._minDpr = this._isMobile
+      ? Math.min(this._maxDpr, this.deviceProfile.isLowEnd ? 1.0 : 1.35)
+      : Math.min(this._maxDpr, 1.0);
     this._dpr = this._maxDpr;
     this._shadowInterval = this._isMobile ? 4 : 3;
     this._pageHidden = false;
@@ -88,7 +92,7 @@ class ZooTycoonApp {
   initRendererAndScene() {
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: !this.deviceProfile.isLowEnd,
+      antialias: true, // Always enable MSAA so thin rails, limbs & signs stay razor-sharp on iPhone/Android/PC!
       powerPreference: 'high-performance'
     });
     const vw = window.visualViewport?.width || window.innerWidth;
@@ -110,7 +114,7 @@ class ZooTycoonApp {
   buildWorld() {
     this.textures = createTextureLibrary();
     this.envSystem = new EnvironmentSystem(this.scene, this.textures, {
-      shadowSize: this._isMobile ? 1024 : 1536
+      shadowSize: this.deviceProfile.isLowEnd ? 1024 : 1536
     });
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
@@ -136,6 +140,30 @@ class ZooTycoonApp {
     this.manager.expansionBounds = this.expansionBounds;
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
     this.touchControls = new TouchControls(this.manager, this.camCtrl, this.audio);
+    this.applySharpAnisotropy();
+  }
+
+  // Upgrade all scene map textures (signboards, roads, grass, wood, shops) to sharp anisotropic filtering!
+  applySharpAnisotropy() {
+    const maxAniso = Math.min(8, this.renderer.capabilities?.getMaxAnisotropy?.() || 4);
+    const seen = new Set();
+    const bump = (tex) => {
+      if (!tex || seen.has(tex.uuid)) return;
+      seen.add(tex.uuid);
+      if ((tex.anisotropy || 1) < maxAniso) {
+        tex.anisotropy = maxAniso;
+        tex.needsUpdate = true;
+      }
+    };
+    this.scene.traverse((obj) => {
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const m of mats) {
+        bump(m.map);
+        bump(m.bumpMap);
+        bump(m.normalMap);
+        bump(m.roughnessMap);
+      }
+    });
   }
 
   getDefaultGendersForSpec(spec) {
@@ -264,6 +292,7 @@ class ZooTycoonApp {
       const h = Math.max(1, window.visualViewport?.height || window.innerHeight);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
+      this.renderer.setPixelRatio(this._dpr);
       this.renderer.setSize(w, h);
     };
     window.addEventListener('resize', handleResize);
@@ -1281,10 +1310,10 @@ class ZooTycoonApp {
       const avgMs = (this._fpsAccum / this._fpsFrames) * 1000;
       this._fpsAccum = 0;
       this._fpsFrames = 0;
-      if (avgMs > 22 && this._dpr > this._minDpr) {
-        this._dpr = Math.max(this._minDpr, +(this._dpr - 0.12).toFixed(2));
+      if (avgMs > 34 && this._dpr > this._minDpr) {
+        this._dpr = Math.max(this._minDpr, +(this._dpr - 0.15).toFixed(2));
         this.renderer.setPixelRatio(this._dpr);
-      } else if (avgMs < 15.5 && this._dpr < this._maxDpr) {
+      } else if (avgMs < 19 && this._dpr < this._maxDpr) {
         this._dpr = Math.min(this._maxDpr, +(this._dpr + 0.1).toFixed(2));
         this.renderer.setPixelRatio(this._dpr);
       }

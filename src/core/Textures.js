@@ -22,7 +22,7 @@ function makeTexture(canvas, repeatX = 1, repeatY = 1, isColor = true) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   if (isColor) {
     tex.colorSpace = THREE.SRGBColorSpace;
   }
