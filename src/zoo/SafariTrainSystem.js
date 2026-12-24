@@ -19,6 +19,7 @@ import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
 import { formatINR, getTrainUnlockPrice } from '../data/ProgressionConfig.js';
+import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
 
 function makeCanvasSign(title, subtitle, bg = '#163829', border = '#d9a441', w = 512, h = 148) {
   const c = document.createElement('canvas');
@@ -749,25 +750,48 @@ export class SafariTrainSystem {
 
       grp.add(platGrp);
 
-      // 3. Separate Train Ticket Payment Counter Booth (clear behind platform!)
+      // 3. Separate Hollow Train Ticket Booth with RIGHT (+X) Hinged Door!
+      const boothW = 2.0;
+      const boothD = 1.5;
+      const wallT = 0.10;
+      const boothYaw = Math.atan2(st.platformNormal.x, st.platformNormal.z);
       const booth = new THREE.Group();
       booth.position.set(st.boothPos.x, yBase, st.boothPos.z);
-      booth.rotation.y = Math.atan2(st.platformNormal.x, st.platformNormal.z);
+      booth.rotation.y = boothYaw;
 
-      const bBase = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 1.35), this.mats.emerald);
-      bBase.position.y = 0.58;
-      bBase.castShadow = true;
-      bBase.receiveShadow = true;
-      booth.add(bBase);
+      const bFloor = new THREE.Mesh(new THREE.BoxGeometry(boothW, 0.08, boothD), this.mats.cream);
+      bFloor.position.set(0, 0.02, 0);
+      booth.add(bFloor);
 
-      const bGlass = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.1, 1.24), this.mats.glass);
-      bGlass.position.y = 1.68;
-      booth.add(bGlass);
+      const bFront = new THREE.Mesh(new THREE.BoxGeometry(boothW, 1.12, wallT), this.mats.emerald);
+      bFront.position.set(0, 0.58, boothD * 0.5 - wallT * 0.5);
+      bFront.castShadow = true;
+      booth.add(bFront);
+      const bFrontG = new THREE.Mesh(new THREE.BoxGeometry(boothW - 0.24, 1.05, 0.04), this.mats.glass);
+      bFrontG.position.set(0, 1.68, boothD * 0.5 - wallT * 0.5);
+      booth.add(bFrontG);
 
-      for (const cx of [-0.86, 0.86]) {
-        for (const cz of [-0.58, 0.58]) {
-          const p = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.2, 0.11), this.mats.mahogany);
-          p.position.set(cx, 1.72, cz);
+      const bBack = new THREE.Mesh(new THREE.BoxGeometry(boothW, 1.12, wallT), this.mats.emerald);
+      bBack.position.set(0, 0.58, -boothD * 0.5 + wallT * 0.5);
+      bBack.castShadow = true;
+      booth.add(bBack);
+      const bBackG = new THREE.Mesh(new THREE.BoxGeometry(boothW - 0.24, 1.05, 0.04), this.mats.glass);
+      bBackG.position.set(0, 1.68, -boothD * 0.5 + wallT * 0.5);
+      booth.add(bBackG);
+
+      // LEFT (-X) closed wall
+      const bLeft = new THREE.Mesh(new THREE.BoxGeometry(wallT, 1.12, boothD - wallT * 2), this.mats.emerald);
+      bLeft.position.set(-boothW * 0.5 + wallT * 0.5, 0.58, 0);
+      bLeft.castShadow = true;
+      booth.add(bLeft);
+      const bLeftG = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.05, boothD - 0.28), this.mats.glass);
+      bLeftG.position.set(-boothW * 0.5 + wallT * 0.5, 1.68, 0);
+      booth.add(bLeftG);
+
+      for (const cx of [-boothW * 0.5 + 0.06, boothW * 0.5 - 0.06]) {
+        for (const cz of [-boothD * 0.5 + 0.06, boothD * 0.5 - 0.06]) {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(0.11, 2.28, 0.11), this.mats.mahogany);
+          p.position.set(cx, 1.16, cz);
           booth.add(p);
         }
       }
@@ -819,16 +843,27 @@ export class SafariTrainSystem {
       booth.add(cashGroup);
       grp.add(booth);
 
-      // Register Booth AABB so visitors/manager cannot walk through ticket booth
-      if (this.collisionWorld) {
-        this.collisionWorld.extraAABBs.push({
-          id: `train_booth_${st.id}`,
-          cx: st.boothPos.x,
-          cz: st.boothPos.z,
-          hw: 1.08,
-          hd: 0.98
-        });
-      }
+      // Register 3 closed static wall OBBs + animated RIGHT (+X) hinged door!
+      const doorId = `train_${st.id}`;
+      addStaticWallOBB(this.collisionWorld, `train_front_${st.id}`, st.boothPos.x, st.boothPos.z, boothYaw, 0, boothD * 0.5 - 0.05, boothW * 0.5, 0.07);
+      addStaticWallOBB(this.collisionWorld, `train_back_${st.id}`, st.boothPos.x, st.boothPos.z, boothYaw, 0, -boothD * 0.5 + 0.05, boothW * 0.5, 0.07);
+      addStaticWallOBB(this.collisionWorld, `train_left_${st.id}`, st.boothPos.x, st.boothPos.z, boothYaw, -boothW * 0.5 + 0.05, 0, 0.07, boothD * 0.5);
+      st.door = createCounterDoor({
+        id: doorId,
+        parentGroup: booth,
+        collisionWorld: this.collisionWorld,
+        worldX: st.boothPos.x,
+        worldZ: st.boothPos.z,
+        yaw: boothYaw,
+        halfW: boothW * 0.5,
+        halfD: boothD * 0.5,
+        doorHeight: 2.14,
+        waistHeight: 1.12,
+        wallMat: this.mats.emerald,
+        glassMat: this.mats.glass,
+        kind: 'hinged',
+        initialOpen: this.worldState.isCounterDoorSavedOpen(doorId)
+      });
 
       // Queue Stanchion Guide Rails behind queue slots (seated squarely on stone plaza!)
       for (let i = 0; i < st.queueSlots.length; i++) {

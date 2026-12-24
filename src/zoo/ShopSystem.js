@@ -5,6 +5,7 @@ import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR, getShopUnlockPrice } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
+import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -117,27 +118,27 @@ export class ShopSystem {
     backWall.receiveShadow = true;
     grp.add(backWall);
 
-    // Right (+X) wall closed; LEFT (-X) side is a wide OPEN walk-in doorway for the Organizer!
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, d), wallMat);
-    rightWall.position.set(w * 0.5 - 0.11, h * 0.5 + 0.16, 0);
-    rightWall.castShadow = true;
-    rightWall.receiveShadow = true;
-    grp.add(rightWall);
+    // LEFT (-X) wall CLOSED; RIGHT (+X) side has an animated sliding service door!
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, d), wallMat);
+    leftWall.position.set(-w * 0.5 + 0.11, h * 0.5 + 0.16, 0);
+    leftWall.castShadow = true;
+    leftWall.receiveShadow = true;
+    grp.add(leftWall);
 
-    // Structural front/rear pillars + overhead lintel framing the OPEN left (-X) doorway
+    // Structural front/rear pillars + overhead lintel framing the RIGHT (+X) sliding door
     for (const pz of [-d * 0.5 + 0.11, d * 0.5 - 0.11]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, 0.22), wallMat);
-      post.position.set(-w * 0.5 + 0.11, h * 0.5 + 0.16, pz);
+      post.position.set(w * 0.5 - 0.11, h * 0.5 + 0.16, pz);
       post.castShadow = true;
       grp.add(post);
     }
-    const leftLintel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, d), wallMat);
-    leftLintel.position.set(-w * 0.5 + 0.11, h - 0.05, 0);
-    grp.add(leftLintel);
+    const rightLintel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, d), wallMat);
+    rightLintel.position.set(w * 0.5 - 0.11, h - 0.05, 0);
+    grp.add(rightLintel);
 
-    // Welcome threshold mat at left doorway so entrance is unmistakably readable
+    // Welcome threshold mat at RIGHT doorway
     const doorMat = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, Math.max(1.2, d - 0.9)), this.mats.doorMat);
-    doorMat.position.set(-w * 0.5 - 0.14, 0.16, 0);
+    doorMat.position.set(w * 0.5 + 0.14, 0.16, 0);
     doorMat.receiveShadow = true;
     grp.add(doorMat);
 
@@ -182,7 +183,7 @@ export class ShopSystem {
     const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 8), accentMat);
     visor.position.y = 1.71;
     staff.add(visor);
-    staff.position.set(w * 0.25, 0.16, 0.18);
+    staff.position.set(-w * 0.25, 0.16, 0.18);
     grp.add(staff);
     this.staffMeshes.push(staff);
 
@@ -309,32 +310,35 @@ export class ShopSystem {
       registerPavedApron((apronWorld.x + roadPt.x) * 0.5, (apronWorld.z + roadPt.z) * 0.5, 1.65, (connLen + 1.2) * 0.5, connYaw);
     }
 
-    // Register 3 thin rotated OBB walls (Front Counter, Back Wall, Right Wall) — LEFT (-X) doorway is OPEN!
-    if (this.collisionWorld && this.collisionWorld.extraOBBs) {
-      const cosY = Math.cos(spec.rotY);
-      const sinY = Math.sin(spec.rotY);
-      const addWallOBB = (id, lx, lz, hw, hd) => {
-        this.collisionWorld.extraOBBs.push({
-          id,
-          cx: spec.center.x + lx * cosY + lz * sinY,
-          cz: spec.center.z - lx * sinY + lz * cosY,
-          hw,
-          hd,
-          cos: cosY,
-          sin: sinY,
-          boundR: Math.hypot(hw, hd)
-        });
-      };
-      addWallOBB(`shop_front_${spec.id}`, 0, d * 0.5 - 0.25, w * 0.5, 0.30);
-      addWallOBB(`shop_back_${spec.id}`, 0, -d * 0.5 + 0.11, w * 0.5, 0.14);
-      addWallOBB(`shop_right_${spec.id}`, w * 0.5 - 0.11, 0, 0.14, d * 0.5);
-    }
+    // Register 3 closed static wall OBBs (Front, Back, Left) + animated RIGHT (+X) sliding door!
+    const doorId = `shop_${spec.id}`;
+    addStaticWallOBB(this.collisionWorld, `shop_front_${spec.id}`, spec.center.x, spec.center.z, spec.rotY, 0, d * 0.5 - 0.25, w * 0.5, 0.30);
+    addStaticWallOBB(this.collisionWorld, `shop_back_${spec.id}`, spec.center.x, spec.center.z, spec.rotY, 0, -d * 0.5 + 0.11, w * 0.5, 0.14);
+    addStaticWallOBB(this.collisionWorld, `shop_left_${spec.id}`, spec.center.x, spec.center.z, spec.rotY, -w * 0.5 + 0.11, 0, 0.14, d * 0.5);
+
+    const door = createCounterDoor({
+      id: doorId,
+      parentGroup: grp,
+      collisionWorld: this.collisionWorld,
+      worldX: spec.center.x,
+      worldZ: spec.center.z,
+      yaw: spec.rotY,
+      halfW: w * 0.5,
+      halfD: d * 0.5,
+      doorHeight: 2.68,
+      waistHeight: 1.15,
+      wallMat,
+      glassMat,
+      kind: 'sliding',
+      initialOpen: this.worldState.isCounterDoorSavedOpen(doorId)
+    });
 
     this.shops.push({
       group: shopRoot,
       staff,
       productsGroup,
       signMat,
+      door,
       spec,
       queueSlots,
       collectSpot,
@@ -373,6 +377,7 @@ export class ShopSystem {
     }
 
     for (const shop of this.shops) {
+      shop.door?.update(dt);
       const state = this.worldState.shopCounters[shop.spec.id];
       const amount = state ? state.cash : 0;
       updateMoneyTray(shop.moneyTray, amount, shop.spec.itemPrice || 100);

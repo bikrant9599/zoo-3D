@@ -4,6 +4,7 @@ import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
+import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942', line3 = '') {
   const c = document.createElement('canvas');
@@ -101,7 +102,7 @@ export class ViewingCounterSystem {
     const postMat = this.mats.post;
     const ropeMat = this.mats.rope;
 
-    // 1. Hollow Walk-In Timber & Glass Viewing Kiosk (LEFT / -X side 100% OPEN for Organizer!)
+    // 1. Hollow Walk-In Timber & Glass Viewing Kiosk (LEFT closed; RIGHT / +X side hinged door!)
     const bx = vc.boothPos.x;
     const bz = vc.boothPos.z;
     const boothW = 2.0;
@@ -109,14 +110,14 @@ export class ViewingCounterSystem {
     const wallT = 0.10;
     const booth = new THREE.Group();
 
-    // Solid booth floor slab + subtle emerald walk-in threshold mat at open LEFT (-X) doorway
+    // Solid booth floor slab + subtle emerald walk-in threshold mat at RIGHT (+X) doorway
     const boothFloor = new THREE.Mesh(new THREE.BoxGeometry(boothW, 0.08, boothD), this.mats.pad);
     boothFloor.position.set(0, 0.02, 0);
     boothFloor.receiveShadow = true;
     booth.add(boothFloor);
 
     const thresholdMat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.035, boothD - 0.34), this.mats.doorMat);
-    thresholdMat.position.set(-boothW * 0.5 - 0.12, 0.02, 0);
+    thresholdMat.position.set(boothW * 0.5 + 0.12, 0.02, 0);
     thresholdMat.receiveShadow = true;
     booth.add(thresholdMat);
 
@@ -142,18 +143,18 @@ export class ViewingCounterSystem {
     backGlass.position.set(0, 1.68, -boothD * 0.5 + wallT * 0.5);
     booth.add(backGlass);
 
-    // Right (+X) closed waist wall + upper glass window (LEFT -X side stays COMPLETELY OPEN!)
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, 1.12, boothD - wallT * 2), woodMat);
-    rightWall.position.set(boothW * 0.5 - wallT * 0.5, 0.58, 0);
-    rightWall.castShadow = true;
-    rightWall.receiveShadow = true;
-    booth.add(rightWall);
+    // LEFT (-X) CLOSED waist wall + upper glass window (NO opening from left or front!)
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, 1.12, boothD - wallT * 2), woodMat);
+    leftWall.position.set(-boothW * 0.5 + wallT * 0.5, 0.58, 0);
+    leftWall.castShadow = true;
+    leftWall.receiveShadow = true;
+    booth.add(leftWall);
 
-    const rightGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.05, boothD - 0.28), glassMat);
-    rightGlass.position.set(boothW * 0.5 - wallT * 0.5, 1.68, 0);
-    booth.add(rightGlass);
+    const leftGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.05, boothD - 0.28), glassMat);
+    leftGlass.position.set(-boothW * 0.5 + wallT * 0.5, 1.68, 0);
+    booth.add(leftGlass);
 
-    // Full-height corner timber pillars (supports roof cleanly around the open LEFT doorway!)
+    // Full-height corner timber pillars framing the RIGHT (+X) hinged door
     for (const px of [-boothW * 0.5 + 0.06, boothW * 0.5 - 0.06]) {
       for (const pz of [-boothD * 0.5 + 0.06, boothD * 0.5 - 0.06]) {
         const col = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.28, 0.12), woodMat);
@@ -163,10 +164,10 @@ export class ViewingCounterSystem {
       }
     }
 
-    // Open LEFT (-X) doorway lintel header beam so roof is framed & doorway reads clearly
-    const leftHeader = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.18, boothD), woodMat);
-    leftHeader.position.set(-boothW * 0.5 + 0.06, 2.19, 0);
-    booth.add(leftHeader);
+    // RIGHT (+X) doorway lintel header beam
+    const rightHeader = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.18, boothD), woodMat);
+    rightHeader.position.set(boothW * 0.5 - 0.06, 2.19, 0);
+    booth.add(rightHeader);
 
     // Counter ledge facing road (+Z)
     const ledge = new THREE.Mesh(new THREE.BoxGeometry(boothW + 0.12, 0.1, 0.44), trimMat);
@@ -498,32 +499,36 @@ export class ViewingCounterSystem {
       }
     }
 
-    // 4. Register 3 thin rotated OBB wall segments (Front, Back, Right) — LEFT (-X) side stays OPEN!
-    if (this.collisionWorld && this.collisionWorld.extraOBBs) {
-      const cosY = Math.cos(boothYaw);
-      const sinY = Math.sin(boothYaw);
-      const addWallOBB = (id, lx, lz, hw, hd) => {
-        this.collisionWorld.extraOBBs.push({
-          id,
-          cx: bx + lx * cosY + lz * sinY,
-          cz: bz - lx * sinY + lz * cosY,
-          hw,
-          hd,
-          cos: cosY,
-          sin: sinY,
-          boundR: Math.hypot(hw, hd)
-        });
-      };
-      addWallOBB(`vc_front_${spec.id}`, 0, boothD * 0.5 - 0.05, boothW * 0.5, 0.07);
-      addWallOBB(`vc_back_${spec.id}`, 0, -boothD * 0.5 + 0.05, boothW * 0.5, 0.07);
-      addWallOBB(`vc_right_${spec.id}`, boothW * 0.5 - 0.05, 0, 0.07, boothD * 0.5);
-    }
+    // 4. Register 3 closed static wall OBBs (Front, Back, Left) + animated RIGHT (+X) hinged door!
+    const doorId = `vc_${spec.id}`;
+    addStaticWallOBB(this.collisionWorld, `vc_front_${spec.id}`, bx, bz, boothYaw, 0, boothD * 0.5 - 0.05, boothW * 0.5, 0.07);
+    addStaticWallOBB(this.collisionWorld, `vc_back_${spec.id}`, bx, bz, boothYaw, 0, -boothD * 0.5 + 0.05, boothW * 0.5, 0.07);
+    addStaticWallOBB(this.collisionWorld, `vc_left_${spec.id}`, bx, bz, boothYaw, -boothW * 0.5 + 0.05, 0, 0.07, boothD * 0.5);
+
+    const door = createCounterDoor({
+      id: doorId,
+      parentGroup: booth,
+      collisionWorld: this.collisionWorld,
+      worldX: bx,
+      worldZ: bz,
+      yaw: boothYaw,
+      halfW: boothW * 0.5,
+      halfD: boothD * 0.5,
+      doorHeight: 2.14,
+      waistHeight: 1.12,
+      wallMat: woodMat,
+      glassMat,
+      kind: 'hinged',
+      initialOpen: this.worldState.isCounterDoorSavedOpen(doorId)
+    });
+    vc.door = door;
 
     this.rootGroup.add(grp);
     this.counters.set(spec.id, {
       group: grp,
       spec,
       vc,
+      door,
       signMat,
       moneyTray,
       canvas,
@@ -560,8 +565,9 @@ export class ViewingCounterSystem {
     vis.signMat.needsUpdate = true;
   }
 
-  updateVisuals() {
+  updateVisuals(dt = 0.016) {
     for (const [id, vis] of this.counters.entries()) {
+      vis.door?.update(dt);
       const state = this.worldState.enclosureCounters[id];
       const amount = state ? state.cash : 0;
       updateMoneyTray(vis.moneyTray, amount, state?.viewingFee || 300);

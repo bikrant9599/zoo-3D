@@ -25,8 +25,6 @@ export const STATIC_AABBS = [
   { id: 'exit_rail_e', cx: 53.4, cz: -86.2, hw: 0.16, hd: 7.2 },
   { id: 'exit_rail_w', cx: 37.6, cz: -82.9, hw: 0.16, hd: 3.9 },
   { id: 'exit_rail_n', cx: 50.75, cz: -93.3, hw: 2.75, hd: 0.16 },
-  // Ticket Booth
-  { id: 'ticket_booth', cx: 1.5, cz: -79.2, hw: 1.25, hd: 1.15 },
   // Washrooms & Baby Care (cleanly off the east road, facing south toward plaza 66,62)
   { id: 'washrooms', cx: 63.5, cz: 51.5, hw: 3.6, hd: 2.4 },
   // Parking Tour Buses
@@ -210,6 +208,7 @@ export class CollisionWorld {
     }
     for (let i = 0; i < this.extraOBBs.length; i++) {
       const seg = this.extraOBBs[i];
+      if (seg.enabled === false) continue;
       const maxSpan = seg.boundR + radius;
       if (Math.abs(pos.x - seg.cx) < maxSpan && Math.abs(pos.z - seg.cz) < maxSpan) {
         resolveOBB(pos, radius, seg);

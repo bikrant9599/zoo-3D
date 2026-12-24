@@ -38,6 +38,8 @@ export class WorldState {
     this.cash = STARTING_BALANCE;
     this.totalEarned = 0; // Total money manually collected into available balance
     this.totalSpent = 0;  // Total money spent on unlocking enclosures, shops & animals
+    this.moneyStorageCash = 0; // Exact unlimited cumulative cash transferred into physical MONEY STORAGE vault!
+    this.openCounterDoors = {}; // Persisted open/closed state for counter doors by id
 
     // 1. Main Entrance Counter Cash (Entry Fees only)
     this.ticketCounterCash = 0;
@@ -339,15 +341,17 @@ export class WorldState {
     return tc.ticketPrice;
   }
 
-  // === Manual Money Collection (atomic reset -> prevents double collection!) ===
+  // === Manual Money Collection (atomic reset -> transfers exact amount to MONEY STORAGE, zero limit!) ===
   collectTicketCounter() {
     const amt = this.ticketCounterCash;
     if (amt <= 0) return 0;
     this.ticketCounterCash = 0;
     this.cash += amt;
     this.totalEarned += amt;
-    this._logTx('collect_entry', 'entry', 'Collected Main Entry Fees', amt);
+    this.moneyStorageCash += amt;
+    this._logTx('collect_entry', 'entry', 'Transferred Entry Fees to Money Storage', amt);
     this.emit('collect', { source: 'entry', amount: amt });
+    this.emit('storageDeposit', { source: 'entry', amount: amt, totalStored: this.moneyStorageCash });
     this.save();
     return amt;
   }
@@ -359,8 +363,10 @@ export class WorldState {
     c.cash = 0;
     this.cash += amt;
     this.totalEarned += amt;
-    this._logTx('collect_viewing', enclosureId, `Collected ${c.counterName}`, amt);
+    this.moneyStorageCash += amt;
+    this._logTx('collect_viewing', enclosureId, `Transferred ${c.counterName} to Money Storage`, amt);
     this.emit('collect', { source: enclosureId, amount: amt });
+    this.emit('storageDeposit', { source: enclosureId, amount: amt, totalStored: this.moneyStorageCash });
     this.save();
     return amt;
   }
@@ -372,8 +378,10 @@ export class WorldState {
     s.cash = 0;
     this.cash += amt;
     this.totalEarned += amt;
-    this._logTx('collect_shop', shopId, `Collected ${s.name}`, amt);
+    this.moneyStorageCash += amt;
+    this._logTx('collect_shop', shopId, `Transferred ${s.name} to Money Storage`, amt);
     this.emit('collect', { source: shopId, amount: amt });
+    this.emit('storageDeposit', { source: shopId, amount: amt, totalStored: this.moneyStorageCash });
     this.save();
     return amt;
   }
@@ -385,10 +393,35 @@ export class WorldState {
     tc.cash = 0;
     this.cash += amt;
     this.totalEarned += amt;
-    this._logTx('collect_train', stationId, `Collected ${tc.name}`, amt);
+    this.moneyStorageCash += amt;
+    this._logTx('collect_train', stationId, `Transferred ${tc.name} to Money Storage`, amt);
     this.emit('collect', { source: `train_${stationId}`, amount: amt });
+    this.emit('storageDeposit', { source: `train_${stationId}`, amount: amt, totalStored: this.moneyStorageCash });
     this.save();
     return amt;
+  }
+
+  // Exact synchronized Money Storage ledger breakdown (NO storage cap!)
+  getMoneyStorageSummary() {
+    const totalUncollected = this.getCounterCash();
+    return {
+      totalCollected: this.totalEarned,
+      totalStored: this.moneyStorageCash,
+      totalUncollected,
+      lifetimeEarnings: this.totalEarned + totalUncollected,
+      totalSpent: this.totalSpent,
+      availableBalance: this.cash
+    };
+  }
+
+  setCounterDoorState(id, isOpen) {
+    if (!id) return;
+    if (isOpen) this.openCounterDoors[id] = true;
+    else delete this.openCounterDoors[id];
+  }
+
+  isCounterDoorSavedOpen(id) {
+    return Boolean(this.openCounterDoors && this.openCounterDoors[id]);
   }
 
   getTotalViewingCash() {
@@ -542,6 +575,8 @@ export class WorldState {
       cash: Math.max(0, Math.round(this.cash)),
       totalEarned: Math.max(0, Math.round(this.totalEarned)),
       totalSpent: Math.max(0, Math.round(this.totalSpent)),
+      moneyStorageCash: Math.max(0, Math.round(this.moneyStorageCash)),
+      openCounterDoors: { ...this.openCounterDoors },
       ticketCounterCash: Math.max(0, Math.round(this.ticketCounterCash)),
       totalTicketsSold: Math.max(0, Math.round(this.totalTicketsSold)),
       day: Math.max(1, Math.round(this.day)),
@@ -584,6 +619,10 @@ export class WorldState {
       this.cash = Math.max(0, Math.round(Number(d.cash) || 0));
       this.totalEarned = Math.max(0, Math.round(Number(d.totalEarned) || 0));
       this.totalSpent = Math.max(0, Math.round(Number(d.totalSpent) || 0));
+      this.moneyStorageCash = d.moneyStorageCash !== undefined
+        ? Math.max(0, Math.round(Number(d.moneyStorageCash) || 0))
+        : this.totalEarned;
+      this.openCounterDoors = d.openCounterDoors && typeof d.openCounterDoors === 'object' ? { ...d.openCounterDoors } : {};
       this.ticketCounterCash = Math.max(0, Math.round(Number(d.ticketCounterCash) || 0));
       this.totalTicketsSold = Math.max(0, Math.round(Number(d.totalTicketsSold) || 0));
       this.day = Math.max(1, Math.round(Number(d.day) || 1));

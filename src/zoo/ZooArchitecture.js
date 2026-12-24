@@ -13,6 +13,7 @@ import {
 } from './ZooLayout.js';
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
+import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -380,21 +381,58 @@ export class ZooArchitecture {
       grp.add(winB);
     }
 
-    // 3. Ticket Collection Counter & Turnstiles (right in front of gate arch at Z: -79.5)
+    // 3. Hollow Main Entrance Ticket Booth with animated RIGHT (+X) hinged door!
     const boothMat = new THREE.MeshStandardMaterial({ color: '#1f4e5f', roughness: 0.5 });
     const glassMat = new THREE.MeshStandardMaterial({ color: '#9ed5e8', transparent: true, opacity: 0.55, roughness: 0.1 });
-    const ticketBooth = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 2.2), boothMat);
-    ticketBooth.position.set(1.5, 1.3, -79.2);
-    ticketBooth.castShadow = true;
-    grp.add(ticketBooth);
+    const tbX = 1.5, tbZ = -79.2, tbW = 2.4, tbD = 2.2, tbT = 0.12;
+    const tbGrp = new THREE.Group();
+    tbGrp.position.set(tbX, 0, tbZ);
+    grp.add(tbGrp);
 
-    const boothWin = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.1, 1.5), glassMat);
-    boothWin.position.set(1.5, 1.85, -79.2);
-    grp.add(boothWin);
+    const tbFloor = new THREE.Mesh(new THREE.BoxGeometry(tbW, 0.08, tbD), trimMat);
+    tbFloor.position.set(0, 0.04, 0);
+    tbGrp.add(tbFloor);
+
+    // Front (+Z), Back (-Z), Left (-X) CLOSED walls
+    const tbFront = new THREE.Mesh(new THREE.BoxGeometry(tbW, 1.15, tbT), boothMat);
+    tbFront.position.set(0, 0.58, tbD * 0.5 - tbT * 0.5);
+    tbFront.castShadow = true;
+    tbGrp.add(tbFront);
+    const tbFrontG = new THREE.Mesh(new THREE.BoxGeometry(tbW - 0.24, 1.1, 0.04), glassMat);
+    tbFrontG.position.set(0, 1.75, tbD * 0.5 - tbT * 0.5);
+    tbGrp.add(tbFrontG);
+
+    const tbBack = new THREE.Mesh(new THREE.BoxGeometry(tbW, 1.15, tbT), boothMat);
+    tbBack.position.set(0, 0.58, -tbD * 0.5 + tbT * 0.5);
+    tbBack.castShadow = true;
+    tbGrp.add(tbBack);
+    const tbBackG = new THREE.Mesh(new THREE.BoxGeometry(tbW - 0.24, 1.1, 0.04), glassMat);
+    tbBackG.position.set(0, 1.75, -tbD * 0.5 + tbT * 0.5);
+    tbGrp.add(tbBackG);
+
+    const tbLeft = new THREE.Mesh(new THREE.BoxGeometry(tbT, 1.15, tbD - tbT * 2), boothMat);
+    tbLeft.position.set(-tbW * 0.5 + tbT * 0.5, 0.58, 0);
+    tbLeft.castShadow = true;
+    tbGrp.add(tbLeft);
+    const tbLeftG = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.1, tbD - 0.28), glassMat);
+    tbLeftG.position.set(-tbW * 0.5 + tbT * 0.5, 1.75, 0);
+    tbGrp.add(tbLeftG);
+
+    for (const px of [-tbW * 0.5 + 0.08, tbW * 0.5 - 0.08]) {
+      for (const pz of [-tbD * 0.5 + 0.08, tbD * 0.5 - 0.08]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.6, 0.14), boothMat);
+        col.position.set(px, 1.3, pz);
+        col.castShadow = true;
+        tbGrp.add(col);
+      }
+    }
 
     const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.25, 2.8), trimMat);
     boothRoof.position.set(1.5, 2.7, -79.2);
     grp.add(boothRoof);
+
+    // Save door metadata so CollisionWorld attaches thin walls + RIGHT hinged door
+    this._tbMeta = { tbGrp, tbX, tbZ, tbW, tbD, boothMat, glassMat };
 
     const entrySignMat = new THREE.MeshBasicMaterial({ map: makeSignTexture('ZOO ENTRY', 'TICKET ₹100 • ENTRY ONLY', '#14323d', '#34d399') });
     const ticketSign = new THREE.Mesh(
@@ -831,7 +869,33 @@ export class ZooArchitecture {
     this.rootGroup.add(grp);
   }
 
-  updateCashVisuals() {
+  attachEntryDoor(collisionWorld) {
+    if (!this._tbMeta || this.entryDoor) return this.entryDoor;
+    const { tbGrp, tbX, tbZ, tbW, tbD, boothMat, glassMat } = this._tbMeta;
+    addStaticWallOBB(collisionWorld, 'entry_front', tbX, tbZ, 0, 0, tbD * 0.5 - 0.06, tbW * 0.5, 0.08);
+    addStaticWallOBB(collisionWorld, 'entry_back', tbX, tbZ, 0, 0, -tbD * 0.5 + 0.06, tbW * 0.5, 0.08);
+    addStaticWallOBB(collisionWorld, 'entry_left', tbX, tbZ, 0, -tbW * 0.5 + 0.06, 0, 0.08, tbD * 0.5);
+    this.entryDoor = createCounterDoor({
+      id: 'main_entry',
+      parentGroup: tbGrp,
+      collisionWorld,
+      worldX: tbX,
+      worldZ: tbZ,
+      yaw: 0,
+      halfW: tbW * 0.5,
+      halfD: tbD * 0.5,
+      doorHeight: 2.48,
+      waistHeight: 1.15,
+      wallMat: boothMat,
+      glassMat,
+      kind: 'hinged',
+      initialOpen: this.worldState.isCounterDoorSavedOpen('main_entry')
+    });
+    return this.entryDoor;
+  }
+
+  updateCashVisuals(dt = 0.016) {
+    this.entryDoor?.update(dt);
     this.syncCashStation(this.cashVisuals.ticket, this.worldState.ticketCounterCash, 'ENTRY COUNTER');
   }
 

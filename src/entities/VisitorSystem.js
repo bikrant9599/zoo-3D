@@ -166,7 +166,7 @@ export class VisitorSystem {
     if (v.angrySprite) v.angrySprite.visible = false;
   }
 
-  // STRICT RULE: Organizer must be physically INSIDE the shop behind the counter (via open left -X doorway)!
+  // STRICT RULE: Organizer must be physically INSIDE the shop (via RIGHT +X sliding door)!
   isManagerAtShop(manager, shop) {
     if (!manager || !shop) return false;
     const dx = manager.x - shop.spec.center.x;
@@ -176,14 +176,14 @@ export class VisitorSystem {
     const lx = dx * c - dz * s;
     const lz = dx * s + dz * c;
     return (
-      lx >= -shop.spec.w * 0.5 - 0.22 &&
-      lx <= shop.spec.w * 0.5 - 0.05 &&
+      lx >= -shop.spec.w * 0.5 + 0.05 &&
+      lx <= shop.spec.w * 0.5 + 0.22 &&
       lz >= -shop.spec.d * 0.5 + 0.05 &&
       lz <= shop.spec.d * 0.5 - 0.20
     );
   }
 
-  // STRICT RULE: Organizer must be physically INSIDE the viewing booth (via open left -X doorway)!
+  // STRICT RULE: Organizer must be physically INSIDE the viewing booth (via RIGHT +X hinged door)!
   isManagerAtCounter(manager, vc) {
     if (!manager || !vc) return false;
     const dx = manager.x - vc.boothPos.x;
@@ -194,7 +194,7 @@ export class VisitorSystem {
     const lz = dx * s + dz * c;
     const hw = vc.boothHalfW ?? 1.0;
     const hd = vc.boothHalfD ?? 0.8;
-    return lx >= -hw - 0.18 && lx <= hw - 0.04 && lz >= -hd + 0.04 && lz <= hd - 0.04;
+    return lx >= -hw + 0.04 && lx <= hw + 0.18 && lz >= -hd + 0.04 && lz <= hd - 0.04;
   }
 
   // Shared patience -> angry -> leave-after-10s state machine for every Shop & Cage Counter!

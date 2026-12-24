@@ -12,6 +12,7 @@ import { ViewingCounterSystem } from './zoo/ViewingCounters.js';
 import { AquariumSystem } from './zoo/AquariumSystem.js';
 import { ShopSystem } from './zoo/ShopSystem.js';
 import { SafariTrainSystem } from './zoo/SafariTrainSystem.js';
+import { MoneyStorageSystem, MONEY_STORAGE_POS } from './zoo/MoneyStorageSystem.js';
 import { AnimalSystem } from './entities/AnimalAI.js';
 import { VisitorSystem } from './entities/VisitorSystem.js';
 import { ManagerCharacter } from './entities/ManagerCharacter.js';
@@ -122,6 +123,8 @@ class ZooTycoonApp {
     this.aquariumSystem = new AquariumSystem(this.scene, this.textures, this.collisionWorld);
     this.shopSystem = new ShopSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.trainSystem = new SafariTrainSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
+    this.archSystem.attachEntryDoor(this.collisionWorld);
+    this.moneyStorage = new MoneyStorageSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
     this.expansionBounds = new ExpansionBoundarySystem(this.scene, this.worldState);
@@ -262,6 +265,7 @@ class ZooTycoonApp {
     };
 
     addRing(1.5, -76.4, this.ringMatGold); // Main Entrance Entry Counter
+    addRing(MONEY_STORAGE_POS.x, MONEY_STORAGE_POS.z + 2.4, this.ringMatGreen); // Dedicated MONEY STORAGE vault
     addRing(26.5, -53.0, this.ringMatGreen); // Rabbit Enclosure keeper gate
 
     for (const enc of ENCLOSURE_SPECS) {
@@ -358,6 +362,8 @@ class ZooTycoonApp {
         this.activeZone.primaryAction();
       } else if (k === 'b' && this.activeZone?.secondaryAction) {
         this.activeZone.secondaryAction();
+      } else if (k === 'c' && this.activeZone?.closeAction) {
+        this.activeZone.closeAction();
       }
     });
   }
@@ -404,15 +410,15 @@ class ZooTycoonApp {
   renderLedger() {
     const sumEl = document.getElementById('ledger-summary');
     const listEl = document.getElementById('ledger-list');
-    const uncollected = this.worldState.getCounterCash();
+    const ms = this.worldState.getMoneyStorageSummary();
     const cs = this.visitorSystem.getCustomerStats();
     sumEl.innerHTML = `
-      <div class="ledger-stat">Balance / Uncollected<b class="green">${formatINR(this.worldState.cash)} <small style="color:#f5b942">(${formatINR(uncollected)})</small></b></div>
-      <div class="ledger-stat">Earned / Spent<b class="green">${formatINR(this.worldState.totalEarned)} <small style="color:#cbd5e1">/ ${formatINR(this.worldState.totalSpent)}</small></b></div>
+      <div class="ledger-stat">Money Storage (Vault)<b class="gold">${formatINR(ms.totalStored)}</b></div>
+      <div class="ledger-stat">Available / Uncollected<b class="green">${formatINR(ms.availableBalance)} <small style="color:#f5b942">(${formatINR(ms.totalUncollected)})</small></b></div>
+      <div class="ledger-stat">Collected / Spent<b class="green">${formatINR(ms.totalCollected)} <small style="color:#cbd5e1">/ ${formatINR(ms.totalSpent)}</small></b></div>
+      <div class="ledger-stat">Lifetime Earnings<b class="gold">${formatINR(ms.lifetimeEarnings)}</b></div>
       <div class="ledger-stat">Inside / Target<b class="gold">${cs.inside} / ${cs.target}</b></div>
-      <div class="ledger-stat">Entered / Exited Today<b>${cs.enteredToday} / ${cs.exitedToday}</b></div>
-      <div class="ledger-stat">Viewing / Shopping<b>${cs.viewing} / ${cs.shopping}</b></div>
-      <div class="ledger-stat">On Trains / Unlocked<b>${cs.ridingTrain} • ${this.worldState.getUnlockedTrainCount()}/2</b></div>
+      <div class="ledger-stat">Viewing / Shopping / Trains<b>${cs.viewing} / ${cs.shopping} / ${this.worldState.getUnlockedTrainCount()}/2</b></div>
     `;
 
     if (this._ledgerTab === 'zones') {
@@ -566,31 +572,72 @@ class ZooTycoonApp {
       };
     }
 
-    // 1. Main Entrance Entry Counter (only show single "Collect Money" when cash > 0!)
-    if (Math.hypot(mx - 1.5, mz - (-76.8)) < 4.5 || Math.hypot(mx - 1.5, mz - (-79.2)) < 4.2) {
-      const waiting = this.worldState.ticketCounterCash;
-      if (waiting > 0) {
-        return {
-          key: `ticket_${waiting}`,
-          meta: '',
-          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTicketCash() }],
-          primaryAction: () => this.collectTicketCash()
-        };
+    // 0B. Dedicated Physical MONEY STORAGE Vault (synchronized live totals, NO capacity limit!)
+    if (this.moneyStorage && this.moneyStorage.isManagerNear(mx, mz)) {
+      const ms = this.worldState.getMoneyStorageSummary();
+      return {
+        key: `vault_${ms.totalStored}_${ms.totalUncollected}_${ms.availableBalance}`,
+        meta: `<b>MONEY STORAGE</b> • Stored: <b>${formatINR(ms.totalStored)}</b> (No Limit)`,
+        buttons: [
+          { label: 'Inspect Money Storage', key: 'E', cls: '', fn: () => this.openMoneyStorageModal() }
+        ],
+        primaryAction: () => this.openMoneyStorageModal()
+      };
+    }
+
+    // 1. Main Entrance Entry Counter (RIGHT-side door open/close + single "Collect Money" inside!)
+    const entryDoor = this.archSystem.entryDoor;
+    if (entryDoor) {
+      const insideEntry = entryDoor.isManagerInside(mx, mz);
+      const atEntryRight = entryDoor.isManagerAtRightDoor(mx, mz);
+      if (insideEntry || atEntryRight) {
+        const waiting = this.worldState.ticketCounterCash;
+        if (!entryDoor.isOpen() && !entryDoor.isBusy()) {
+          return {
+            key: `entry_closed_${atEntryRight ? 1 : 0}`,
+            meta: '',
+            buttons: [{ label: 'Open Counter', key: 'E', cls: 'teal', fn: () => this.toggleCounterDoor(entryDoor, true, 'Main Entry Counter') }],
+            primaryAction: () => this.toggleCounterDoor(entryDoor, true, 'Main Entry Counter')
+          };
+        }
+        if (entryDoor.isOpen() && waiting > 0) {
+          return {
+            key: `ticket_${waiting}`,
+            meta: '',
+            buttons: [
+              { label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTicketCash() },
+              { label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(entryDoor, false, 'Main Entry Counter') }
+            ],
+            primaryAction: () => this.collectTicketCash(),
+            closeAction: () => this.toggleCounterDoor(entryDoor, false, 'Main Entry Counter')
+          };
+        }
+        if (entryDoor.isOpen() && !entryDoor.isBusy()) {
+          return {
+            key: 'entry_open_empty',
+            meta: '',
+            buttons: [{ label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(entryDoor, false, 'Main Entry Counter') }],
+            primaryAction: () => this.toggleCounterDoor(entryDoor, false, 'Main Entry Counter'),
+            closeAction: () => this.toggleCounterDoor(entryDoor, false, 'Main Entry Counter')
+          };
+        }
       }
     }
 
-    // 1B. Individual Animal Viewing Counters (LOCKED = Unlock, UNLOCKED = ONLY "Collect Money" when INSIDE & cash > 0!)
+    // 1B. Individual Animal Viewing Counters (LOCKED = Unlock, UNLOCKED = RIGHT-side open/close + Collect Money!)
     for (const enc of ENCLOSURE_SPECS) {
       if (!enc.viewingCounter) continue;
       const vc = enc.viewingCounter;
       const cState = this.worldState.enclosureCounters[enc.id];
       if (!cState) continue;
+      const door = vc.door;
       const nearCollect = Math.hypot(mx - vc.managerCollectPos.x, mz - vc.managerCollectPos.z) < 3.6;
       const nearBooth = Math.hypot(mx - vc.boothPos.x, mz - vc.boothPos.z) < 3.8;
       const dk = vc.viewingDeck;
       const nearDeck = dk && Math.abs(mx - dk.x) < dk.w * 0.5 + 1.8 && Math.abs(mz - dk.z) < dk.d * 0.5 + 1.8;
-      const insideHere = this.visitorSystem.isManagerAtCounter(this.manager, vc);
-      if (!nearCollect && !nearBooth && !nearDeck && !insideHere) continue;
+      const insideHere = door ? door.isManagerInside(mx, mz) : this.visitorSystem.isManagerAtCounter(this.manager, vc);
+      const atRightDoor = door ? door.isManagerAtRightDoor(mx, mz) : false;
+      if (!nearCollect && !nearBooth && !nearDeck && !insideHere && !atRightDoor) continue;
 
       const unlocked = this.worldState.isEnclosureUnlocked(enc.id);
       if (!unlocked) {
@@ -612,25 +659,50 @@ class ZooTycoonApp {
         };
       }
 
+      if (door && !door.isOpen() && !door.isBusy() && atRightDoor) {
+        return {
+          key: `vc_closed_${enc.id}`,
+          meta: '',
+          buttons: [{ label: 'Open Counter', key: 'E', cls: 'teal', fn: () => this.toggleCounterDoor(door, true, cState.counterName) }],
+          primaryAction: () => this.toggleCounterDoor(door, true, cState.counterName)
+        };
+      }
+
       const waiting = cState.cash;
-      if (insideHere && waiting > 0) {
+      if (insideHere && waiting > 0 && (!door || door.isOpen())) {
         return {
           key: `vc_${enc.id}_${waiting}`,
           meta: '',
-          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) }],
-          primaryAction: () => this.collectEnclosureCash(enc.id)
+          buttons: [
+            { label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectEnclosureCash(enc.id) },
+            ...(door ? [{ label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(door, false, cState.counterName) }] : [])
+          ],
+          primaryAction: () => this.collectEnclosureCash(enc.id),
+          closeAction: door ? () => this.toggleCounterDoor(door, false, cState.counterName) : null
+        };
+      }
+
+      if (door && door.isOpen() && !door.isBusy() && (insideHere || atRightDoor)) {
+        return {
+          key: `vc_open_empty_${enc.id}`,
+          meta: '',
+          buttons: [{ label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(door, false, cState.counterName) }],
+          primaryAction: () => this.toggleCounterDoor(door, false, cState.counterName),
+          closeAction: () => this.toggleCounterDoor(door, false, cState.counterName)
         };
       }
     }
 
-    // 1C. Individual Shop Cash Registers (LOCKED = Unlock, UNLOCKED = ONLY "Collect Money" when INSIDE & cash > 0!)
+    // 1C. Individual Shop Cash Registers (LOCKED = Unlock, UNLOCKED = RIGHT-side sliding door + Collect Money!)
     for (const shop of this.shopSystem.shops) {
       const sState = this.worldState.shopCounters[shop.spec.id];
       if (!sState) continue;
+      const door = shop.door;
       const nearCollect = Math.hypot(mx - shop.collectSpot.x, mz - shop.collectSpot.z) < 3.6;
       const nearService = Math.hypot(mx - shop.serviceSpot.x, mz - shop.serviceSpot.z) < 3.8;
-      const insideHere = this.visitorSystem.isManagerAtShop(this.manager, shop);
-      if (!nearCollect && !nearService && !insideHere) continue;
+      const insideHere = door ? door.isManagerInside(mx, mz) : this.visitorSystem.isManagerAtShop(this.manager, shop);
+      const atRightDoor = door ? door.isManagerAtRightDoor(mx, mz) : false;
+      if (!nearCollect && !nearService && !insideHere && !atRightDoor) continue;
 
       const unlocked = this.worldState.isShopUnlocked(shop.spec.id);
       if (!unlocked) {
@@ -651,24 +723,50 @@ class ZooTycoonApp {
         };
       }
 
+      if (door && !door.isOpen() && !door.isBusy() && atRightDoor) {
+        return {
+          key: `shop_closed_${shop.spec.id}`,
+          meta: '',
+          buttons: [{ label: 'Open Counter', key: 'E', cls: 'teal', fn: () => this.toggleCounterDoor(door, true, sState.name) }],
+          primaryAction: () => this.toggleCounterDoor(door, true, sState.name)
+        };
+      }
+
       const waiting = sState.cash;
-      if (insideHere && waiting > 0) {
+      if (insideHere && waiting > 0 && (!door || door.isOpen())) {
         return {
           key: `shop_${shop.spec.id}_${waiting}`,
           meta: '',
-          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) }],
-          primaryAction: () => this.collectShopCash(shop)
+          buttons: [
+            { label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectShopCash(shop) },
+            ...(door ? [{ label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(door, false, sState.name) }] : [])
+          ],
+          primaryAction: () => this.collectShopCash(shop),
+          closeAction: door ? () => this.toggleCounterDoor(door, false, sState.name) : null
+        };
+      }
+
+      if (door && door.isOpen() && !door.isBusy() && (insideHere || atRightDoor)) {
+        return {
+          key: `shop_open_empty_${shop.spec.id}`,
+          meta: '',
+          buttons: [{ label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(door, false, sState.name) }],
+          primaryAction: () => this.toggleCounterDoor(door, false, sState.name),
+          closeAction: () => this.toggleCounterDoor(door, false, sState.name)
         };
       }
     }
 
-    // 1D. Separate Safari Train Station Ticket Counters (LOCKED = Unlock, UNLOCKED = ONLY "Collect Money" when cash > 0!)
+    // 1D. Separate Safari Train Station Ticket Counters (LOCKED = Unlock, UNLOCKED = RIGHT-side door + Collect Money!)
     for (const st of this.trainSystem.stations) {
       const tState = this.worldState.trainCounters[st.id];
       if (!tState) continue;
+      const door = st.door;
       const nearCollect = Math.hypot(mx - st.managerCollectPos.x, mz - st.managerCollectPos.z) < 3.8;
       const nearBooth = Math.hypot(mx - st.boothPos.x, mz - st.boothPos.z) < 3.8;
-      if (!nearCollect && !nearBooth) continue;
+      const insideHere = door ? door.isManagerInside(mx, mz) : false;
+      const atRightDoor = door ? door.isManagerAtRightDoor(mx, mz) : false;
+      if (!nearCollect && !nearBooth && !insideHere && !atRightDoor) continue;
 
       const trainId = st.id === 'east_station' ? 'train_2' : 'train_1';
       if (!this.worldState.isTrainUnlocked(trainId)) {
@@ -690,13 +788,36 @@ class ZooTycoonApp {
         };
       }
 
+      if (door && !door.isOpen() && !door.isBusy() && atRightDoor) {
+        return {
+          key: `train_closed_${st.id}`,
+          meta: '',
+          buttons: [{ label: 'Open Counter', key: 'E', cls: 'teal', fn: () => this.toggleCounterDoor(door, true, st.name) }],
+          primaryAction: () => this.toggleCounterDoor(door, true, st.name)
+        };
+      }
+
       const waiting = tState.cash;
-      if (waiting > 0) {
+      if (insideHere && waiting > 0 && (!door || door.isOpen())) {
         return {
           key: `train_${st.id}_${waiting}`,
           meta: '',
-          buttons: [{ label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTrainCash(st) }],
-          primaryAction: () => this.collectTrainCash(st)
+          buttons: [
+            { label: `Collect Money (${formatINR(waiting)})`, key: 'E', cls: '', fn: () => this.collectTrainCash(st) },
+            ...(door ? [{ label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(door, false, st.name) }] : [])
+          ],
+          primaryAction: () => this.collectTrainCash(st),
+          closeAction: door ? () => this.toggleCounterDoor(door, false, st.name) : null
+        };
+      }
+
+      if (door && door.isOpen() && !door.isBusy() && (insideHere || atRightDoor)) {
+        return {
+          key: `train_open_empty_${st.id}`,
+          meta: '',
+          buttons: [{ label: 'Close Counter', key: 'C', cls: 'secondary', fn: () => this.toggleCounterDoor(door, false, st.name) }],
+          primaryAction: () => this.toggleCounterDoor(door, false, st.name),
+          closeAction: () => this.toggleCounterDoor(door, false, st.name)
         };
       }
     }
@@ -926,16 +1047,43 @@ class ZooTycoonApp {
     });
   }
 
-  // ONE-click instant cash collection (NO confirmation modal!) — atomic double-collect guard preserved.
+  toggleCounterDoor(door, openFlag, label = 'Counter') {
+    if (!door || door.isBusy()) return;
+    const changed = openFlag ? door.open() : door.close();
+    if (!changed) return;
+    this.worldState.setCounterDoorState(door.id, openFlag);
+    this.worldState.save();
+    this.audio.playActionChime('clean');
+    this.lastPromptKey = '';
+    this.showToast(openFlag ? `🚪 Opened ${label} (right side)` : `🔒 Closed ${label}`);
+  }
+
+  openMoneyStorageModal() {
+    const ms = this.worldState.getMoneyStorageSummary();
+    this.openConfirmModal({
+      title: 'MONEY STORAGE — Unlimited Vault',
+      rows: [
+        { label: 'Total Money Stored', value: formatINR(ms.totalStored), cls: 'gold' },
+        { label: 'Total Collected Money', value: formatINR(ms.totalCollected), cls: 'green' },
+        { label: 'Uncollected Counter Earnings', value: formatINR(ms.totalUncollected) },
+        { label: 'Total Lifetime Earnings', value: formatINR(ms.lifetimeEarnings), cls: 'gold' },
+        { label: 'Total Spent on Unlocks', value: formatINR(ms.totalSpent), cls: 'red' },
+        { label: 'Available Spending Balance', value: formatINR(ms.availableBalance), cls: 'green' }
+      ],
+      okLabel: 'Close',
+      onConfirm: () => {}
+    });
+  }
+
+  // ONE-click instant cash collection (NO confirmation modal!) — atomic transfer straight to MONEY STORAGE!
   collectTicketCash() {
     const amt = this.worldState.collectTicketCounter();
     if (amt <= 0) return;
     this.manager.triggerAction('collect', 1.5, -77.7);
     this.audio.playCashCollect();
-    this.worldState.save();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`💵 Collected ${formatINR(amt)} in Zoo Entry Fees!`);
+    this.showToast(`💵 Transferred ${formatINR(amt)} to Money Storage!`);
   }
 
   collectEnclosureCash(enclosureId) {
@@ -945,10 +1093,9 @@ class ZooTycoonApp {
     const vis = this.viewingCounters.counters.get(enclosureId);
     this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
     this.audio.playCashCollect();
-    this.worldState.save();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`💵 Collected ${formatINR(amt)} from ${cState?.counterName || 'Counter'}!`);
+    this.showToast(`💵 Transferred ${formatINR(amt)} from ${cState?.counterName || 'Counter'} to Money Storage!`);
   }
 
   doFeedRabbits() {
@@ -1004,7 +1151,7 @@ class ZooTycoonApp {
     this.worldState.save();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`🏪 Collected ${formatINR(amt)} from ${sState?.name || 'Shop'}!`);
+    this.showToast(`🏪 Transferred ${formatINR(amt)} from ${sState?.name || 'Shop'} to Money Storage!`);
   }
 
   collectTrainCash(station) {
@@ -1016,7 +1163,7 @@ class ZooTycoonApp {
     this.worldState.save();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`🚂 Collected ${formatINR(amt)} in Train Tickets from ${tState?.name || 'Station'}!`);
+    this.showToast(`🚂 Transferred ${formatINR(amt)} from ${tState?.name || 'Station'} to Money Storage!`);
   }
 
   doBuyRabbit(rabbitSpec) {
@@ -1242,16 +1389,22 @@ class ZooTycoonApp {
     this.manager.update(rawDt, this.camCtrl.yaw);
     this.camCtrl.update(rawDt);
 
+    // Smooth per-frame right-side door animations + Money Storage stacking animation!
+    this.archSystem.updateCashVisuals(rawDt);
+    this.viewingCounters.updateVisuals(rawDt);
+    this.shopSystem.updateVisuals(rawDt);
+    for (let i = 0; i < this.trainSystem.stations.length; i++) {
+      this.trainSystem.stations[i].door?.update(rawDt);
+    }
+    this.moneyStorage?.update(rawDt);
+
     // Sync world-space visuals (throttle expensive cash/HUD text sync cleanly to every 2nd frame)
     this._frameCount = (this._frameCount + 1) | 0;
     if ((this._frameCount & 1) === 0) {
-      this.archSystem.updateCashVisuals();
-      this.viewingCounters.updateVisuals();
       this.enclosureSystem.updateRabbitCareVisuals(this.worldState.rabbitCare);
       this.updateInteractionPromptUI();
       this.updateHUD();
     }
-    this.shopSystem.updateVisuals(rawDt);
 
     const pulse = 0.4 + 0.25 * Math.sin(performance.now() * 0.004);
     this.ringMatGold.opacity = pulse;
