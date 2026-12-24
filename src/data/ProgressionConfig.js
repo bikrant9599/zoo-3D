@@ -5,7 +5,7 @@
 export const STARTER_ENCLOSURE_ID = 'rabbit';
 export const STARTER_SHOP_ID = 'gift_shop'; // Closest shop right next to the main entrance plaza (7.5, -64.0)
 export const STARTER_ZONE_ID = 'starter_zone';
-export const STARTING_BALANCE = 5000; // Operational cash; must earn & collect revenue before unlocking any attraction!
+export const STARTING_BALANCE = 1000000; // ₹10,00,000 available starting balance
 export const SAVE_STORAGE_KEY = 'wildhorizon_zoo_save_v1';
 
 // Exact DEAD-STRAIGHT horizontal Section 1 (North Tier) boundary fence from West wall (-176) to East wall (+176)!

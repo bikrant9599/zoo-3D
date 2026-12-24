@@ -565,6 +565,7 @@ export class WorldState {
       cash: Math.max(0, Math.round(this.cash)),
       totalEarned: Math.max(0, Math.round(this.totalEarned)),
       totalSpent: Math.max(0, Math.round(this.totalSpent)),
+      grant1mApplied: true,
       hiredCounterMen: Array.from(this.hiredCounterMen),
       ticketCounterCash: Math.max(0, Math.round(this.ticketCounterCash)),
       totalTicketsSold: Math.max(0, Math.round(this.totalTicketsSold)),
@@ -606,6 +607,9 @@ export class WorldState {
       if (!d || d.version !== 1) return false;
 
       this.cash = Math.max(0, Math.round(Number(d.cash) || 0));
+      if (!d.grant1mApplied) {
+        this.cash = Math.max(this.cash, STARTING_BALANCE);
+      }
       this.totalEarned = Math.max(0, Math.round(Number(d.totalEarned) || 0));
       this.totalSpent = Math.max(0, Math.round(Number(d.totalSpent) || 0));
       this.hiredCounterMen = new Set(Array.isArray(d.hiredCounterMen) ? d.hiredCounterMen : []);
