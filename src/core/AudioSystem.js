@@ -20,6 +20,11 @@ export class AudioSystem {
     this.trainChugTimer = 0.25;
     this.trainClackTimer = 0.55;
     this.trainChatterTimer = 2.8;
+    this.vanHornCooldown = 0;
+    this.vanReverseTimer = 0.4;
+    this.vanEngineOsc = null;
+    this.vanEngineGain = null;
+    this.vanEngineFilter = null;
 
     // Uploaded cash-collection clip (trimmed to initial 4.0s + hard 4.0s stop!)
     this.cashSoundUrl = './sounds/cash-collect.mp3';
@@ -310,6 +315,9 @@ export class AudioSystem {
       this.stopActiveLionSound();
       this.stopActiveElephantSound();
       this.stopActiveGiraffeSound();
+      if (this.vanEngineGain && this.ctx) {
+        this.vanEngineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      }
     }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
@@ -1118,5 +1126,187 @@ export class AudioSystem {
     osc2.start(now);
     osc.stop(now + 0.36);
     osc2.stop(now + 0.36);
+  }
+
+  // --- 3D Spatial Money Delivery Van Audio (Engine, Brake, Short Horn, Doors, Money Bag) ---
+  _vanAtten(dist, maxDist = 58) {
+    if (!this.initialized || this.muted || !this.ctx || this.ctx.state !== 'running') return 0;
+    if (dist >= maxDist) return 0;
+    const t = 1 - dist / maxDist;
+    return t * t;
+  }
+
+  updateVanEngineAudio(dt, { dist = 999, speed = 0, reversing = false, active = false } = {}) {
+    if (this.vanHornCooldown > 0) this.vanHornCooldown = Math.max(0, this.vanHornCooldown - dt);
+    const atten = active ? this._vanAtten(dist, 54) : 0;
+
+    if (!this.initialized || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+
+    if (active && atten > 0.01 && !this.muted && this.ctx.state === 'running') {
+      if (!this.vanEngineOsc) {
+        const osc = this.ctx.createOscillator();
+        const filt = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 54;
+        filt.type = 'lowpass';
+        filt.frequency.value = 185;
+        gain.gain.value = 0;
+        osc.connect(filt);
+        filt.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        this.vanEngineOsc = osc;
+        this.vanEngineFilter = filt;
+        this.vanEngineGain = gain;
+      }
+      const targetFreq = 50 + Math.min(62, Math.abs(speed) * 8.5);
+      const targetCut = 165 + Math.min(260, Math.abs(speed) * 32);
+      const targetVol = (0.022 + Math.min(0.036, Math.abs(speed) * 0.0045)) * atten;
+      this.vanEngineOsc.frequency.setTargetAtTime(targetFreq, now, 0.14);
+      this.vanEngineFilter.frequency.setTargetAtTime(targetCut, now, 0.14);
+      this.vanEngineGain.gain.setTargetAtTime(targetVol, now, 0.18);
+
+      // Rhythmic reversing safety beep when backing up
+      if (reversing && Math.abs(speed) > 0.25) {
+        this.vanReverseTimer -= dt;
+        if (this.vanReverseTimer <= 0) {
+          this.playVanReverseBeep(dist);
+          this.vanReverseTimer = 0.72;
+        }
+      } else {
+        this.vanReverseTimer = 0.25;
+      }
+    } else if (this.vanEngineGain) {
+      this.vanEngineGain.gain.setTargetAtTime(0, now, 0.22);
+    }
+  }
+
+  playVanEngineStart(dist = 10) {
+    const atten = this._vanAtten(dist, 56);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const filt = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(34, now);
+    osc.frequency.linearRampToValueAtTime(86, now + 0.34);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.72);
+    filt.type = 'lowpass';
+    filt.frequency.value = 240;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.068 * atten, now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.76);
+    osc.connect(filt);
+    filt.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.8);
+  }
+
+  // Short crisp dual-tone realistic vehicle horn (strict cooldown: NEVER continuous!)
+  playVanHorn(dist = 10) {
+    if (this.vanHornCooldown > 0) return false;
+    const atten = this._vanAtten(dist, 68);
+    if (atten <= 0.01) return false;
+    this.vanHornCooldown = 2.8;
+    const now = this.ctx.currentTime;
+    const pulses = Math.random() < 0.45 ? [[0, 0.22], [0.29, 0.22]] : [[0, 0.34]];
+    for (const [start, dur] of pulses) {
+      for (const f of [395, 498]) {
+        const osc = this.ctx.createOscillator();
+        const filt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now + start);
+        filt.type = 'bandpass';
+        filt.frequency.value = 880;
+        filt.Q.value = 1.1;
+        g.gain.setValueAtTime(0.001, now + start);
+        g.gain.linearRampToValueAtTime(0.062 * atten, now + start + 0.025);
+        g.gain.setValueAtTime(0.056 * atten, now + start + dur - 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+        osc.connect(filt);
+        filt.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now + start);
+        osc.stop(now + start + dur + 0.03);
+      }
+    }
+    return true;
+  }
+
+  playVanBrake(dist = 10) {
+    const atten = this._vanAtten(dist, 44);
+    if (atten <= 0.01 || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'highpass';
+    filt.frequency.value = 2100;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.032 * atten, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.38);
+  }
+
+  playVanReverseBeep(dist = 10) {
+    const atten = this._vanAtten(dist, 46);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1020, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.034 * atten, now + 0.015);
+    g.gain.setValueAtTime(0.032 * atten, now + 0.16);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  playVanDoor(dist = 10, isOpen = true) {
+    const atten = this._vanAtten(dist, 42);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isOpen ? 190 : 140, now);
+    osc.frequency.exponentialRampToValueAtTime(isOpen ? 92 : 52, now + 0.14);
+    g.gain.setValueAtTime(0.052 * atten, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  playMoneyBag(dist = 10) {
+    const atten = this._vanAtten(dist, 40);
+    if (atten <= 0.01) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.12);
+    g.gain.setValueAtTime(0.044 * atten, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.17);
   }
 }

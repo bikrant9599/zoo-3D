@@ -13,6 +13,16 @@ import {
   getZoneUnlockPrice
 } from '../data/ProgressionConfig.js';
 
+export const DELIVERY_MAN_COST = 500000; // ₹5,00,000 one-time hiring cost
+export const DELIVERY_MAN_SALARY = 12000; // ₹12,000/day displayed salary
+export const DELIVERY_STAFF_ROSTER = [
+  'Rajesh Kumar',
+  'Vikram Singh',
+  'Amit Verma',
+  'Suresh Yadav'
+];
+export const DEFAULT_DELIVERY_VAN = 'Money Van #1 (DL-01-ZD-500)';
+
 function getStorage() {
   try {
     return typeof globalThis !== 'undefined' && globalThis.localStorage ? globalThis.localStorage : null;
@@ -81,6 +91,21 @@ export class WorldState {
     };
     this.enclosureCare = {
       rabbit: this.rabbitCare
+    };
+
+    // 6. Delivery Staff & Money Transport Van state (persistent!)
+    this.delivery = {
+      hired: false,
+      workerName: DELIVERY_STAFF_ROSTER[0],
+      assignedVan: DEFAULT_DELIVERY_VAN,
+      salary: DELIVERY_MAN_SALARY,
+      completedDeliveries: 0,
+      totalDelivered: 0,
+      inTransitCash: 0,
+      storedDeliveredCash: 0,
+      activeTask: null,
+      history: [],
+      processedTxIds: []
     };
 
     this._pendingLoadedEnc = {};
@@ -414,6 +439,174 @@ export class WorldState {
     return this.hiredCounterMen.size;
   }
 
+  // === Delivery Staff & Money Transport Van (Atomic, Persistent, Dedupe-Guarded!) ===
+  isDeliveryManHired() {
+    return Boolean(this.delivery && this.delivery.hired);
+  }
+
+  hireDeliveryMan(name = DELIVERY_STAFF_ROSTER[0], cost = DELIVERY_MAN_COST) {
+    if (this.delivery.hired) {
+      return { ok: false, reason: 'already_hired' };
+    }
+    if (this.cash < cost) {
+      return { ok: false, reason: 'insufficient_funds', price: cost, shortfall: cost - this.cash };
+    }
+    this.cash -= cost;
+    this.totalSpent += cost;
+    this.delivery.hired = true;
+    this.delivery.workerName = name || DELIVERY_STAFF_ROSTER[0];
+    this.delivery.assignedVan = DEFAULT_DELIVERY_VAN;
+    this.delivery.salary = DELIVERY_MAN_SALARY;
+    this._logTx('hire_delivery', 'delivery_staff', `Hired Delivery Man (${this.delivery.workerName})`, -cost);
+    this.emit('deliveryHired', { workerName: this.delivery.workerName, cost, balanceAfter: this.cash });
+    this.save();
+    return { ok: true, amount: cost, balanceAfter: this.cash, workerName: this.delivery.workerName };
+  }
+
+  replaceDeliveryMan(newName) {
+    if (!this.delivery.hired) return { ok: false, reason: 'not_hired' };
+    const clean = (newName || '').trim() || DELIVERY_STAFF_ROSTER[0];
+    const oldName = this.delivery.workerName;
+    this.delivery.workerName = clean;
+    this._logTx('replace_delivery', 'delivery_staff', `Replaced ${oldName} with ${clean}`, 0);
+    this.emit('deliveryReplaced', { oldName, newName: clean });
+    this.save();
+    return { ok: true, workerName: clean };
+  }
+
+  fireDeliveryMan() {
+    if (!this.delivery.hired) return { ok: false, reason: 'not_hired' };
+    const oldName = this.delivery.workerName;
+    let recovered = 0;
+    // Safety guarantee: never lose in-transit cash if fired mid-delivery!
+    if (this.delivery.inTransitCash > 0) {
+      recovered = this.delivery.inTransitCash;
+      this.delivery.inTransitCash = 0;
+      this.cash += recovered;
+      this.totalEarned += recovered;
+      this.delivery.storedDeliveredCash += recovered;
+      this._logTx('delivery_recovery', 'delivery_storage', `Recovered in-transit cash on dismissal`, recovered);
+    }
+    this.delivery.hired = false;
+    this.delivery.activeTask = null;
+    this._logTx('fire_delivery', 'delivery_staff', `Dismissed Delivery Man (${oldName})`, 0);
+    this.emit('deliveryFired', { workerName: oldName, recovered });
+    this.save();
+    return { ok: true, recovered, workerName: oldName };
+  }
+
+  generateDeliveryTxId(prefix = 'dlv') {
+    return `${prefix}_${Date.now().toString(36)}_${this._txSeq++}`;
+  }
+
+  getCounterCashByKey(key) {
+    if (!key) return 0;
+    if (key === 'main_entry') return Math.max(0, Math.round(this.ticketCounterCash || 0));
+    if (key.startsWith('vc_')) return Math.max(0, Math.round(this.enclosureCounters[key.slice(3)]?.cash || 0));
+    if (key.startsWith('shop_')) return Math.max(0, Math.round(this.shopCounters[key.slice(5)]?.cash || 0));
+    if (key.startsWith('train_')) return Math.max(0, Math.round(this.trainCounters[key.slice(6)]?.cash || 0));
+    return 0;
+  }
+
+  // Atomic counter pickup -> deducts exact counter cash & moves into inTransitCash
+  pickupCounterCashForDelivery(key, label = key, txId = null) {
+    if (!key) return { ok: false, reason: 'invalid', amount: 0 };
+    const cleanTx = txId || this.generateDeliveryTxId('pk');
+    if (this.delivery.processedTxIds.includes(cleanTx)) {
+      return { ok: false, reason: 'duplicate_tx', amount: 0 };
+    }
+    let amt = 0;
+    if (key === 'main_entry') {
+      amt = this.ticketCounterCash;
+      if (amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      this.ticketCounterCash = 0;
+    } else if (key.startsWith('vc_')) {
+      const c = this.enclosureCounters[key.slice(3)];
+      amt = c ? c.cash : 0;
+      if (!c || amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      c.cash = 0;
+    } else if (key.startsWith('shop_')) {
+      const s = this.shopCounters[key.slice(5)];
+      amt = s ? s.cash : 0;
+      if (!s || amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      s.cash = 0;
+    } else if (key.startsWith('train_')) {
+      const tc = this.trainCounters[key.slice(6)];
+      amt = tc ? tc.cash : 0;
+      if (!tc || amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      tc.cash = 0;
+    } else {
+      return { ok: false, reason: 'unknown_counter', amount: 0 };
+    }
+
+    amt = Math.round(amt);
+    this.delivery.inTransitCash += amt;
+    if (!this.delivery.activeTask) {
+      this.delivery.activeTask = {
+        txId: this.generateDeliveryTxId('trip'),
+        mode: 'single',
+        items: [],
+        startedDay: this.day,
+        startedTime: this.timeOfDay
+      };
+    }
+    this.delivery.activeTask.items.push({ key, label, amount: amt, txId: cleanTx });
+    this.delivery.processedTxIds.push(cleanTx);
+    if (this.delivery.processedTxIds.length > 120) {
+      this.delivery.processedTxIds.splice(0, this.delivery.processedTxIds.length - 120);
+    }
+    this.emit('deliveryPickup', { key, label, amount: amt, inTransitCash: this.delivery.inTransitCash });
+    this.save();
+    return { ok: true, amount: amt, txId: cleanTx, inTransitCash: this.delivery.inTransitCash };
+  }
+
+  // Atomic Money Storage unload -> credits exact inTransitCash to balance & growing storage pile
+  completeDeliveryUnload(txId = null) {
+    const tripTx = txId || this.delivery.activeTask?.txId || this.generateDeliveryTxId('unload');
+    if (this.delivery.processedTxIds.includes(`unload_${tripTx}`)) {
+      return { ok: false, reason: 'duplicate_unload', amount: 0 };
+    }
+    const amt = Math.max(0, Math.round(this.delivery.inTransitCash || 0));
+    const items = Array.isArray(this.delivery.activeTask?.items) ? this.delivery.activeTask.items : [];
+    const countersLabel = items.length > 0
+      ? (items.length <= 2 ? items.map((i) => i.label).join(', ') : `${items[0].label} + ${items.length - 1} more`)
+      : 'Money Return';
+
+    if (amt <= 0) {
+      this.delivery.activeTask = null;
+      this.save();
+      return { ok: false, reason: 'empty', amount: 0 };
+    }
+
+    this.delivery.inTransitCash = 0;
+    this.cash += amt;
+    this.totalEarned += amt;
+    this.delivery.storedDeliveredCash += amt;
+    this.delivery.totalDelivered += amt;
+    this.delivery.completedDeliveries += 1;
+    this.delivery.processedTxIds.push(`unload_${tripTx}`);
+    if (this.delivery.processedTxIds.length > 120) {
+      this.delivery.processedTxIds.splice(0, this.delivery.processedTxIds.length - 120);
+    }
+
+    this.delivery.history.unshift({
+      txId: tripTx,
+      workerName: this.delivery.workerName,
+      countersLabel,
+      count: items.length,
+      amount: amt,
+      day: this.day,
+      time: this.timeOfDay
+    });
+    if (this.delivery.history.length > 40) this.delivery.history.length = 40;
+
+    this.delivery.activeTask = null;
+    this._logTx('delivery_unload', 'delivery_storage', `Van Delivered: ${countersLabel}`, amt);
+    this.emit('deliveryCompleted', { txId: tripTx, amount: amt, countersLabel, storedDeliveredCash: this.delivery.storedDeliveredCash });
+    this.save();
+    return { ok: true, txId: tripTx, amount: amt, countersLabel };
+  }
+
   getTotalViewingCash() {
     let sum = 0;
     for (const c of Object.values(this.enclosureCounters)) sum += c.cash;
@@ -582,6 +775,19 @@ export class WorldState {
       trainCounters: trainData,
       speciesGenderCounts: this.speciesGenderCounts,
       enclosureCare: this.enclosureCare,
+      delivery: {
+        hired: Boolean(this.delivery.hired),
+        workerName: this.delivery.workerName || DELIVERY_STAFF_ROSTER[0],
+        assignedVan: this.delivery.assignedVan || DEFAULT_DELIVERY_VAN,
+        salary: DELIVERY_MAN_SALARY,
+        completedDeliveries: Math.max(0, Math.round(this.delivery.completedDeliveries || 0)),
+        totalDelivered: Math.max(0, Math.round(this.delivery.totalDelivered || 0)),
+        inTransitCash: Math.max(0, Math.round(this.delivery.inTransitCash || 0)),
+        storedDeliveredCash: Math.max(0, Math.round(this.delivery.storedDeliveredCash || 0)),
+        activeTask: this.delivery.activeTask || null,
+        history: Array.isArray(this.delivery.history) ? this.delivery.history.slice(0, 40) : [],
+        processedTxIds: Array.isArray(this.delivery.processedTxIds) ? this.delivery.processedTxIds.slice(-120) : []
+      },
       transactions: this.transactions.slice(0, 200)
     };
   }
@@ -639,6 +845,22 @@ export class WorldState {
       if (d.enclosureCare && typeof d.enclosureCare === 'object') {
         this.enclosureCare = { ...this.enclosureCare, ...d.enclosureCare };
         if (this.enclosureCare.rabbit) this.rabbitCare = this.enclosureCare.rabbit;
+      }
+      if (d.delivery && typeof d.delivery === 'object') {
+        const dv = d.delivery;
+        this.delivery = {
+          hired: Boolean(dv.hired),
+          workerName: dv.workerName || DELIVERY_STAFF_ROSTER[0],
+          assignedVan: dv.assignedVan || DEFAULT_DELIVERY_VAN,
+          salary: DELIVERY_MAN_SALARY,
+          completedDeliveries: Math.max(0, Math.round(Number(dv.completedDeliveries) || 0)),
+          totalDelivered: Math.max(0, Math.round(Number(dv.totalDelivered) || 0)),
+          inTransitCash: Math.max(0, Math.round(Number(dv.inTransitCash) || 0)),
+          storedDeliveredCash: Math.max(0, Math.round(Number(dv.storedDeliveredCash) || 0)),
+          activeTask: dv.activeTask && typeof dv.activeTask === 'object' ? dv.activeTask : null,
+          history: Array.isArray(dv.history) ? dv.history.slice(0, 40) : [],
+          processedTxIds: Array.isArray(dv.processedTxIds) ? dv.processedTxIds.slice(-120) : []
+        };
       }
       this.transactions = Array.isArray(d.transactions) ? d.transactions.slice(0, 200) : [];
       return true;

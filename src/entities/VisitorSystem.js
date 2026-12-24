@@ -262,6 +262,93 @@ export class VisitorSystem {
     return n;
   }
 
+  // Pedestrian Safety & Horn Reaction for the Money Delivery Van:
+  // Detects visitors ahead of the van, triggers braking FIRST, and smoothly walks blocking pedestrians
+  // sideways off the road centerline (ZERO disappearing, ZERO teleporting, ZERO collisions!).
+  detectAndReactToVan(vanX, vanZ, vanYaw, vanSpeed, honkActive, dt = 0.016) {
+    const fx = Math.sin(vanYaw);
+    const fz = Math.cos(vanYaw);
+    const rx = Math.cos(vanYaw);
+    const rz = -Math.sin(vanYaw);
+
+    let blocked = false;
+    let caution = false;
+    let pedestrianCount = 0;
+    let closestFwd = Infinity;
+
+    const sideSpeed = Math.min(2.6, 1.85 + (honkActive ? 0.55 : 0));
+
+    for (let i = 0; i < this.visitors.length; i++) {
+      const v = this.visitors[i];
+      if (v.mode === 'train_riding' || v.mode === 'exiting_walk') continue;
+
+      const dx = v.x - vanX;
+      const dz = v.z - vanZ;
+      if (dx * dx + dz * dz > 169) continue; // > 13m away fast skip
+
+      const fwd = dx * fx + dz * fz;
+      const lat = dx * rx + dz * rz;
+      const absLat = Math.abs(lat);
+
+      // Hard physical body separation so van never overlaps any customer
+      if (fwd > -2.7 && fwd < 2.85 && absLat < 1.55) {
+        const pushDir = lat >= 0 ? 1 : -1;
+        const targetLat = pushDir * 1.62;
+        const shift = (targetLat - lat);
+        const nx = v.x + rx * shift;
+        const nz = v.z + rz * shift;
+        const res = this.collisionWorld
+          ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
+          : { x: nx, z: nz };
+        v.x = res.x;
+        v.z = res.z;
+        v.yaw = Math.atan2(rx * pushDir, rz * pushDir);
+        blocked = true;
+        caution = true;
+        pedestrianCount++;
+        if (fwd > 0 && fwd < closestFwd) closestFwd = fwd;
+        continue;
+      }
+
+      // Forward braking / stopping safety corridor
+      if (fwd >= 1.9 && fwd <= 11.8 && absLat < 2.45) {
+        caution = true;
+        if (fwd < closestFwd) closestFwd = fwd;
+
+        if (fwd <= 8.6 && absLat < 1.95) {
+          blocked = true;
+          pedestrianCount++;
+        }
+
+        // Naturally step sideways toward shoulder when van approaches closely or honks!
+        if ((honkActive || fwd < 7.2 || Math.abs(vanSpeed) > 0.3) && absLat < 2.45) {
+          const pushDir = lat >= 0 ? 1 : -1;
+          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.55 - absLat));
+          if (step > 0.001) {
+            const nx = v.x + rx * pushDir * step;
+            const nz = v.z + rz * pushDir * step;
+            const res = this.collisionWorld
+              ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
+              : { x: nx, z: nz };
+            v.x = res.x;
+            v.z = res.z;
+            // Turn naturally toward shoulder & glance back briefly
+            v.yaw = Math.atan2(rx * pushDir, rz * pushDir);
+            v.lookYaw = -pushDir * 0.65;
+            v.lookTimer = 0.6;
+          }
+        }
+      }
+    }
+
+    return {
+      blocked,
+      caution,
+      pedestrianCount,
+      closestFwd: Number.isFinite(closestFwd) ? closestFwd : 999
+    };
+  }
+
   refreshTargetPopulation() {
     this.maxVisitors = getTargetCustomerCount(
       this.worldState.getUnlockedEnclosureCount(),

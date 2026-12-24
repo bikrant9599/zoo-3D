@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { WorldState } from './core/WorldState.js';
+import { WorldState, DELIVERY_MAN_COST, DELIVERY_MAN_SALARY, DELIVERY_STAFF_ROSTER, DEFAULT_DELIVERY_VAN } from './core/WorldState.js';
 import { AudioSystem } from './core/AudioSystem.js';
 import { CollisionWorld } from './core/CollisionWorld.js';
 import { createTextureLibrary } from './core/Textures.js';
@@ -12,6 +12,7 @@ import { ViewingCounterSystem } from './zoo/ViewingCounters.js';
 import { AquariumSystem } from './zoo/AquariumSystem.js';
 import { ShopSystem } from './zoo/ShopSystem.js';
 import { SafariTrainSystem } from './zoo/SafariTrainSystem.js';
+import { DeliveryVanSystem } from './zoo/DeliveryVanSystem.js';
 import { isPointInsideLocalBooth } from './core/CollisionWorld.js';
 import { COUNTER_MAN_COST } from './zoo/CounterStaffHelper.js';
 import { AnimalSystem } from './entities/AnimalAI.js';
@@ -67,6 +68,7 @@ class ZooTycoonApp {
     this._fpsFrames = 0;
     this._autoSaveTimer = 0;
     this._staffCollectTimer = 0;
+    this._deliveryRefreshTimer = 0;
     this._confirmAction = null;
     this._ledgerTab = 'zones';
     this._ledgerOpen = false;
@@ -142,6 +144,19 @@ class ZooTycoonApp {
     this.manager = new ManagerCharacter(this.scene, this.visitorSystem.factory, this.audio, this.collisionWorld);
     this.manager.trainSystem = this.trainSystem;
     this.manager.expansionBounds = this.expansionBounds;
+    this.deliverySystem = new DeliveryVanSystem(
+      this.scene,
+      this.worldState,
+      this.archSystem,
+      this.viewingCounters,
+      this.shopSystem,
+      this.trainSystem,
+      this.collisionWorld
+    );
+    this.deliverySystem.onNotify = (msg) => {
+      this.showToast(msg);
+      if (this._ledgerOpen && this._ledgerTab === 'delivery') this.renderLedger();
+    };
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
     this.touchControls = new TouchControls(this.manager, this.camCtrl, this.audio);
     this.applySharpAnisotropy();
@@ -461,6 +476,8 @@ class ZooTycoonApp {
         </div>`;
       });
       listEl.innerHTML = [...nextItems, ...trainItems].join('');
+    } else if (this._ledgerTab === 'delivery') {
+      this.renderDeliveryTab(listEl);
     } else if (this._ledgerTab === 'enclosures') {
       const items = [...ENCLOSURE_SPECS].sort((a, b) => {
         const ua = this.worldState.isEnclosureUnlocked(a.id) ? 0 : 1;
@@ -525,6 +542,200 @@ class ZooTycoonApp {
         }).join('');
       }
     }
+  }
+
+  renderDeliveryTab(listEl) {
+    const snap = this.deliverySystem.getStatusSnapshot();
+    if (!snap.hired) {
+      const canAfford = this.worldState.cash >= DELIVERY_MAN_COST;
+      const rosterOpts = DELIVERY_STAFF_ROSTER.map((n) => `<option value="${n}">${n}</option>`).join('');
+      listEl.innerHTML = `
+        <div class="dlv-card">
+          <div class="dlv-section-title">Delivery Staff • Not Hired</div>
+          <div class="ledger-item-meta">Hire a dedicated delivery man with an armored <b>Money Transport Van</b> to pick up cash from counters & unload directly into your Money Storage stack!</div>
+          <div class="dlv-grid">
+            <div class="dlv-stat">Hiring Cost<b class="gold">${formatINR(DELIVERY_MAN_COST)}</b></div>
+            <div class="dlv-stat">Salary<b>${formatINR(DELIVERY_MAN_SALARY)}/day</b></div>
+            <div class="dlv-stat">Assigned Van<b>${DEFAULT_DELIVERY_VAN}</b></div>
+            <div class="dlv-stat">Your Balance<b class="${canAfford ? 'green' : ''}">${formatINR(this.worldState.cash)}</b></div>
+          </div>
+          <div class="dlv-row">
+            <select id="dlv-hire-select" class="dlv-select">${rosterOpts}</select>
+            <button id="dlv-btn-hire" class="dlv-btn gold" ${canAfford ? '' : 'disabled'}>Hire (${formatINR(DELIVERY_MAN_COST)})</button>
+          </div>
+          ${canAfford ? '' : `<div class="ledger-item-meta" style="color:#fca5a5;">Insufficient balance: need ${formatINR(DELIVERY_MAN_COST - this.worldState.cash)} more.</div>`}
+        </div>
+      `;
+      const hireBtn = listEl.querySelector('#dlv-btn-hire');
+      if (hireBtn) {
+        hireBtn.addEventListener('click', () => {
+          const picked = listEl.querySelector('#dlv-hire-select')?.value || DELIVERY_STAFF_ROSTER[0];
+          this.openHireDeliveryModal(picked);
+        });
+      }
+      return;
+    }
+
+    const busy = snap.rawState !== 'idle_parked' && snap.rawState !== 'resting';
+    const eligible = snap.eligibleCounters || [];
+    const singleOpts = eligible.length > 0
+      ? eligible.map((c) => `<option value="${c.key}">${c.label} (${formatINR(c.cash)})</option>`).join('')
+      : `<option value="">No counters with cash</option>`;
+    const multiHtml = eligible.length > 0
+      ? eligible.map((c) => `<label class="dlv-check-item"><span><input type="checkbox" class="dlv-multi-cb" value="${c.key}" checked /> ${c.label}</span><b style="color:#34d399;">${formatINR(c.cash)}</b></label>`).join('')
+      : `<div class="ledger-item-meta">All unlocked counters currently have ₹0 waiting.</div>`;
+    const replaceOpts = DELIVERY_STAFF_ROSTER
+      .filter((n) => n !== snap.workerName)
+      .map((n) => `<option value="${n}">${n}</option>`).join('');
+    const histHtml = snap.history.length > 0
+      ? snap.history.slice(0, 12).map((h) => `<div class="ledger-item">
+          <div>
+            <div class="ledger-item-title">${h.countersLabel}</div>
+            <div class="ledger-item-meta">${h.workerName} • Day ${h.day} • ${h.txId}</div>
+          </div>
+          <span class="ledger-badge open">+${formatINR(h.amount)}</span>
+        </div>`).join('')
+      : `<div class="ledger-item-meta">No completed deliveries yet. Dispatch the van above!</div>`;
+
+    listEl.innerHTML = `
+      <div class="dlv-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div>
+            <div class="ledger-item-title">🚚 ${snap.workerName}</div>
+            <div class="ledger-item-meta">Employed • ${snap.assignedVan}</div>
+          </div>
+          <span class="ledger-badge ${busy ? 'lock' : 'open'}">${snap.status}</span>
+        </div>
+        <div class="dlv-grid">
+          <div class="dlv-stat">Location<b>${snap.location}</b></div>
+          <div class="dlv-stat">Salary<b>${formatINR(snap.salary)}/day</b></div>
+          <div class="dlv-stat">In Transit<b class="gold">${formatINR(snap.inTransitCash)}</b></div>
+          <div class="dlv-stat">Storage Pile<b class="green">${formatINR(snap.storedDeliveredCash)}</b></div>
+          <div class="dlv-stat">Completed<b>${snap.completedDeliveries}</b></div>
+          <div class="dlv-stat">Total Delivered<b class="green">${formatINR(snap.totalDelivered)}</b></div>
+        </div>
+        <div class="ledger-item-meta">Task: <b>${snap.task}</b>${snap.blockedByPedestrian ? ' • ⚠️ Waiting for visitors (horn)' : ''}</div>
+      </div>
+
+      <div class="dlv-card">
+        <div class="dlv-section-title">Assign Delivery Task</div>
+        <div class="dlv-row">
+          <select id="dlv-single-select" class="dlv-select">${singleOpts}</select>
+          <button id="dlv-btn-single" class="dlv-btn" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect One</button>
+        </div>
+        <div class="dlv-check-list">${multiHtml}</div>
+        <div class="dlv-row">
+          <button id="dlv-btn-multi" class="dlv-btn" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect Selected</button>
+          <button id="dlv-btn-all" class="dlv-btn gold" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect All Eligible</button>
+          <button id="dlv-btn-return" class="dlv-btn" ${!busy && snap.inTransitCash <= 0 ? 'disabled' : ''}>Return to Storage</button>
+        </div>
+      </div>
+
+      <div class="dlv-card">
+        <div class="dlv-section-title">Staff Management</div>
+        <div class="dlv-row">
+          <select id="dlv-replace-select" class="dlv-select">${replaceOpts}</select>
+          <button id="dlv-btn-replace" class="dlv-btn">Replace Staff</button>
+          <button id="dlv-btn-fire" class="dlv-btn danger">Fire</button>
+        </div>
+      </div>
+
+      <div class="dlv-card">
+        <div class="dlv-section-title">Delivery History</div>
+        ${histHtml}
+      </div>
+    `;
+
+    listEl.querySelector('#dlv-btn-single')?.addEventListener('click', () => {
+      const key = listEl.querySelector('#dlv-single-select')?.value;
+      const res = this.deliverySystem.assignSingleCounter(key);
+      if (!res.ok) this.showToast('⚠️ Counter has ₹0 or van is busy.');
+      this.renderLedger();
+    });
+    listEl.querySelector('#dlv-btn-multi')?.addEventListener('click', () => {
+      const keys = Array.from(listEl.querySelectorAll('.dlv-multi-cb:checked')).map((el) => el.value);
+      const res = this.deliverySystem.assignMultipleCounters(keys);
+      if (!res.ok) this.showToast('⚠️ Select at least one counter with cash.');
+      this.renderLedger();
+    });
+    listEl.querySelector('#dlv-btn-all')?.addEventListener('click', () => {
+      const res = this.deliverySystem.assignAllEligibleCounters();
+      if (!res.ok) this.showToast('⚠️ No unlocked counters have waiting cash right now.');
+      this.renderLedger();
+    });
+    listEl.querySelector('#dlv-btn-return')?.addEventListener('click', () => {
+      this.deliverySystem.returnToStorage();
+      this.renderLedger();
+    });
+    listEl.querySelector('#dlv-btn-replace')?.addEventListener('click', () => {
+      const next = listEl.querySelector('#dlv-replace-select')?.value;
+      const res = this.worldState.replaceDeliveryMan(next);
+      if (res.ok) this.showToast(`🔄 Replaced delivery worker with ${res.workerName}.`);
+      this.renderLedger();
+    });
+    listEl.querySelector('#dlv-btn-fire')?.addEventListener('click', () => {
+      this.openFireDeliveryModal();
+    });
+  }
+
+  openHireDeliveryModal(workerName) {
+    const bal = this.worldState.cash;
+    const canAfford = bal >= DELIVERY_MAN_COST;
+    this.openConfirmModal({
+      title: `Hire Delivery Man (${workerName})?`,
+      rows: [
+        { label: 'Assigned Van', value: DEFAULT_DELIVERY_VAN },
+        { label: 'Hiring Cost (One-Time)', value: formatINR(DELIVERY_MAN_COST), cls: 'gold' },
+        { label: 'Daily Salary', value: `${formatINR(DELIVERY_MAN_SALARY)}/day` },
+        { label: 'Available Balance', value: formatINR(bal) },
+        { label: 'Balance After Hiring', value: canAfford ? formatINR(bal - DELIVERY_MAN_COST) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
+      ],
+      warning: canAfford
+        ? 'Once hired, the delivery man stays permanently employed until you fire him (never charged again on reload).'
+        : `Need ${formatINR(DELIVERY_MAN_COST - bal)} more in Available Balance.`,
+      okLabel: canAfford ? `Confirm Hire (${formatINR(DELIVERY_MAN_COST)})` : 'Insufficient Balance',
+      disabled: !canAfford,
+      onConfirm: () => {
+        const res = this.worldState.hireDeliveryMan(workerName, DELIVERY_MAN_COST);
+        if (!res.ok) {
+          this.showToast(`⚠️ Could not hire: need ${formatINR(DELIVERY_MAN_COST)} balance.`);
+          return;
+        }
+        this.deliverySystem.syncVisibility();
+        this.audio.playActionChime('unlock');
+        this.showToast(`🚚 Hired ${res.workerName}! Money Delivery Van parked at Depot.`);
+        if (this._ledgerOpen) this.renderLedger();
+      }
+    });
+  }
+
+  openFireDeliveryModal() {
+    const dv = this.worldState.delivery;
+    this.openConfirmModal({
+      title: `Fire ${dv.workerName}?`,
+      rows: [
+        { label: 'Assigned Van', value: dv.assignedVan },
+        { label: 'In-Transit Cash', value: formatINR(dv.inTransitCash), cls: dv.inTransitCash > 0 ? 'gold' : 'green' }
+      ],
+      warning: dv.inTransitCash > 0
+        ? `Any cash currently in transit (${formatINR(dv.inTransitCash)}) will be safely returned to your balance & Money Storage.`
+        : 'Re-hiring later will cost ₹5,00,000.',
+      okLabel: 'Confirm Dismiss',
+      onConfirm: () => {
+        const res = this.worldState.fireDeliveryMan();
+        if (res.ok) {
+          this.deliverySystem.state = 'idle_parked';
+          this.deliverySystem.pendingStops = [];
+          this.deliverySystem.activeStop = null;
+          this.deliverySystem.syncVisibility();
+          this.deliverySystem.updateStoragePileVisual();
+          this.showToast(res.recovered > 0
+            ? `Dismissed ${res.workerName}. Safely recovered ${formatINR(res.recovered)}!`
+            : `Dismissed ${res.workerName}.`);
+          if (this._ledgerOpen) this.renderLedger();
+        }
+      }
+    });
   }
 
   openResetConfirmation() {
@@ -1350,6 +1561,19 @@ class ZooTycoonApp {
       this.aquariumSystem.update(simDt);
       this.trainSystem.update(simDt, this.manager, this.audio);
       this.visitorSystem.update(simDt, this.manager);
+      this.deliverySystem?.update(simDt, this.manager, this.visitorSystem, this.trainSystem, this.audio);
+    }
+
+    // Refresh Delivery Dashboard live while drawer tab is open
+    if (this._ledgerOpen && this._ledgerTab === 'delivery') {
+      this._deliveryRefreshTimer += rawDt;
+      if (this._deliveryRefreshTimer >= 1.2) {
+        this._deliveryRefreshTimer = 0;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== 'SELECT' && activeTag !== 'INPUT') {
+          this.renderLedger();
+        }
+      }
     }
 
     // Update playable Manager character & third-person camera
