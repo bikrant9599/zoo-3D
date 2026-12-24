@@ -4,7 +4,8 @@ import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
-import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
+import { addStaticWallOBB } from '../core/CollisionWorld.js';
+import { createCounterManNPC } from './CounterStaffHelper.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942', line3 = '') {
   const c = document.createElement('canvas');
@@ -499,36 +500,26 @@ export class ViewingCounterSystem {
       }
     }
 
-    // 4. Register 3 closed static wall OBBs (Front, Back, Left) + animated RIGHT (+X) hinged door!
-    const doorId = `vc_${spec.id}`;
+    // 4. Register 3 closed static wall OBBs (Front, Back, Left) — RIGHT (+X) side permanently OPEN!
+    const staffId = `vc_${spec.id}`;
     addStaticWallOBB(this.collisionWorld, `vc_front_${spec.id}`, bx, bz, boothYaw, 0, boothD * 0.5 - 0.05, boothW * 0.5, 0.07);
     addStaticWallOBB(this.collisionWorld, `vc_back_${spec.id}`, bx, bz, boothYaw, 0, -boothD * 0.5 + 0.05, boothW * 0.5, 0.07);
     addStaticWallOBB(this.collisionWorld, `vc_left_${spec.id}`, bx, bz, boothYaw, -boothW * 0.5 + 0.05, 0, 0.07, boothD * 0.5);
 
-    const door = createCounterDoor({
-      id: doorId,
-      parentGroup: booth,
-      collisionWorld: this.collisionWorld,
-      worldX: bx,
-      worldZ: bz,
-      yaw: boothYaw,
-      halfW: boothW * 0.5,
-      halfD: boothD * 0.5,
-      doorHeight: 2.14,
-      waistHeight: 1.12,
-      wallMat: woodMat,
-      glassMat,
-      kind: 'hinged',
-      initialOpen: this.worldState.isCounterDoorSavedOpen(doorId)
-    });
-    vc.door = door;
+    // 3D Counter Man NPC (visible once hired for ₹40,000!)
+    const counterMan = createCounterManNPC();
+    counterMan.position.set(0, 0.04, 0.08);
+    counterMan.visible = this.worldState.hasCounterMan(staffId);
+    booth.add(counterMan);
+    vc.staffId = staffId;
 
     this.rootGroup.add(grp);
     this.counters.set(spec.id, {
       group: grp,
       spec,
       vc,
-      door,
+      staffId,
+      counterMan,
       signMat,
       moneyTray,
       canvas,
@@ -565,9 +556,14 @@ export class ViewingCounterSystem {
     vis.signMat.needsUpdate = true;
   }
 
-  updateVisuals(dt = 0.016) {
+  updateVisuals() {
+    const t = performance.now() * 0.002;
     for (const [id, vis] of this.counters.entries()) {
-      vis.door?.update(dt);
+      const hired = this.worldState.hasCounterMan(vis.staffId);
+      if (vis.counterMan) {
+        vis.counterMan.visible = hired;
+        if (hired) vis.counterMan.rotation.y = Math.sin(t + vis.spec.center.x) * 0.22;
+      }
       const state = this.worldState.enclosureCounters[id];
       const amount = state ? state.cash : 0;
       updateMoneyTray(vis.moneyTray, amount, state?.viewingFee || 300);

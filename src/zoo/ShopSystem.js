@@ -5,7 +5,8 @@ import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR, getShopUnlockPrice } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
-import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
+import { addStaticWallOBB } from '../core/CollisionWorld.js';
+import { createCounterManNPC } from './CounterStaffHelper.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -310,35 +311,25 @@ export class ShopSystem {
       registerPavedApron((apronWorld.x + roadPt.x) * 0.5, (apronWorld.z + roadPt.z) * 0.5, 1.65, (connLen + 1.2) * 0.5, connYaw);
     }
 
-    // Register 3 closed static wall OBBs (Front, Back, Left) + animated RIGHT (+X) sliding door!
-    const doorId = `shop_${spec.id}`;
+    // Register 3 closed static wall OBBs (Front, Back, Left) — RIGHT (+X) side permanently OPEN!
+    const staffId = `shop_${spec.id}`;
     addStaticWallOBB(this.collisionWorld, `shop_front_${spec.id}`, spec.center.x, spec.center.z, spec.rotY, 0, d * 0.5 - 0.25, w * 0.5, 0.30);
     addStaticWallOBB(this.collisionWorld, `shop_back_${spec.id}`, spec.center.x, spec.center.z, spec.rotY, 0, -d * 0.5 + 0.11, w * 0.5, 0.14);
     addStaticWallOBB(this.collisionWorld, `shop_left_${spec.id}`, spec.center.x, spec.center.z, spec.rotY, -w * 0.5 + 0.11, 0, 0.14, d * 0.5);
 
-    const door = createCounterDoor({
-      id: doorId,
-      parentGroup: grp,
-      collisionWorld: this.collisionWorld,
-      worldX: spec.center.x,
-      worldZ: spec.center.z,
-      yaw: spec.rotY,
-      halfW: w * 0.5,
-      halfD: d * 0.5,
-      doorHeight: 2.68,
-      waistHeight: 1.15,
-      wallMat,
-      glassMat,
-      kind: 'sliding',
-      initialOpen: this.worldState.isCounterDoorSavedOpen(doorId)
-    });
+    // Hired Counter Man NPC (stands on right half, collects money automatically once hired for ₹40,000!)
+    const counterMan = createCounterManNPC();
+    counterMan.position.set(w * 0.22, 0.16, 0.16);
+    counterMan.visible = this.worldState.hasCounterMan(staffId);
+    grp.add(counterMan);
 
     this.shops.push({
       group: shopRoot,
       staff,
+      staffId,
+      counterMan,
       productsGroup,
       signMat,
-      door,
       spec,
       queueSlots,
       collectSpot,
@@ -377,7 +368,11 @@ export class ShopSystem {
     }
 
     for (const shop of this.shops) {
-      shop.door?.update(dt);
+      const hired = this.worldState.hasCounterMan(shop.staffId);
+      if (shop.counterMan) {
+        shop.counterMan.visible = hired;
+        if (hired) shop.counterMan.rotation.y = Math.sin(t + shop.spec.center.x) * 0.22;
+      }
       const state = this.worldState.shopCounters[shop.spec.id];
       const amount = state ? state.cash : 0;
       updateMoneyTray(shop.moneyTray, amount, shop.spec.itemPrice || 100);

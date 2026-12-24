@@ -166,9 +166,11 @@ export class VisitorSystem {
     if (v.angrySprite) v.angrySprite.visible = false;
   }
 
-  // STRICT RULE: Organizer must be physically INSIDE the shop (via RIGHT +X sliding door)!
+  // Organizer physically INSIDE shop (via open RIGHT +X side) OR Counter Man hired (₹40,000)!
   isManagerAtShop(manager, shop) {
-    if (!manager || !shop) return false;
+    if (!shop) return false;
+    if (this.worldState?.hasCounterMan?.(`shop_${shop.spec.id}`)) return true;
+    if (!manager) return false;
     const dx = manager.x - shop.spec.center.x;
     const dz = manager.z - shop.spec.center.z;
     const c = Math.cos(shop.spec.rotY || 0);
@@ -183,9 +185,11 @@ export class VisitorSystem {
     );
   }
 
-  // STRICT RULE: Organizer must be physically INSIDE the viewing booth (via RIGHT +X hinged door)!
+  // Organizer physically INSIDE viewing booth (via open RIGHT +X side) OR Counter Man hired (₹40,000)!
   isManagerAtCounter(manager, vc) {
-    if (!manager || !vc) return false;
+    if (!vc) return false;
+    if (vc.staffId && this.worldState?.hasCounterMan?.(vc.staffId)) return true;
+    if (!manager) return false;
     const dx = manager.x - vc.boothPos.x;
     const dz = manager.z - vc.boothPos.z;
     const c = Math.cos(vc.boothYaw || 0);

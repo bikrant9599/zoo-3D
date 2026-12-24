@@ -156,6 +156,35 @@ function resolveCircle(pos, radius, c) {
   }
 }
 
+export function addStaticWallOBB(collisionWorld, id, worldX, worldZ, yaw, lx, lz, hw, hd) {
+  if (!collisionWorld?.extraOBBs) return null;
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+  const seg = {
+    id,
+    cx: worldX + lx * cosY + lz * sinY,
+    cz: worldZ - lx * sinY + lz * cosY,
+    hw,
+    hd,
+    cos: cosY,
+    sin: sinY,
+    boundR: Math.hypot(hw, hd),
+    enabled: true
+  };
+  collisionWorld.extraOBBs.push(seg);
+  return seg;
+}
+
+export function isPointInsideLocalBooth(wx, wz, cx, cz, yaw, halfW, halfD) {
+  const dx = wx - cx;
+  const dz = wz - cz;
+  const c = Math.cos(yaw || 0);
+  const s = Math.sin(yaw || 0);
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  return lx >= -halfW + 0.04 && lx <= halfW + 0.18 && lz >= -halfD + 0.04 && lz <= halfD - 0.04;
+}
+
 export class CollisionWorld {
   constructor() {
     this.cellSize = 2.4;

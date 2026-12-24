@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 
-// Shared high-craft 3D Money Section / Cash Storage Tray for ALL Shop & Cage Viewing Counters!
-// Displays ONLY crisp green paper banknote stacks (ZERO coins!), growing smoothly in stack count
-// and mound height every time a customer pays, and emptying immediately on 1-click collection.
+// Shared GPU-Instanced UNLIMITED Money Pile for ALL Counters (Shops, Viewing Counters, Train & Entry Booths)!
+// - Stored physically right at/near each counter
+// - Displays ONLY crisp green Indian ₹500 paper banknote bundles (ZERO coins!)
+// - NO volume limit: uses a single InstancedMesh draw call (up to 480 bundles) + continuous vertical/outward
+//   mound expansion so ₹1,000, ₹50,000, ₹10,00,000, and ₹1,00,00,000+ visibly keep growing without ever capping!
 
 let _sharedMats = null;
 let _sharedGeos = null;
+const MAX_BUNDLES = 480;
+const _dummy = new THREE.Object3D();
 
 function getSharedAssets() {
   if (_sharedMats && _sharedGeos) return { mats: _sharedMats, geos: _sharedGeos };
@@ -26,47 +30,81 @@ function getSharedAssets() {
   ctx.fillText('CASH BOX', 128, 44);
   const labelTex = new THREE.CanvasTexture(c);
   labelTex.colorSpace = THREE.SRGBColorSpace;
+  labelTex.anisotropy = 8;
 
-  // Printed green banknote face texture (crisp paper bill detail, unmistakably green notes!)
+  // Printed green Indian ₹500 banknote bundle face texture (crisp paper strap band!)
   const nc = document.createElement('canvas');
   nc.width = 128;
   nc.height = 64;
   const nctx = nc.getContext('2d');
   nctx.fillStyle = '#2b9348';
   nctx.fillRect(0, 0, 128, 64);
-  nctx.strokeStyle = '#a7f3d0';
+  nctx.strokeStyle = '#bbf7d0';
   nctx.lineWidth = 4;
   nctx.strokeRect(4, 4, 120, 56);
   nctx.fillStyle = '#1b5e2e';
   nctx.beginPath();
-  nctx.ellipse(64, 32, 22, 16, 0, 0, Math.PI * 2);
+  nctx.ellipse(38, 32, 18, 14, 0, 0, Math.PI * 2);
   nctx.fill();
-  nctx.fillStyle = '#d1fae5';
+  nctx.fillStyle = '#ecfdf5';
   nctx.font = 'bold 20px Outfit, sans-serif';
   nctx.textAlign = 'center';
-  nctx.fillText('₹', 64, 39);
-  nctx.font = 'bold 12px Outfit, sans-serif';
-  nctx.fillText('500', 22, 20);
-  nctx.fillText('500', 106, 52);
+  nctx.fillText('₹', 38, 39);
+  nctx.font = 'bold 14px Outfit, sans-serif';
+  nctx.fillText('₹500', 98, 40);
+  // Crisp white RBI-style middle strap band
+  nctx.fillStyle = '#fef9e7';
+  nctx.fillRect(54, 0, 20, 64);
   const noteFaceTex = new THREE.CanvasTexture(nc);
   noteFaceTex.colorSpace = THREE.SRGBColorSpace;
+  noteFaceTex.anisotropy = 8;
 
   _sharedMats = {
     trayWood: new THREE.MeshStandardMaterial({ color: '#1b2e24', roughness: 0.74, metalness: 0.08 }),
     trayTrim: new THREE.MeshStandardMaterial({ color: '#2ea062', roughness: 0.38, metalness: 0.32 }),
-    billGreen: new THREE.MeshStandardMaterial({ color: '#2f9e44', roughness: 0.65 }),
-    billMid: new THREE.MeshStandardMaterial({ color: '#228b3b', roughness: 0.68 }),
-    billDark: new THREE.MeshStandardMaterial({ color: '#1a6e30', roughness: 0.7 }),
-    billTop: new THREE.MeshStandardMaterial({ map: noteFaceTex, roughness: 0.62 }),
-    bandPaper: new THREE.MeshStandardMaterial({ color: '#ecfdf5', roughness: 0.72 }),
+    billSide: new THREE.MeshStandardMaterial({ color: '#228b3b', roughness: 0.66 }),
+    billTop: new THREE.MeshStandardMaterial({ map: noteFaceTex, roughness: 0.6 }),
     label: new THREE.MeshBasicMaterial({ map: labelTex })
   };
 
   _sharedGeos = {
-    bill: new THREE.BoxGeometry(0.20, 0.058, 0.11),
-    band: new THREE.BoxGeometry(0.036, 0.062, 0.116)
+    bill: new THREE.BoxGeometry(0.19, 0.056, 0.105)
   };
   return { mats: _sharedMats, geos: _sharedGeos };
+}
+
+function buildLocalSlots(usableW, usableD) {
+  const slots = [];
+  const cols = 4;
+  const rows = 2;
+  const maxLayers = 60; // 4 * 2 * 60 = 480 bundles!
+  for (let ly = 0; ly < maxLayers; ly++) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (slots.length >= MAX_BUNDLES) return slots;
+        const fx = cols > 1 ? c / (cols - 1) - 0.5 : 0;
+        const fz = rows > 1 ? r / (rows - 1) - 0.5 : 0;
+        const spread = 1.0 + Math.min(0.65, ly * 0.008);
+        slots.push({
+          x: fx * usableW * 0.78 * spread,
+          y: 0.028 + ly * 0.056,
+          z: fz * usableD * 0.66 * spread,
+          ry: ((c * 17 + r * 31 + ly * 23) % 11 - 5) * 0.035
+        });
+      }
+    }
+  }
+  return slots;
+}
+
+// Unlimited monotonic bundle count (NO ceiling on real amount or volume!)
+export function computeCounterBundleCount(amount = 0, unitPrice = 100) {
+  const cleanAmt = Math.max(0, Math.round(amount || 0));
+  if (cleanAmt <= 0) return 0;
+  const unit = Math.max(50, unitPrice);
+  const base = Math.ceil(cleanAmt / Math.max(55, unit * 0.65));
+  const large = Math.round(Math.log10(1 + cleanAmt / 1200) * 65);
+  return Math.min(MAX_BUNDLES, Math.max(1, Math.min(base, 40) + Math.max(0, large - 10) + Math.floor(Math.sqrt(cleanAmt / 180))));
 }
 
 export function createMoneyTray({ width = 1.0, depth = 0.52 } = {}) {
@@ -75,7 +113,7 @@ export function createMoneyTray({ width = 1.0, depth = 0.52 } = {}) {
   root.userData.dynamic = true;
   root.userData.noGrayscale = true;
 
-  // Recessed dark-green bank tray with crisp emerald rim & front "CASH BOX" label plate
+  // Recessed dark-green bank tray with emerald rim & front "CASH BOX" plate
   const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.036, depth), mats.trayWood);
   floor.position.y = 0.018;
   root.add(floor);
@@ -97,51 +135,28 @@ export function createMoneyTray({ width = 1.0, depth = 0.52 } = {}) {
   label.position.set(0, 0.058, depth * 0.5 + 0.008);
   root.add(label);
 
-  // Dynamic rising green-note mound ONLY (36 banded paper note bundles across 3x3x4 layers — ZERO coins!)
-  const pileGroup = new THREE.Group();
-  pileGroup.position.set(0, 0.038, 0);
-  root.add(pileGroup);
+  // Single GPU-instanced green Indian ₹500 note pile (zero coins, unlimited volume growth!)
+  const usableW = Math.max(0.48, width - 0.12);
+  const usableD = Math.max(0.28, depth - 0.12);
+  const slots = buildLocalSlots(usableW, usableD);
 
-  const bricks = [];
-  const cols = 3;
-  const rows = 3;
-  const layers = 4;
-  const usableW = Math.max(0.42, width - 0.14);
-  const usableD = Math.max(0.24, depth - 0.12);
-  const sideShades = [mats.billGreen, mats.billMid, mats.billDark];
-
-  for (let ly = 0; ly < layers; ly++) {
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const g = new THREE.Group();
-        const sideMat = sideShades[(c + r + ly) % sideShades.length];
-        const billMesh = new THREE.Mesh(geos.bill, [
-          sideMat, sideMat, mats.billTop, sideMat, sideMat, sideMat
-        ]);
-        g.add(billMesh);
-        const bandMesh = new THREE.Mesh(geos.band, mats.bandPaper);
-        g.add(bandMesh);
-
-        const fx = cols > 1 ? c / (cols - 1) - 0.5 : 0;
-        const fz = rows > 1 ? r / (rows - 1) - 0.5 : 0;
-        const taper = 1.0 - ly * 0.09;
-        g.position.set(
-          fx * usableW * 0.74 * taper,
-          0.029 + ly * 0.061,
-          fz * usableD * 0.66 * taper
-        );
-        g.rotation.y = ((c * 17 + r * 31 + ly * 23) % 11 - 5) * 0.04;
-        g.visible = false;
-        pileGroup.add(g);
-        bricks.push(g);
-      }
-    }
-  }
+  const instancedMesh = new THREE.InstancedMesh(
+    geos.bill,
+    [mats.billSide, mats.billSide, mats.billTop, mats.billSide, mats.billSide, mats.billSide],
+    MAX_BUNDLES
+  );
+  instancedMesh.position.set(0, 0.038, 0);
+  instancedMesh.count = 0;
+  instancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  instancedMesh.userData.dynamic = true;
+  instancedMesh.userData.noGrayscale = true;
+  root.add(instancedMesh);
 
   return {
     root,
-    pileGroup,
-    bricks,
+    pileGroup: instancedMesh,
+    instancedMesh,
+    slots,
     lastAmount: -1
   };
 }
@@ -152,24 +167,30 @@ export function updateMoneyTray(tray, amount = 0, unitPrice = 100) {
   if (tray.lastAmount === cleanAmt) return;
   tray.lastAmount = cleanAmt;
 
+  const mesh = tray.instancedMesh;
   if (cleanAmt <= 0) {
-    tray.pileGroup.visible = false;
-    for (let i = 0; i < tray.bricks.length; i++) tray.bricks[i].visible = false;
-    tray.pileGroup.scale.set(1, 1, 1);
+    mesh.visible = false;
+    mesh.count = 0;
+    mesh.scale.set(1, 1, 1);
     return;
   }
 
-  tray.pileGroup.visible = true;
-  // Volume increases visibly with EVERY payment using stacked green paper banknote bundles ONLY
-  const unit = Math.max(50, unitPrice);
-  const brickCount = Math.min(tray.bricks.length, Math.max(1, Math.ceil(cleanAmt / Math.max(55, unit * 0.72))));
-
-  for (let i = 0; i < tray.bricks.length; i++) {
-    tray.bricks[i].visible = i < brickCount;
+  mesh.visible = true;
+  const count = computeCounterBundleCount(cleanAmt, unitPrice);
+  for (let i = 0; i < count; i++) {
+    const sl = tray.slots[i];
+    _dummy.position.set(sl.x, sl.y, sl.z);
+    _dummy.rotation.set(0, sl.ry, 0);
+    _dummy.scale.set(1, 1, 1);
+    _dummy.updateMatrix();
+    mesh.setMatrixAt(i, _dummy.matrix);
   }
+  mesh.count = count;
+  mesh.instanceMatrix.needsUpdate = true;
 
-  // Smooth continuous mound growth as more green note bundles stack up
-  const growth = Math.min(2.3, 0.94 + Math.log10(1 + cleanAmt / 260) * 0.9);
-  const xzScale = Math.min(1.16, 0.96 + Math.log10(1 + cleanAmt / 900) * 0.13);
-  tray.pileGroup.scale.set(xzScale, growth, xzScale);
+  // UNLIMITED continuous volume scaling as money increases (never capped — ₹1L, ₹10L, ₹1Cr+ keep growing!)
+  const extraOrder = Math.max(0, Math.log10(1 + cleanAmt / 15000));
+  const yScale = 1.0 + extraOrder * 0.42;
+  const xzScale = 1.0 + extraOrder * 0.16;
+  mesh.scale.set(xzScale, yScale, xzScale);
 }

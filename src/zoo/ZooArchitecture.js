@@ -13,7 +13,9 @@ import {
 } from './ZooLayout.js';
 import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
-import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
+import { addStaticWallOBB } from '../core/CollisionWorld.js';
+import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
+import { createCounterManNPC } from './CounterStaffHelper.js';
 
 function makeSignTexture(title, subtitle, bg = '#1e352f', border = '#f5b942') {
   const c = document.createElement('canvas');
@@ -870,32 +872,32 @@ export class ZooArchitecture {
   }
 
   attachEntryDoor(collisionWorld) {
-    if (!this._tbMeta || this.entryDoor) return this.entryDoor;
-    const { tbGrp, tbX, tbZ, tbW, tbD, boothMat, glassMat } = this._tbMeta;
+    if (!this._tbMeta || this._entryAttached) return;
+    this._entryAttached = true;
+    const { tbGrp, tbX, tbZ, tbW, tbD } = this._tbMeta;
+    // Closed Front, Back, Left walls — RIGHT (+X) side permanently OPEN!
     addStaticWallOBB(collisionWorld, 'entry_front', tbX, tbZ, 0, 0, tbD * 0.5 - 0.06, tbW * 0.5, 0.08);
     addStaticWallOBB(collisionWorld, 'entry_back', tbX, tbZ, 0, 0, -tbD * 0.5 + 0.06, tbW * 0.5, 0.08);
     addStaticWallOBB(collisionWorld, 'entry_left', tbX, tbZ, 0, -tbW * 0.5 + 0.06, 0, 0.08, tbD * 0.5);
-    this.entryDoor = createCounterDoor({
-      id: 'main_entry',
-      parentGroup: tbGrp,
-      collisionWorld,
-      worldX: tbX,
-      worldZ: tbZ,
-      yaw: 0,
-      halfW: tbW * 0.5,
-      halfD: tbD * 0.5,
-      doorHeight: 2.48,
-      waistHeight: 1.15,
-      wallMat: boothMat,
-      glassMat,
-      kind: 'hinged',
-      initialOpen: this.worldState.isCounterDoorSavedOpen('main_entry')
-    });
-    return this.entryDoor;
+
+    this.entryStaff = createCounterManNPC();
+    this.entryStaff.position.set(0, 0.08, 0.12);
+    this.entryStaff.visible = this.worldState.hasCounterMan('main_entry');
+    tbGrp.add(this.entryStaff);
+
+    this.entryMoneyTray = createMoneyTray({ width: 1.08, depth: 0.5 });
+    this.entryMoneyTray.root.position.set(0.35, 1.18, tbD * 0.5 + 0.02);
+    tbGrp.add(this.entryMoneyTray.root);
+    this.entryMeta = { x: tbX, z: tbZ, hw: tbW * 0.5, hd: tbD * 0.5 };
   }
 
-  updateCashVisuals(dt = 0.016) {
-    this.entryDoor?.update(dt);
+  updateCashVisuals() {
+    if (this.entryStaff) {
+      const hired = this.worldState.hasCounterMan('main_entry');
+      this.entryStaff.visible = hired;
+      if (hired) this.entryStaff.rotation.y = Math.sin(performance.now() * 0.002) * 0.22;
+    }
+    updateMoneyTray(this.entryMoneyTray, this.worldState.ticketCounterCash, 100);
     this.syncCashStation(this.cashVisuals.ticket, this.worldState.ticketCounterCash, 'ENTRY COUNTER');
   }
 

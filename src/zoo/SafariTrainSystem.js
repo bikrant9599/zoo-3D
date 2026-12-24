@@ -19,7 +19,9 @@ import { batchStaticMeshes } from '../core/MeshBatcher.js';
 import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
 import { formatINR, getTrainUnlockPrice } from '../data/ProgressionConfig.js';
-import { createCounterDoor, addStaticWallOBB } from './CounterDoorHelper.js';
+import { addStaticWallOBB } from '../core/CollisionWorld.js';
+import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
+import { createCounterManNPC } from './CounterStaffHelper.js';
 
 function makeCanvasSign(title, subtitle, bg = '#163829', border = '#d9a441', w = 512, h = 148) {
   const c = document.createElement('canvas');
@@ -828,42 +830,28 @@ export class SafariTrainSystem {
         booth.add(strut);
       }
 
-      // Visible stacked cash bundle on the booth ledge showing uncollected train ticket money!
-      const cashGroup = new THREE.Group();
-      cashGroup.userData.dynamic = true;
-      cashGroup.position.set(0.45, 1.25, 0.72);
-      const billMat = new THREE.MeshStandardMaterial({ color: '#45a858', roughness: 0.6 });
-      for (let b = 0; b < 6; b++) {
-        const stack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.18), billMat);
-        stack.position.y = b * 0.058;
-        stack.rotation.y = (b % 2) * 0.14;
-        stack.visible = false;
-        cashGroup.add(stack);
-      }
-      booth.add(cashGroup);
-      grp.add(booth);
+      // Unlimited GPU-instanced green Indian ₹500 cash pile right on the train booth ledge!
+      const moneyTray = createMoneyTray({ width: 1.0, depth: 0.44 });
+      moneyTray.root.position.set(0.42, 1.21, 0.72);
+      booth.add(moneyTray.root);
 
-      // Register 3 closed static wall OBBs + animated RIGHT (+X) hinged door!
-      const doorId = `train_${st.id}`;
+      // Register 3 closed static wall OBBs — RIGHT (+X) side permanently OPEN!
+      const staffId = `train_${st.id}`;
       addStaticWallOBB(this.collisionWorld, `train_front_${st.id}`, st.boothPos.x, st.boothPos.z, boothYaw, 0, boothD * 0.5 - 0.05, boothW * 0.5, 0.07);
       addStaticWallOBB(this.collisionWorld, `train_back_${st.id}`, st.boothPos.x, st.boothPos.z, boothYaw, 0, -boothD * 0.5 + 0.05, boothW * 0.5, 0.07);
       addStaticWallOBB(this.collisionWorld, `train_left_${st.id}`, st.boothPos.x, st.boothPos.z, boothYaw, -boothW * 0.5 + 0.05, 0, 0.07, boothD * 0.5);
-      st.door = createCounterDoor({
-        id: doorId,
-        parentGroup: booth,
-        collisionWorld: this.collisionWorld,
-        worldX: st.boothPos.x,
-        worldZ: st.boothPos.z,
-        yaw: boothYaw,
-        halfW: boothW * 0.5,
-        halfD: boothD * 0.5,
-        doorHeight: 2.14,
-        waistHeight: 1.12,
-        wallMat: this.mats.emerald,
-        glassMat: this.mats.glass,
-        kind: 'hinged',
-        initialOpen: this.worldState.isCounterDoorSavedOpen(doorId)
-      });
+
+      // Hired Counter Man NPC (visible once hired for ₹40,000!)
+      const counterMan = createCounterManNPC();
+      counterMan.position.set(0, 0.04, 0.08);
+      counterMan.visible = this.worldState.hasCounterMan(staffId);
+      booth.add(counterMan);
+      st.boothYaw = boothYaw;
+      st.boothHalfW = boothW * 0.5;
+      st.boothHalfD = boothD * 0.5;
+      st.staffId = staffId;
+
+      grp.add(booth);
 
       // Queue Stanchion Guide Rails behind queue slots (seated squarely on stone plaza!)
       for (let i = 0; i < st.queueSlots.length; i++) {
@@ -889,7 +877,9 @@ export class SafariTrainSystem {
       this.stationVisuals.set(st.id, {
         group: grp,
         st,
-        cashGroup,
+        moneyTray,
+        counterMan,
+        staffId,
         signTex: cashSignMat.map,
         signCtx,
         signCanvas,
@@ -1746,10 +1736,9 @@ export class SafariTrainSystem {
       vis.lastCash = cash;
       vis.lastUnlocked = unlocked;
 
-      const stacks = unlocked ? Math.min(6, Math.ceil(cash / 60)) : 0;
-      for (let i = 0; i < vis.cashGroup.children.length; i++) {
-        vis.cashGroup.children[i].visible = i < stacks;
-      }
+      const hired = this.worldState.hasCounterMan(vis.staffId);
+      if (vis.counterMan) vis.counterMan.visible = hired;
+      updateMoneyTray(vis.moneyTray, unlocked ? cash : 0, state.ticketPrice || 60);
 
       const ctx = vis.signCtx;
       if (!unlocked) {
