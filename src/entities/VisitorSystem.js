@@ -290,10 +290,10 @@ export class VisitorSystem {
       const lat = dx * rx + dz * rz;
       const absLat = Math.abs(lat);
 
-      // Hard physical body separation so van never overlaps any customer
-      if (fwd > -2.7 && fwd < 2.85 && absLat < 1.55) {
+      // Hard physical body separation so NO customer ever touches the car doors, mirrors or bumper
+      if (fwd > -2.85 && fwd < 3.05 && absLat < 1.82) {
         const pushDir = lat >= 0 ? 1 : -1;
-        const targetLat = pushDir * 1.62;
+        const targetLat = pushDir * 1.98;
         const shift = (targetLat - lat);
         const nx = v.x + rx * shift;
         const nz = v.z + rz * shift;
@@ -311,20 +311,20 @@ export class VisitorSystem {
       }
 
       // Forward braking / stopping safety corridor
-      if (fwd >= 1.9 && fwd <= 11.8 && absLat < 2.45) {
+      if (fwd >= 2.0 && fwd <= 12.8 && absLat < 2.65) {
         caution = true;
         if (fwd < closestFwd) closestFwd = fwd;
 
-        if (fwd <= 8.6 && absLat < 1.95) {
+        if (fwd <= 9.2 && absLat < 2.15) {
           blocked = true;
           pedestrianCount++;
         }
 
         // Naturally step sideways toward shoulder & yield briefly while the car passes!
-        if ((honkActive || fwd < 7.8 || Math.abs(vanSpeed) > 0.25) && absLat < 2.55) {
+        if ((honkActive || fwd < 8.4 || Math.abs(vanSpeed) > 0.25) && absLat < 2.65) {
           v.yieldToCarTimer = Math.max(v.yieldToCarTimer || 0, honkActive ? 1.85 : 1.05);
           const pushDir = lat >= 0 ? 1 : -1;
-          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.65 - absLat));
+          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.78 - absLat));
           if (step > 0.001) {
             const nx = v.x + rx * pushDir * step;
             const nz = v.z + rz * pushDir * step;

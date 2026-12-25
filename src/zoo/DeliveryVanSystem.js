@@ -491,69 +491,75 @@ export class DeliveryVanSystem {
     car.add(bodyPivot);
     this.vanBodyPivot = bodyPivot;
 
-    const makeCarPaint = (hex, rough = 0.24, metal = 0.45) => {
-      if (THREE.MeshPhysicalMaterial) {
-        return new THREE.MeshPhysicalMaterial({
-          color: hex, roughness: rough, metalness: metal, clearcoat: 0.78, clearcoatRoughness: 0.16
-        });
-      }
-      return new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal });
-    };
+    // Non-darkening bright automotive enamel materials (prevents dark-grey reflection bug without IBL envMap!)
+    const pearlWhite = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.28, metalness: 0.05 });
+    const emeraldBody = new THREE.MeshStandardMaterial({ color: '#0a6e4e', roughness: 0.3, metalness: 0.08 });
+    const goldAccent = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.26, metalness: 0.28 });
+    const darkTrim = new THREE.MeshStandardMaterial({ color: '#1b222a', roughness: 0.72, metalness: 0.06 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: '#162c42', roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.78 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.24, metalness: 0.22 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: '#181b1f', roughness: 0.92, metalness: 0.02 });
+    const headlightMat = new THREE.MeshStandardMaterial({ color: '#fffef5', emissive: '#fef3c7', emissiveIntensity: 0.95, roughness: 0.12 });
+    this.brakeLightMat = new THREE.MeshStandardMaterial({ color: '#991b1b', emissive: '#ef4444', emissiveIntensity: 0.25, roughness: 0.2 });
+    this.leftIndMat = new THREE.MeshStandardMaterial({ color: '#b45309', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.25 });
+    this.rightIndMat = new THREE.MeshStandardMaterial({ color: '#b45309', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.25 });
 
-    const pearlWhite = makeCarPaint('#f4f6f9', 0.22, 0.35);
-    const emeraldBody = makeCarPaint('#065f46', 0.28, 0.48);
-    const goldAccent = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.26, metalness: 0.78 });
-    const darkTrim = new THREE.MeshStandardMaterial({ color: '#14191f', roughness: 0.72, metalness: 0.18 });
-    const glassMat = new THREE.MeshPhysicalMaterial
-      ? new THREE.MeshPhysicalMaterial({ color: '#0b1929', roughness: 0.08, metalness: 0.55, clearcoat: 1.0, transparent: true, opacity: 0.84 })
-      : new THREE.MeshStandardMaterial({ color: '#0b1929', roughness: 0.12, metalness: 0.78, transparent: true, opacity: 0.84 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: '#dbe3ec', roughness: 0.18, metalness: 0.92 });
-    const rubberMat = new THREE.MeshStandardMaterial({ color: '#15181b', roughness: 0.92, metalness: 0.04 });
-    const headlightMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fef9c3', emissiveIntensity: 1.15, roughness: 0.1 });
-    this.brakeLightMat = new THREE.MeshStandardMaterial({ color: '#7f1d1d', emissive: '#ef4444', emissiveIntensity: 0.25, roughness: 0.2 });
-    this.leftIndMat = new THREE.MeshStandardMaterial({ color: '#92400e', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.25 });
-    this.rightIndMat = new THREE.MeshStandardMaterial({ color: '#92400e', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.25 });
+    // Scale sleeker so car fits zoo pedestrian roads with generous walking room on BOTH sides!
+    bodyPivot.scale.set(0.88, 0.88, 0.92);
 
     // Lower armored chassis & rocker skirts
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.24, 4.55), darkTrim);
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.24, 4.46), darkTrim);
     chassis.position.set(0, 0.44, 0.02);
     chassis.castShadow = true;
     bodyPivot.add(chassis);
 
     // Lower emerald cladding beltline
-    const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.46, 4.46), emeraldBody);
+    const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.46, 4.42), emeraldBody);
     lowerHull.position.set(0, 0.74, 0.0);
     lowerHull.castShadow = true;
     bodyPivot.add(lowerHull);
 
-    // Gold pinstripe accent wrapping sides
-    const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.06, 4.38), goldAccent);
+    // Crisp gold pinstripe accent wrapping sides
+    const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(2.03, 0.065, 4.34), goldAccent);
     goldStrip.position.set(0, 0.98, -0.02);
     bodyPivot.add(goldStrip);
 
-    // Main sculpted upper cargo & cabin shell (rear z: -2.24 .. +0.72)
-    const upperCargo = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.16, 2.94), pearlWhite);
-    upperCargo.position.set(0, 1.56, -0.76);
+    // Sculpted upper cargo & cabin shell (rear z: -2.20 .. +0.70)
+    const upperCargo = new THREE.Mesh(new THREE.BoxGeometry(1.96, 1.08, 2.9), pearlWhite);
+    upperCargo.position.set(0, 1.52, -0.75);
     upperCargo.castShadow = true;
     upperCargo.receiveShadow = true;
     bodyPivot.add(upperCargo);
 
-    // Smooth crowned roof slab + roof rails + amber strobe bar
-    const roofCrown = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.16, 3.84), pearlWhite);
-    roofCrown.position.set(0, 2.18, -0.28);
+    // Crowned pearl-white roof + aerodynamic emerald windshield brow + roof rails
+    const roofCrown = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.14, 3.76), pearlWhite);
+    roofCrown.position.set(0, 2.11, -0.32);
     roofCrown.castShadow = true;
     bodyPivot.add(roofCrown);
-    for (const rx of [-0.76, 0.76]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 3.1), chromeMat);
-      rail.position.set(rx, 2.3, -0.58);
+    const roofBrow = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.14, 0.42), emeraldBody);
+    roofBrow.position.set(0, 2.08, 1.5);
+    roofBrow.rotation.x = 0.24;
+    bodyPivot.add(roofBrow);
+    for (const rx of [-0.75, 0.75]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 3.04), chromeMat);
+      rail.position.set(rx, 2.22, -0.58);
       bodyPivot.add(rail);
     }
     const beacon = new THREE.Mesh(
-      new THREE.BoxGeometry(0.68, 0.09, 0.2),
+      new THREE.BoxGeometry(0.64, 0.08, 0.2),
       new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#f59e0b', emissiveIntensity: 0.7, roughness: 0.2 })
     );
-    beacon.position.set(0, 2.32, 0.92);
+    beacon.position.set(0, 2.24, 0.9);
     bodyPivot.add(beacon);
+
+    // Interior dashboard & steering wheel visible behind tinted windshield
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.26, 0.44), darkTrim);
+    dash.position.set(0, 1.18, 1.48);
+    bodyPivot.add(dash);
+    const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 6, 12), darkTrim);
+    steerWheel.position.set(0.42, 1.38, 1.32);
+    steerWheel.rotation.x = -0.55;
+    bodyPivot.add(steerWheel);
 
     // Flared sculpted wheel arch fenders over all 4 wheels
     const archGeo = new THREE.BoxGeometry(0.18, 0.22, 0.92);
@@ -715,10 +721,10 @@ export class DeliveryVanSystem {
     this.wheelSpinGroups = [];
     this.frontSteerPivots = [];
     const wheelCoords = [
-      { x: -0.95, z: 1.44, front: true },
-      { x: 0.95, z: 1.44, front: true },
-      { x: -0.95, z: -1.34, front: false },
-      { x: 0.95, z: -1.34, front: false }
+      { x: -0.84, z: 1.32, front: true },
+      { x: 0.84, z: 1.32, front: true },
+      { x: -0.84, z: -1.24, front: false },
+      { x: 0.84, z: -1.24, front: false }
     ];
     for (const wc of wheelCoords) {
       const steerPivot = new THREE.Group();
@@ -968,6 +974,27 @@ export class DeliveryVanSystem {
       });
     }
 
+    // Find nearest road node that stays CLEAR of the counter's queue slots (never park on top of a shop queue!)
+    const findClearRoadNode = (cx, cz, queueSlots = [], minQueueDist = 5.6) => {
+      let best = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < this.nav.nodes.length; i++) {
+        const n = this.nav.nodes[i];
+        if (!allow(n)) continue;
+        let qOk = true;
+        for (let q = 0; q < queueSlots.length; q++) {
+          if (Math.hypot(n.x - queueSlots[q].x, n.z - queueSlots[q].z) < minQueueDist) {
+            qOk = false;
+            break;
+          }
+        }
+        if (!qOk) continue;
+        const d = Math.hypot(n.x - cx, n.z - cz);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      return best >= 0 ? best : this._nearestRoadNode(cx, cz, allow);
+    };
+
     for (const enc of ENCLOSURE_SPECS) {
       if (!this.worldState.isEnclosureUnlocked(enc.id) || !enc.viewingCounter) continue;
       const cState = this.worldState.enclosureCounters[enc.id];
@@ -975,8 +1002,8 @@ export class DeliveryVanSystem {
       if (onlyWithCash && cash <= 0) continue;
       const vc = enc.viewingCounter;
       const yaw = vc.boothYaw || 0;
-      const standDist = (vc.boothHalfW ?? 1.0) + 0.55;
-      const nIdx = this._nearestRoadNode(vc.boothPos.x, vc.boothPos.z, allow);
+      const standDist = (vc.boothHalfW ?? 1.0) + 0.45;
+      const nIdx = findClearRoadNode(vc.boothPos.x, vc.boothPos.z, vc.queueSlots || [], 4.8);
       out.push({
         key: `vc_${enc.id}`,
         label: cState?.counterName || `${enc.shortName} Counter`,
@@ -993,13 +1020,19 @@ export class DeliveryVanSystem {
       const cash = Math.round(sState?.cash || 0);
       if (onlyWithCash && cash <= 0) continue;
       const yaw = shop.spec.rotY || 0;
-      const standDist = shop.spec.w * 0.5 + 0.65;
-      const nIdx = this._nearestRoadNode(shop.spec.center.x, shop.spec.center.z, allow);
+      const lx = shop.spec.w * 0.5 + 0.35;
+      const lz = 0.25; // Front half of open right (+X) doorway, clear of back wall shelves!
+      const nIdx = shop.spec.id === 'gift_shop'
+        ? findClearRoadNode(-2.0, -55.0, shop.queueSlots || [], 7.5)
+        : findClearRoadNode(shop.spec.center.x, shop.spec.center.z, shop.queueSlots || [], 5.6);
       out.push({
         key: `shop_${shop.spec.id}`,
         label: shop.spec.name,
         cash,
-        standPos: { x: shop.spec.center.x + Math.cos(yaw) * standDist, z: shop.spec.center.z - Math.sin(yaw) * standDist },
+        standPos: {
+          x: shop.spec.center.x + lx * Math.cos(yaw) + lz * Math.sin(yaw),
+          z: shop.spec.center.z - lx * Math.sin(yaw) + lz * Math.cos(yaw)
+        },
         parkNodeIdx: nIdx,
         parkPos: { x: this.nav.nodes[nIdx].x, z: this.nav.nodes[nIdx].z }
       });
@@ -1142,6 +1175,11 @@ export class DeliveryVanSystem {
     }
 
     const mgrDist = manager ? Math.hypot(manager.x - this.vanX, manager.z - this.vanZ) : 999;
+
+    // Always keep passing visitors clear of the car's physical doors/mirrors/bumper even while stopped!
+    if (visitorSystem?.detectAndReactToVan && this.state !== 'showroom_display' && this.state !== 'driving_to_counter' && this.state !== 'driving_to_organizer' && this.state !== 'driving_to_shop') {
+      visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, 0, false, dt);
+    }
 
     switch (this.state) {
       case 'idle_parked':

@@ -1276,33 +1276,13 @@ class ZooTycoonApp {
     this.audio.playActionChime('unlock');
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`🧑‍💼 Hired Counter Man for ${label}! He serves guests & collects money automatically.`);
+    this.showToast(`🧑‍💼 Hired Counter Man for ${label}! He serves guests automatically — money stays at the counter until you collect it.`);
   }
 
+  // STRICT RULE: Money ONLY stays stored at each counter!
+  // Never auto-transfer money into Available Balance without the Organizer collecting it.
   autoCollectHiredCounters() {
-    let collectedAny = 0;
-    if (this.worldState.hasCounterMan('main_entry')) {
-      collectedAny += this.worldState.collectTicketCounter(true);
-    }
-    for (const id of Object.keys(this.worldState.enclosureCounters)) {
-      if (this.worldState.hasCounterMan(`vc_${id}`)) {
-        collectedAny += this.worldState.collectEnclosureCounter(id, true);
-      }
-    }
-    for (const id of Object.keys(this.worldState.shopCounters)) {
-      if (this.worldState.hasCounterMan(`shop_${id}`)) {
-        collectedAny += this.worldState.collectShopCounter(id, true);
-      }
-    }
-    for (const id of Object.keys(this.worldState.trainCounters)) {
-      if (this.worldState.hasCounterMan(`train_${id}`)) {
-        collectedAny += this.worldState.collectTrainCounter(id, true);
-      }
-    }
-    if (collectedAny > 0) {
-      this.worldState.save();
-      if (this._ledgerOpen) this.renderLedger();
-    }
+    return 0;
   }
 
   // ONE-click instant cash collection (NO confirmation modal!) — atomic guard preserved.
@@ -1632,12 +1612,7 @@ class ZooTycoonApp {
     this.manager.update(rawDt, this.camCtrl.yaw);
     this.camCtrl.update(rawDt);
 
-    // Hired Counter Men (₹40k each) auto-collect counter cash every 2.5s!
-    this._staffCollectTimer += rawDt;
-    if (this._staffCollectTimer >= 2.5) {
-      this._staffCollectTimer = 0;
-      this.autoCollectHiredCounters();
-    }
+    // Counter Men (₹40k each) serve guests automatically, while money ALWAYS stays at counters until collected!
 
     // Sync world-space visuals (throttle expensive cash/HUD text sync cleanly to every 2nd frame)
     this._frameCount = (this._frameCount + 1) | 0;
