@@ -1238,6 +1238,37 @@ export class AudioSystem {
     return true;
   }
 
+  // Friendly short double-beep horn when the Money Car reaches the Organizer to hand over cash
+  playOrganizerHorn(dist = 5) {
+    if (this.vanHornCooldown > 0) return false;
+    const atten = this._vanAtten(dist, 64);
+    if (atten <= 0.01) return false;
+    this.vanHornCooldown = 3.2;
+    const now = this.ctx.currentTime;
+    for (const [start, dur] of [[0, 0.16], [0.22, 0.18]]) {
+      for (const f of [415, 523]) {
+        const osc = this.ctx.createOscillator();
+        const filt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now + start);
+        filt.type = 'bandpass';
+        filt.frequency.value = 960;
+        filt.Q.value = 1.15;
+        g.gain.setValueAtTime(0.001, now + start);
+        g.gain.linearRampToValueAtTime(0.058 * atten, now + start + 0.02);
+        g.gain.setValueAtTime(0.052 * atten, now + start + dur - 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+        osc.connect(filt);
+        filt.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now + start);
+        osc.stop(now + start + dur + 0.03);
+      }
+    }
+    return true;
+  }
+
   playVanBrake(dist = 10) {
     const atten = this._vanAtten(dist, 44);
     if (atten <= 0.01 || !this.noiseBuffer) return;

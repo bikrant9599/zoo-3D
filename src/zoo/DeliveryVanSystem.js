@@ -1,40 +1,43 @@
 import * as THREE from 'three';
 import {
   ENCLOSURE_SPECS,
-  buildNavGraph,
+  PATH_ROUTES,
   getTerrainHeight
 } from './ZooLayout.js';
 import { isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
 import { DELIVERY_MAN_COST, DELIVERY_MAN_SALARY } from '../core/WorldState.js';
 
-// Verified road-clear starter zone parking bay & compact Money Storage Drop-Off Pad
+// Verified road-clear Car Shop spot immediately inside the Entry Gate (facing East onto gate_concourse!)
 export const DELIVERY_DEPOT = {
   bayX: -9.5,
   bayZ: -66.8,
-  bayYaw: 0.0, // Parked facing +Z toward central concourse road
+  bayYaw: Math.PI * 0.44, // Angled cleanly facing East-South-East straight onto main entry road
   padX: -9.5,
-  padZ: -70.6, // Compact Money Storage unloading pallet just behind the bay
-  workerStandX: -7.5,
-  workerStandZ: -66.8
+  padZ: -66.8,
+  drivewayExitX: 0.0,
+  drivewayExitZ: -64.0,
+  standeeX: -5.4,
+  standeeZ: -69.2,
+  workerStandX: -7.8,
+  workerStandZ: -69.0
 };
 
 const STATUS_LABELS = {
-  idle_parked: 'Available',
+  showroom_display: 'For Sale (₹5,00,000)',
+  idle_parked: 'Ready at Car Shop',
   resting: 'Resting',
-  entering_van: 'Driving to counter',
+  entering_van: 'Starting Money Car',
   driving_to_counter: 'Driving to counter',
-  parking_at_counter: 'Driving to counter',
   exiting_van: 'Collecting money',
   walking_to_counter: 'Collecting money',
   collecting_money: 'Collecting money',
   walking_to_van_load: 'Loading money',
   loading_van: 'Loading money',
-  returning_to_van_after_load: 'Loading money',
-  driving_to_storage: 'Returning to storage',
-  parking_at_storage: 'Returning to storage',
-  unloading_van: 'Unloading money',
-  returning_driver: 'Available'
+  driving_to_organizer: 'Coming to you',
+  waiting_at_organizer: 'Waiting • Collect cash!',
+  driving_to_shop: 'Returning to Car Shop',
+  returning_driver: 'Ready at Car Shop'
 };
 
 function makeSignTexture(title, subtitle = '', bg = '#0f2d1f', fg = '#ecfdf5', accent = '#34d399', w = 512, h = 160) {
@@ -51,7 +54,7 @@ function makeSignTexture(title, subtitle = '', bg = '#0f2d1f', fg = '#ecfdf5', a
   ctx.fillStyle = fg;
   ctx.textAlign = 'center';
   ctx.font = `bold ${Math.round(h * 0.34)}px Outfit, Arial, sans-serif`;
-  ctx.fillText(title, w / 2, subtitle ? h * 0.46 : h * 0.6);
+  ctx.fillText(title, w / 2, subtitle ? h * 0.45 : h * 0.6);
   if (subtitle) {
     ctx.fillStyle = accent;
     ctx.font = `600 ${Math.round(h * 0.2)}px Inter, Arial, sans-serif`;
@@ -63,73 +66,82 @@ function makeSignTexture(title, subtitle = '', bg = '#0f2d1f', fg = '#ecfdf5', a
   return tex;
 }
 
-function makeVanLiveryTexture() {
+function makeCarLiveryTexture() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 192;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f3f6f8';
+  ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 512, 192);
-  // Crisp emerald lower stripe
-  ctx.fillStyle = '#0d5e45';
-  ctx.fillRect(0, 128, 512, 64);
+  ctx.fillStyle = '#064e3b';
+  ctx.fillRect(0, 126, 512, 66);
   ctx.fillStyle = '#f5b942';
-  ctx.fillRect(0, 118, 512, 10);
-  // Shield logo
-  ctx.fillStyle = '#0d5e45';
+  ctx.fillRect(0, 114, 512, 12);
+  // Shield badge
+  ctx.fillStyle = '#065f46';
   ctx.beginPath();
-  ctx.moveTo(64, 30);
-  ctx.lineTo(104, 44);
-  ctx.lineTo(100, 86);
+  ctx.moveTo(64, 24);
+  ctx.lineTo(106, 40);
+  ctx.lineTo(102, 86);
   ctx.lineTo(64, 108);
-  ctx.lineTo(28, 86);
-  ctx.lineTo(24, 44);
+  ctx.lineTo(26, 86);
+  ctx.lineTo(22, 40);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = '#f5b942';
+  ctx.lineWidth = 4;
+  ctx.stroke();
   ctx.fillStyle = '#f5b942';
-  ctx.font = 'bold 42px Outfit, Arial, sans-serif';
+  ctx.font = 'bold 44px Outfit, Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('₹', 64, 82);
-  // Clear MONEY DELIVERY text
+  ctx.fillText('₹', 64, 80);
+  // Clean bold signage
   ctx.fillStyle = '#0f2d1f';
   ctx.textAlign = 'left';
-  ctx.font = 'bold 42px Outfit, Arial, sans-serif';
-  ctx.fillText('MONEY DELIVERY', 124, 72);
+  ctx.font = 'bold 44px Outfit, Arial, sans-serif';
+  ctx.fillText('MONEY CAR', 124, 68);
   ctx.fillStyle = '#475569';
-  ctx.font = '600 20px Inter, Arial, sans-serif';
-  ctx.fillText('WILDPARK SECURED CASH TRANSIT', 126, 102);
+  ctx.font = '600 19px Inter, Arial, sans-serif';
+  ctx.fillText('WILDPARK CASH COLLECTION', 126, 98);
   ctx.fillStyle = '#dcfce7';
   ctx.font = 'bold 20px Outfit, Arial, sans-serif';
-  ctx.fillText('DL-01-ZD-500  •  ARMORED COURIER', 126, 166);
+  ctx.fillText('DL-01-ZD-500  •  AUTO TRANSIT', 126, 166);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
 }
 
-function makeBayStencilTexture() {
+function makeBayFloorTexture() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 768;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#31373d';
+  // Polished showroom concrete tile grid
+  ctx.fillStyle = '#2c343d';
   ctx.fillRect(0, 0, 512, 768);
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 3;
+  for (let x = 0; x <= 512; x += 64) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 768); ctx.stroke();
+  }
+  for (let y = 0; y <= 768; y += 64) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+  }
   ctx.strokeStyle = '#f5b942';
-  ctx.lineWidth = 18;
-  ctx.strokeRect(20, 20, 472, 728);
-  ctx.save();
-  ctx.translate(256, 390);
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(22, 22, 468, 724);
+  ctx.fillStyle = 'rgba(245, 185, 66, 0.12)';
+  ctx.fillRect(42, 42, 428, 684);
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.78)';
   ctx.textAlign = 'center';
-  ctx.font = 'bold 44px Outfit, Arial, sans-serif';
-  ctx.fillText('MONEY', 0, -28);
-  ctx.fillText('DELIVERY', 0, 26);
-  ctx.fillStyle = 'rgba(245, 185, 66, 0.85)';
-  ctx.font = 'bold 30px Outfit, Arial, sans-serif';
-  ctx.fillText('VAN BAY #1', 0, 78);
-  ctx.restore();
+  ctx.font = 'bold 42px Outfit, Arial, sans-serif';
+  ctx.fillText('CAR SHOP', 256, 360);
+  ctx.fillStyle = 'rgba(52, 211, 153, 0.85)';
+  ctx.font = 'bold 28px Outfit, Arial, sans-serif';
+  ctx.fillText('MONEY CAR #1', 256, 412);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -147,31 +159,113 @@ function dampAngle(curr, target, rate, dt) {
   return curr + diff * (1 - Math.exp(-rate * dt));
 }
 
-function bfsRoadPath(nodes, startIdx, goalIdx, allowFn) {
-  if (startIdx === goalIdx) return [goalIdx];
-  const visited = new Uint8Array(nodes.length);
-  const parent = new Int16Array(nodes.length).fill(-1);
-  const q = [startIdx];
-  visited[startIdx] = 1;
-  while (q.length > 0) {
-    const cur = q.shift();
-    if (cur === goalIdx) break;
-    const edges = nodes[cur].edges;
-    for (let i = 0; i < edges.length; i++) {
-      const nxt = edges[i];
-      if (!visited[nxt] && (!allowFn || nxt === goalIdx || allowFn(nodes[nxt]))) {
-        visited[nxt] = 1;
-        parent[nxt] = cur;
-        q.push(nxt);
+// Build a dense curved road-spline navigation graph using the EXACT CatmullRomCurve3 (tension 0.35)
+// used to render the visible stone roads in the game -> car hugs exact paved road curves!
+export function buildCurvedRoadGraph() {
+  const nodes = [];
+  const MERGE_SQ = 1.65 * 1.65;
+
+  const link = (a, b) => {
+    if (a === b) return;
+    const d = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
+    if (!nodes[a].edges.some((e) => e.id === b)) nodes[a].edges.push({ id: b, d });
+    if (!nodes[b].edges.some((e) => e.id === a)) nodes[b].edges.push({ id: a, d });
+  };
+
+  const addOrMerge = (x, z, routeId) => {
+    for (let i = 0; i < nodes.length; i++) {
+      const dx = nodes[i].x - x;
+      const dz = nodes[i].z - z;
+      if (dx * dx + dz * dz < MERGE_SQ) return i;
+    }
+    const id = nodes.length;
+    nodes.push({ id, x, z, routeId, edges: [] });
+    return id;
+  };
+
+  for (const r of PATH_ROUTES) {
+    if (r.id === 'parking_walk' || r.id === 'exit_walk') continue;
+    const vecs = r.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
+    const len = curve.getLength();
+    const steps = Math.max(4, Math.ceil(len / 2.6));
+    let prev = null;
+    for (let s = 0; s <= steps; s++) {
+      const pt = curve.getPointAt(s / steps);
+      const id = addOrMerge(pt.x, pt.z, r.id);
+      if (prev !== null && prev !== id) link(prev, id);
+      prev = id;
+    }
+  }
+
+  // Link road junction crossings cleanly where different routes pass within 3.6m of each other
+  const LINK_SQ = 3.6 * 3.6;
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      if (nodes[i].routeId === nodes[j].routeId) continue;
+      const dx = nodes[i].x - nodes[j].x;
+      const dz = nodes[i].z - nodes[j].z;
+      if (dx * dx + dz * dz <= LINK_SQ) {
+        link(i, j);
       }
     }
   }
+
+  // Connect any isolated component to nearest node so every road segment stays reachable
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].edges.length > 0) continue;
+    let best = 0;
+    let bestD = Infinity;
+    for (let j = 0; j < nodes.length; j++) {
+      if (i === j || nodes[j].edges.length === 0) continue;
+      const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
+      if (d < bestD) { bestD = d; best = j; }
+    }
+    link(i, best);
+  }
+
+  return { nodes };
+}
+
+// Shortest-distance Dijkstra strictly along the curved stone road graph
+function shortestRoadPath(nodes, startIdx, goalIdx, allowFn) {
+  if (startIdx === goalIdx) return [goalIdx];
+  const n = nodes.length;
+  const dist = new Float32Array(n).fill(Infinity);
+  const prev = new Int16Array(n).fill(-1);
+  const visited = new Uint8Array(n);
+  dist[startIdx] = 0;
+
+  for (let step = 0; step < n; step++) {
+    let u = -1;
+    let best = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (!visited[i] && dist[i] < best) {
+        best = dist[i];
+        u = i;
+      }
+    }
+    if (u === -1 || u === goalIdx) break;
+    visited[u] = 1;
+    const edges = nodes[u].edges;
+    for (let e = 0; e < edges.length; e++) {
+      const { id: v, d } = edges[e];
+      if (visited[v]) continue;
+      if (allowFn && v !== goalIdx && !allowFn(nodes[v])) continue;
+      const nd = dist[u] + d;
+      if (nd < dist[v]) {
+        dist[v] = nd;
+        prev[v] = u;
+      }
+    }
+  }
+
   const path = [];
-  let c = goalIdx;
-  while (c !== -1) {
-    path.push(c);
-    if (c === startIdx) break;
-    c = parent[c];
+  let cur = goalIdx;
+  while (cur !== -1) {
+    path.push(cur);
+    if (cur === startIdx) break;
+    cur = prev[cur];
   }
   path.reverse();
   return path.length > 0 && path[0] === startIdx ? path : [goalIdx];
@@ -187,328 +281,444 @@ export class DeliveryVanSystem {
     this.trainSystem = trainSystem;
     this.collisionWorld = collisionWorld;
 
-    this.nav = buildNavGraph();
-    this.state = 'idle_parked';
+    this.nav = buildCurvedRoadGraph();
+    this.owned = this.worldState.isDeliveryManHired();
+    this.state = this.owned ? 'idle_parked' : 'showroom_display';
     this.stateTimer = 0;
-    this.currentLocation = 'Money Storage Depot';
-    this.currentTaskLabel = 'Standing by';
+    this.autoDispatchTimer = 1.4;
+    this.currentLocation = this.owned ? 'Car Shop Bay' : 'Car Shop Showroom';
+    this.currentTaskLabel = this.owned ? 'Watching unlocked counters' : 'Available to buy (₹5,00,000)';
 
-    // Van kinematics
+    // Car kinematics
     this.vanX = DELIVERY_DEPOT.bayX;
     this.vanZ = DELIVERY_DEPOT.bayZ;
     this.vanYaw = DELIVERY_DEPOT.bayYaw;
     this.speed = 0;
-    this.targetSpeed = 0;
     this.reversing = false;
     this.steerAngle = 0;
     this.wheelSpin = 0;
-    this.doorOpenAmt = 0; // 0 = closed, 1 = open
+    this.doorOpenAmt = 0;
     this.brakeGlow = 0;
-    this.turnDir = 0; // -1 left, 0 none, +1 right
+    this.turnDir = 0;
+    this.hazardLights = false;
     this.blinkPhase = 0;
     this.suspPitch = 0;
     this.suspRoll = 0;
     this.hornTimer = 0;
+    this.orgHornTimer = 0;
     this.hornActive = false;
     this.isBlockedByPedestrian = false;
     this.isBlockedByCrossing = false;
     this.engineRunning = false;
     this.wasBraking = false;
 
-    // Worker kinematics
+    // Driver kinematics
     this.workerX = DELIVERY_DEPOT.workerStandX;
     this.workerZ = DELIVERY_DEPOT.workerStandZ;
-    this.workerYaw = 0;
+    this.workerYaw = DELIVERY_DEPOT.bayYaw;
     this.workerWalkPhase = 0;
     this.workerCarryingBag = false;
-    this.workerVisible = true;
+    this.workerVisible = this.owned;
     this.workerWorkAnim = 0;
 
-    // Active route & multi-counter delivery queue
-    this.pendingStops = []; // [{ key, label, standPos, parkPos, nodeIdx }]
+    // Route & Organizer tracking
+    this.pendingStops = [];
     this.activeStop = null;
     this.waypoints = [];
     this.waypointIdx = 0;
     this.tripTxId = null;
+    this.lastOrgGoal = null;
+    this.orgRerouteTimer = 0;
+    this.onNotify = null;
 
-    this.onNotify = null; // Optional callback(msg)
-
-    // Only create 3D meshes when running inside browser/WebGL scene
     if (this.scene) {
-      this.buildDepotAndStoragePad();
-      this.buildVanMesh();
-      this.buildWorkerMesh();
+      this.buildCarShopShowroom();
+      this.buildMoneyCarMesh();
+      this.buildDriverMesh();
       this.syncVisibility();
-      this.updateStoragePileVisual();
+      this.updateCashVisuals();
     }
 
-    // Safe reload recovery: if player closed game mid-delivery with money in transit, immediately return & unload!
-    if (this.worldState.isDeliveryManHired() && this.worldState.delivery.inTransitCash > 0) {
+    // Safe reload recovery: if player already owns car & had cash inside, drive immediately to Organizer!
+    if (this.owned && this.worldState.delivery.inTransitCash > 0) {
       this.tripTxId = this.worldState.delivery.activeTask?.txId || this.worldState.generateDeliveryTxId('rec');
       this.workerVisible = false;
-      this.workerCarryingBag = true;
       this.engineRunning = true;
       this.currentLocation = 'En route (Recovered)';
-      this.currentTaskLabel = 'Returning recovered cash to Money Storage';
-      // Start near the bay entrance so van cleanly parks & unloads right away without ever losing cash
-      this.vanX = DELIVERY_DEPOT.bayX;
-      this.vanZ = DELIVERY_DEPOT.bayZ + 5.5;
-      this.vanYaw = Math.PI;
-      this.waypoints = [{ x: DELIVERY_DEPOT.bayX, z: DELIVERY_DEPOT.bayZ, yaw: DELIVERY_DEPOT.bayYaw }];
+      this.currentTaskLabel = 'Bringing recovered cash to Organizer';
+      this.state = 'driving_to_organizer';
+      this.waypoints = [];
       this.waypointIdx = 0;
-      this.state = 'driving_to_storage';
+      this.lastOrgGoal = null;
     }
   }
 
-  buildDepotAndStoragePad() {
+  // Realistic glass-and-timber Car Shop showroom immediately beside the Entry Gate!
+  buildCarShopShowroom() {
     const grp = new THREE.Group();
     grp.userData.noGrayscale = true;
     const baseY = Math.max(0.05, getTerrainHeight(DELIVERY_DEPOT.bayX, DELIVERY_DEPOT.bayZ));
 
-    // Asphalt/Concrete Van Parking Bay with crisp ground markings
-    const bayTex = makeBayStencilTexture();
-    const bayMat = new THREE.MeshStandardMaterial({
-      map: bayTex,
-      roughness: 0.9,
-      metalness: 0.04,
-      polygonOffset: true,
-      polygonOffsetFactor: -1
-    });
-    const baySlab = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 6.2), bayMat);
-    baySlab.position.set(DELIVERY_DEPOT.bayX, baseY - 0.01, DELIVERY_DEPOT.bayZ);
-    baySlab.receiveShadow = true;
-    grp.add(baySlab);
+    const showroom = new THREE.Group();
+    showroom.position.set(DELIVERY_DEPOT.bayX, baseY, DELIVERY_DEPOT.bayZ);
+    showroom.rotation.y = DELIVERY_DEPOT.bayYaw;
 
-    // Compact Money Storage Unloading Pad behind the bay (NO bulky obstructing room!)
-    const padMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.85, metalness: 0.08 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: '#0d5e45', roughness: 0.5, metalness: 0.25 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.35, metalness: 0.72 });
+    // Polished tile showroom floor plinth
+    const floorTex = makeBayFloorTexture();
+    const floorMat = floorTex
+      ? new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.35, metalness: 0.14 })
+      : new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.4, metalness: 0.12 });
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.12, 6.8), floorMat);
+    plinth.position.y = 0.04;
+    plinth.receiveShadow = true;
+    showroom.add(plinth);
 
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 2.2), padMat);
-    pad.position.set(DELIVERY_DEPOT.padX, baseY + 0.05, DELIVERY_DEPOT.padZ);
-    pad.receiveShadow = true;
-    grp.add(pad);
+    // Flush tarmac exit ramp pointing straight onto the main stone entry concourse!
+    const rampMat = new THREE.MeshStandardMaterial({ color: '#3a4046', roughness: 0.88, metalness: 0.04 });
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.06, 5.4), rampMat);
+    ramp.position.set(0, 0.0, 5.8);
+    ramp.receiveShadow = true;
+    showroom.add(ramp);
 
-    // Slim emerald canopy frame + MONEY STORAGE sign overhead (clear sightlines!)
-    const canopyMat = new THREE.MeshStandardMaterial({ color: '#0f2d1f', roughness: 0.55, metalness: 0.2 });
-    for (const px of [-2.05, 2.05]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.35, 8), trimMat);
-      post.position.set(DELIVERY_DEPOT.padX + px, baseY + 1.2, DELIVERY_DEPOT.padZ - 0.9);
+    // Modern architectural dark-steel canopy frame + warm timber soffit
+    const steelMat = new THREE.MeshStandardMaterial({ color: '#1b242c', roughness: 0.32, metalness: 0.72 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b472d', roughness: 0.72, metalness: 0.05 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: '#a5d8e6', roughness: 0.1, metalness: 0.25, transparent: true, opacity: 0.32, side: THREE.DoubleSide });
+    const ledMat = new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#fde68a', emissiveIntensity: 0.85, roughness: 0.2 });
+
+    for (const [px, pz] of [[-2.15, -3.15], [2.15, -3.15], [-2.15, 2.95], [2.15, 2.95]]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.25, 0.18), steelMat);
+      col.position.set(px, 1.66, pz);
+      col.castShadow = true;
+      showroom.add(col);
+    }
+
+    // Back wall + partial side glass walls (front +Z facing main concourse stays wide OPEN!)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(4.45, 3.1, 0.14), steelMat);
+    backWall.position.set(0, 1.6, -3.18);
+    backWall.castShadow = true;
+    showroom.add(backWall);
+
+    const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 2.2), glassMat);
+    backGlass.position.set(0, 1.7, -3.09);
+    showroom.add(backGlass);
+
+    for (const sx of [-2.15, 2.15]) {
+      const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.3), glassMat);
+      sideGlass.rotation.y = Math.PI / 2;
+      sideGlass.position.set(sx, 1.65, -0.1);
+      showroom.add(sideGlass);
+    }
+
+    // Canopy roof & timber soffit + recessed daylight strip
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.28, 7.2), steelMat);
+    roof.position.set(0, 3.36, -0.05);
+    roof.castShadow = true;
+    showroom.add(roof);
+    const soffit = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.06, 6.7), woodMat);
+    soffit.position.set(0, 3.2, -0.05);
+    showroom.add(soffit);
+    for (const lz of [-1.6, 0.6]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.04, 0.14), ledMat);
+      strip.position.set(0, 3.16, lz);
+      showroom.add(strip);
+    }
+
+    // High-contrast fascia sign facing the entry road (+Z)
+    this.shopSignTexAvailable = makeSignTexture('CAR SHOP', 'ONLY 1 CAR • ₹5,00,000', '#064e3b', '#ecfdf5', '#f5b942', 512, 128);
+    this.shopSignTexSold = makeSignTexture('CAR SHOP', 'MONEY CAR ACTIVE • OWNED', '#1e293b', '#d1fae5', '#34d399', 512, 128);
+    if (this.shopSignTexAvailable) {
+      this.shopSignMat = new THREE.MeshBasicMaterial({
+        map: this.owned ? this.shopSignTexSold : this.shopSignTexAvailable
+      });
+      const signFront = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.0), this.shopSignMat);
+      signFront.position.set(0, 3.88, 3.56);
+      showroom.add(signFront);
+      const signBack = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.0), this.shopSignMat);
+      signBack.rotation.y = Math.PI;
+      signBack.position.set(0, 3.88, -3.56);
+      showroom.add(signBack);
+    }
+
+    // Velvet barrier & price standee (hidden automatically after purchase so car exits freely!)
+    const preBuy = new THREE.Group();
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.25, metalness: 0.85 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.72 });
+    for (const bx of [-1.65, 0, 1.65]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.82, 10), brassMat);
+      post.position.set(bx, 0.48, 3.32);
       post.castShadow = true;
-      grp.add(post);
+      preBuy.add(post);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.05, 12), brassMat);
+      base.position.set(bx, 0.1, 3.32);
+      preBuy.add(base);
     }
-    const headerBar = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.16, 0.2), canopyMat);
-    headerBar.position.set(DELIVERY_DEPOT.padX, baseY + 2.38, DELIVERY_DEPOT.padZ - 0.9);
-    grp.add(headerBar);
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 3.3, 8), ropeMat);
+    rope.rotation.z = Math.PI / 2;
+    rope.position.set(0, 0.72, 3.32);
+    preBuy.add(rope);
 
-    const storageSignTex = makeSignTexture('MONEY STORAGE', 'SECURED DELIVERY DROP-OFF • UNLIMITED', '#0d261b', '#ecfdf5', '#34d399', 512, 128);
-    if (storageSignTex) {
-      const signMat = new THREE.MeshBasicMaterial({ map: storageSignTex, side: THREE.DoubleSide });
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), signMat);
-      sign.position.set(DELIVERY_DEPOT.padX, baseY + 2.72, DELIVERY_DEPOT.padZ - 0.86);
-      grp.add(sign);
+    // Price plaque beside entrance ramp
+    const standTex = makeSignTexture('₹5,00,000', 'AUTO MONEY CAR', '#0f2d1f', '#fef3c7', '#34d399', 256, 128);
+    if (standTex) {
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.62, 0.06),
+        new THREE.MeshBasicMaterial({ map: standTex })
+      );
+      board.position.set(2.35, 1.05, 3.35);
+      board.rotation.y = -0.3;
+      preBuy.add(board);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.05, 8), steelMat);
+      pole.position.set(2.35, 0.52, 3.35);
+      preBuy.add(pole);
     }
+    this.preBuyBarrier = preBuy;
+    showroom.add(preBuy);
 
-    // Yellow corner safety bollards guarding the storage pad
-    const bollardGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.65, 8);
-    for (const [bx, bz] of [[-2.05, 0.98], [2.05, 0.98]]) {
-      const b = new THREE.Mesh(bollardGeo, brassMat);
-      b.position.set(DELIVERY_DEPOT.padX + bx, baseY + 0.34, DELIVERY_DEPOT.padZ + bz);
-      b.castShadow = true;
-      grp.add(b);
-    }
-
-    // Unlimited GPU-instanced green Indian ₹500 cash stack!
-    this.storageTray = createMoneyTray({ width: 3.1, depth: 1.3 });
-    this.storageTray.root.position.set(DELIVERY_DEPOT.padX, baseY + 0.12, DELIVERY_DEPOT.padZ);
-    grp.add(this.storageTray.root);
-
+    this.showroomGroup = showroom;
+    grp.add(showroom);
     this.depotGroup = grp;
     this.scene.add(grp);
   }
 
-  buildVanMesh() {
-    const van = new THREE.Group();
-    van.userData.dynamic = true;
-    van.userData.noGrayscale = true;
+  // Ultra-detailed clearcoat metallic armored Cash Delivery Car / SUV-Van!
+  buildMoneyCarMesh() {
+    const car = new THREE.Group();
+    car.userData.dynamic = true;
+    car.userData.noGrayscale = true;
 
-    const bodyPivot = new THREE.Group(); // Suspended chassis group (pitch/roll/heave)
-    bodyPivot.position.y = 0.0;
-    van.add(bodyPivot);
+    const bodyPivot = new THREE.Group();
+    car.add(bodyPivot);
     this.vanBodyPivot = bodyPivot;
 
-    const whitePaint = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.34, metalness: 0.25 });
-    const emeraldTrim = new THREE.MeshStandardMaterial({ color: '#0d5e45', roughness: 0.38, metalness: 0.28 });
-    const darkTrim = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.72, metalness: 0.2 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#0f1e2e', roughness: 0.12, metalness: 0.75, transparent: true, opacity: 0.84 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.22, metalness: 0.88 });
-    const rubberMat = new THREE.MeshStandardMaterial({ color: '#17191c', roughness: 0.92, metalness: 0.05 });
-    const headlightMat = new THREE.MeshStandardMaterial({ color: '#fff8db', emissive: '#fef3c7', emissiveIntensity: 0.7, roughness: 0.2 });
-    this.brakeLightMat = new THREE.MeshStandardMaterial({ color: '#991b1b', emissive: '#ef4444', emissiveIntensity: 0.25, roughness: 0.25 });
-    this.leftIndMat = new THREE.MeshStandardMaterial({ color: '#b45309', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.3 });
-    this.rightIndMat = new THREE.MeshStandardMaterial({ color: '#b45309', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.3 });
+    const makeCarPaint = (hex, rough = 0.24, metal = 0.45) => {
+      if (THREE.MeshPhysicalMaterial) {
+        return new THREE.MeshPhysicalMaterial({
+          color: hex, roughness: rough, metalness: metal, clearcoat: 0.78, clearcoatRoughness: 0.16
+        });
+      }
+      return new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal });
+    };
 
-    // Lower heavy-duty chassis frame
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.26, 4.5), darkTrim);
-    chassis.position.set(0, 0.46, 0);
+    const pearlWhite = makeCarPaint('#f4f6f9', 0.22, 0.35);
+    const emeraldBody = makeCarPaint('#065f46', 0.28, 0.48);
+    const goldAccent = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.26, metalness: 0.78 });
+    const darkTrim = new THREE.MeshStandardMaterial({ color: '#14191f', roughness: 0.72, metalness: 0.18 });
+    const glassMat = new THREE.MeshPhysicalMaterial
+      ? new THREE.MeshPhysicalMaterial({ color: '#0b1929', roughness: 0.08, metalness: 0.55, clearcoat: 1.0, transparent: true, opacity: 0.84 })
+      : new THREE.MeshStandardMaterial({ color: '#0b1929', roughness: 0.12, metalness: 0.78, transparent: true, opacity: 0.84 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: '#dbe3ec', roughness: 0.18, metalness: 0.92 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: '#15181b', roughness: 0.92, metalness: 0.04 });
+    const headlightMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fef9c3', emissiveIntensity: 1.15, roughness: 0.1 });
+    this.brakeLightMat = new THREE.MeshStandardMaterial({ color: '#7f1d1d', emissive: '#ef4444', emissiveIntensity: 0.25, roughness: 0.2 });
+    this.leftIndMat = new THREE.MeshStandardMaterial({ color: '#92400e', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.25 });
+    this.rightIndMat = new THREE.MeshStandardMaterial({ color: '#92400e', emissive: '#f59e0b', emissiveIntensity: 0.0, roughness: 0.25 });
+
+    // Lower armored chassis & rocker skirts
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.24, 4.55), darkTrim);
+    chassis.position.set(0, 0.44, 0.02);
     chassis.castShadow = true;
     bodyPivot.add(chassis);
 
-    // Main Cargo Box (rear z: -2.26 .. +0.62)
-    const cargo = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.56, 2.86), whitePaint);
-    cargo.position.set(0, 1.38, -0.82);
-    cargo.castShadow = true;
-    cargo.receiveShadow = true;
-    bodyPivot.add(cargo);
+    // Lower emerald cladding beltline
+    const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.46, 4.46), emeraldBody);
+    lowerHull.position.set(0, 0.74, 0.0);
+    lowerHull.castShadow = true;
+    bodyPivot.add(lowerHull);
 
-    // Emerald roof fairing / cab spoiler & side accent stripe
-    const roofCap = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.14, 2.94), emeraldTrim);
-    roofCap.position.set(0, 2.22, -0.78);
-    roofCap.castShadow = true;
-    bodyPivot.add(roofCap);
+    // Gold pinstripe accent wrapping sides
+    const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.06, 4.38), goldAccent);
+    goldStrip.position.set(0, 0.98, -0.02);
+    bodyPivot.add(goldStrip);
 
-    // High-contrast "MONEY DELIVERY" livery panels on left & right sides
-    const liveryTex = makeVanLiveryTexture();
-    if (liveryTex) {
-      const livMat = new THREE.MeshBasicMaterial({ map: liveryTex });
-      const leftPanel = new THREE.Mesh(new THREE.PlaneGeometry(2.74, 1.04), livMat);
-      leftPanel.rotation.y = -Math.PI / 2;
-      leftPanel.position.set(-1.005, 1.38, -0.82);
-      bodyPivot.add(leftPanel);
+    // Main sculpted upper cargo & cabin shell (rear z: -2.24 .. +0.72)
+    const upperCargo = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.16, 2.94), pearlWhite);
+    upperCargo.position.set(0, 1.56, -0.76);
+    upperCargo.castShadow = true;
+    upperCargo.receiveShadow = true;
+    bodyPivot.add(upperCargo);
 
-      const rightPanel = new THREE.Mesh(new THREE.PlaneGeometry(2.74, 1.04), livMat);
-      rightPanel.rotation.y = Math.PI / 2;
-      rightPanel.position.set(1.005, 1.38, -0.82);
-      bodyPivot.add(rightPanel);
+    // Smooth crowned roof slab + roof rails + amber strobe bar
+    const roofCrown = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.16, 3.84), pearlWhite);
+    roofCrown.position.set(0, 2.18, -0.28);
+    roofCrown.castShadow = true;
+    bodyPivot.add(roofCrown);
+    for (const rx of [-0.76, 0.76]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 3.1), chromeMat);
+      rail.position.set(rx, 2.3, -0.58);
+      bodyPivot.add(rail);
+    }
+    const beacon = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.09, 0.2),
+      new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#f59e0b', emissiveIntensity: 0.7, roughness: 0.2 })
+    );
+    beacon.position.set(0, 2.32, 0.92);
+    bodyPivot.add(beacon);
+
+    // Flared sculpted wheel arch fenders over all 4 wheels
+    const archGeo = new THREE.BoxGeometry(0.18, 0.22, 0.92);
+    for (const [fx, fz] of [[-1.0, 1.44], [1.0, 1.44], [-1.0, -1.34], [1.0, -1.34]]) {
+      const arch = new THREE.Mesh(archGeo, darkTrim);
+      arch.position.set(fx, 0.74, fz);
+      bodyPivot.add(arch);
     }
 
-    // Rear recessed dark interior visible when cargo doors swing open!
-    const cargoInterior = new THREE.Mesh(new THREE.BoxGeometry(1.66, 1.32, 0.18), new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.9 }));
-    cargoInterior.position.set(0, 1.32, -2.2);
-    bodyPivot.add(cargoInterior);
+    // Printed MONEY CAR livery panels on both sides
+    const liveryTex = makeCarLiveryTexture();
+    if (liveryTex) {
+      const livMat = new THREE.MeshBasicMaterial({ map: liveryTex });
+      for (const sx of [-1, 1]) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.68, 0.98), livMat);
+        panel.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        panel.position.set(sx * 1.005, 1.56, -0.78);
+        bodyPivot.add(panel);
+      }
+    }
 
-    // Hinged Rear Cargo Doors (swing smoothly outward during load/unload!)
-    const rearSignTex = makeSignTexture('MONEY DELIVERY', 'KEEP CLEAR', '#0d5e45', '#f8fafc', '#f5b942', 256, 256);
-    const doorMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.35, metalness: 0.25 });
-    const rearPanelMat = rearSignTex ? new THREE.MeshBasicMaterial({ map: rearSignTex }) : doorMat;
+    // Interior cargo bay + live growing green ₹500 cash stack visible when rear doors open!
+    const bayBack = new THREE.Mesh(new THREE.BoxGeometry(1.68, 1.24, 0.14), new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.92 }));
+    bayBack.position.set(0, 1.38, -2.14);
+    bodyPivot.add(bayBack);
+    this.carCashTray = createMoneyTray({ width: 1.35, depth: 0.65 });
+    this.carCashTray.root.position.set(0, 0.98, -1.78);
+    bodyPivot.add(this.carCashTray.root);
+
+    // Hinged Rear Cargo Doors
+    const rearSignTex = makeSignTexture('MONEY CAR', 'KEEP CLEAR', '#064e3b', '#f8fafc', '#f5b942', 256, 256);
+    const rearPanelMat = rearSignTex ? new THREE.MeshBasicMaterial({ map: rearSignTex }) : pearlWhite;
 
     this.leftDoorPivot = new THREE.Group();
-    this.leftDoorPivot.position.set(-0.88, 1.34, -2.26);
-    const lDoor = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.36, 0.08), doorMat);
-    lDoor.position.set(0.43, 0, -0.02);
+    this.leftDoorPivot.position.set(-0.89, 1.52, -2.23);
+    const lDoor = new THREE.Mesh(new THREE.BoxGeometry(0.87, 1.22, 0.08), pearlWhite);
+    lDoor.position.set(0.435, 0, -0.02);
     lDoor.castShadow = true;
     this.leftDoorPivot.add(lDoor);
-    const lSign = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.68), rearPanelMat);
+    const lSign = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66), rearPanelMat);
     lSign.rotation.y = Math.PI;
-    lSign.position.set(0.43, 0.08, -0.065);
+    lSign.position.set(0.435, 0.04, -0.065);
     this.leftDoorPivot.add(lSign);
     bodyPivot.add(this.leftDoorPivot);
 
     this.rightDoorPivot = new THREE.Group();
-    this.rightDoorPivot.position.set(0.88, 1.34, -2.26);
-    const rDoor = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.36, 0.08), doorMat);
-    rDoor.position.set(-0.43, 0, -0.02);
+    this.rightDoorPivot.position.set(0.89, 1.52, -2.23);
+    const rDoor = new THREE.Mesh(new THREE.BoxGeometry(0.87, 1.22, 0.08), pearlWhite);
+    rDoor.position.set(-0.435, 0, -0.02);
     rDoor.castShadow = true;
     this.rightDoorPivot.add(rDoor);
     const rHandle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.05), chromeMat);
-    rHandle.position.set(-0.74, -0.05, -0.08);
+    rHandle.position.set(-0.75, -0.04, -0.08);
     this.rightDoorPivot.add(rHandle);
     bodyPivot.add(this.rightDoorPivot);
 
-    // Front Driver Cab (z: +0.62 .. +1.68)
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.94, 1.44, 1.12), whitePaint);
-    cab.position.set(0, 1.32, 1.15);
+    // Front cab & contoured SUV hood
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.92, 1.12, 1.06), pearlWhite);
+    cab.position.set(0, 1.54, 1.15);
     cab.castShadow = true;
     bodyPivot.add(cab);
 
-    const cabEmeraldBand = new THREE.Mesh(new THREE.BoxGeometry(1.97, 0.22, 1.14), emeraldTrim);
-    cabEmeraldBand.position.set(0, 0.72, 1.15);
-    bodyPivot.add(cabEmeraldBand);
-
-    // Sloped Engine Hood (z: +1.66 .. +2.28)
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.68, 0.68), whitePaint);
-    hood.position.set(0, 0.94, 1.98);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.42, 0.78), pearlWhite);
+    hood.position.set(0, 1.06, 1.94);
     hood.rotation.x = 0.14;
     hood.castShadow = true;
     bodyPivot.add(hood);
 
-    // Windshield (angled tinted glass)
-    const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.66, 0.66), glassMat);
-    windshield.position.set(0, 1.62, 1.72);
-    windshield.rotation.x = -0.24;
+    // Wraparound tinted windshield + side cab windows + door handles + wing mirrors
+    const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.68, 0.68), glassMat);
+    windshield.position.set(0, 1.66, 1.7);
+    windshield.rotation.x = -0.32;
     bodyPivot.add(windshield);
 
-    // Side Cab Windows + Wing Mirrors
     for (const sx of [-1, 1]) {
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.56), glassMat);
-      win.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-      win.position.set(sx * 0.98, 1.56, 1.16);
-      bodyPivot.add(win);
+      const sideWin = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.56), glassMat);
+      sideWin.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      sideWin.position.set(sx * 0.975, 1.62, 1.15);
+      bodyPivot.add(sideWin);
 
-      const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.04), darkTrim);
-      mirrorArm.position.set(sx * 1.06, 1.42, 1.48);
-      bodyPivot.add(mirrorArm);
-      const mirrorHousing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.12), darkTrim);
-      mirrorHousing.position.set(sx * 1.15, 1.44, 1.48);
-      bodyPivot.add(mirrorHousing);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.22), chromeMat);
+      handle.position.set(sx * 1.01, 1.08, 0.88);
+      bodyPivot.add(handle);
+
+      const mArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.045, 0.045), darkTrim);
+      mArm.position.set(sx * 1.04, 1.42, 1.48);
+      bodyPivot.add(mArm);
+      const mCap = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.18, 0.14), emeraldBody);
+      mCap.position.set(sx * 1.16, 1.44, 1.48);
+      bodyPivot.add(mCap);
     }
 
-    // Front Bumper, Grille & Chrome Emblem
-    const bumperF = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 0.18), darkTrim);
-    bumperF.position.set(0, 0.48, 2.34);
+    // Front Bumper, Silver Skid Plate, Chrome Grille & Gold Emblem
+    const bumperF = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.24, 0.22), darkTrim);
+    bumperF.position.set(0, 0.46, 2.34);
     bodyPivot.add(bumperF);
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.34, 0.08), darkTrim);
-    grille.position.set(0, 0.86, 2.32);
+    const skidF = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.12, 0.24), chromeMat);
+    skidF.position.set(0, 0.36, 2.35);
+    bodyPivot.add(skidF);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.36, 0.08), darkTrim);
+    grille.position.set(0, 0.84, 2.33);
     bodyPivot.add(grille);
     for (let s = -1; s <= 1; s++) {
       const slat = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.04, 0.1), chromeMat);
-      slat.position.set(0, 0.86 + s * 0.1, 2.34);
+      slat.position.set(0, 0.84 + s * 0.11, 2.35);
       bodyPivot.add(slat);
     }
+    const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 16), goldAccent);
+    badge.rotation.x = Math.PI / 2;
+    badge.position.set(0, 0.84, 2.38);
+    bodyPivot.add(badge);
 
     // Rear Bumper + Step
-    const bumperR = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.18, 0.2), darkTrim);
-    bumperR.position.set(0, 0.44, -2.32);
+    const bumperR = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.2, 0.2), darkTrim);
+    bumperR.position.set(0, 0.44, -2.31);
     bodyPivot.add(bumperR);
 
-    // Headlights & Front Turn Indicators
+    // License plate front & rear
+    const plateTex = makeSignTexture('DL-01-ZD-500', '', '#f8fafc', '#0f172a', '#0f172a', 256, 64);
+    if (plateTex) {
+      const pm = new THREE.MeshBasicMaterial({ map: plateTex });
+      const pf = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.14), pm);
+      pf.position.set(0, 0.5, 2.46);
+      bodyPivot.add(pf);
+      const pr = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.14), pm);
+      pr.rotation.y = Math.PI;
+      pr.position.set(0, 0.48, -2.42);
+      bodyPivot.add(pr);
+    }
+
+    // LED Headlights + DRL Bars + Front/Rear Indicators + Brake Lights
     for (const sx of [-1, 1]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), headlightMat);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.15, 0.09), headlightMat);
       hl.position.set(sx * 0.68, 0.86, 2.33);
       bodyPivot.add(hl);
+      const drl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.09), headlightMat);
+      drl.position.set(sx * 0.68, 0.74, 2.34);
+      bodyPivot.add(drl);
 
-      const indF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.09), sx < 0 ? this.leftIndMat : this.rightIndMat);
-      indF.position.set(sx * 0.89, 0.86, 2.32);
+      const indF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.09), sx < 0 ? this.leftIndMat : this.rightIndMat);
+      indF.position.set(sx * 0.9, 0.85, 2.32);
       bodyPivot.add(indF);
 
-      // Rear brake lights + turn indicators
-      const brk = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.06), this.brakeLightMat);
-      brk.position.set(sx * 0.92, 0.94, -2.28);
+      const brk = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.07), this.brakeLightMat);
+      brk.position.set(sx * 0.9, 0.96, -2.26);
       bodyPivot.add(brk);
-
-      const indR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.06), sx < 0 ? this.leftIndMat : this.rightIndMat);
-      indR.position.set(sx * 0.92, 1.18, -2.28);
+      const indR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.07), sx < 0 ? this.leftIndMat : this.rightIndMat);
+      indR.position.set(sx * 0.9, 1.22, -2.26);
       bodyPivot.add(indR);
     }
 
-    // Amber Roof Safety Beacon Strip
-    const beaconBar = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.22), new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#d97706', emissiveIntensity: 0.45, roughness: 0.25 }));
-    beaconBar.position.set(0, 2.32, 1.05);
-    bodyPivot.add(beaconBar);
-
-    // 4 Realistic Rotating Wheels (front pair has steering pivots!)
-    const wheelR = 0.36;
-    const tyreGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.24, 18);
-    const rimGeo = new THREE.CylinderGeometry(wheelR * 0.62, wheelR * 0.62, 0.26, 12);
-    const hubGeo = new THREE.BoxGeometry(0.28, wheelR * 0.9, 0.08);
+    // 4 Detailed Multi-Spoke Alloy Wheels + Brake Discs (front wheels steer!)
+    const wheelR = 0.37;
+    const tyreGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.26, 22);
+    const rimGeo = new THREE.CylinderGeometry(wheelR * 0.66, wheelR * 0.66, 0.275, 16);
+    const discGeo = new THREE.CylinderGeometry(wheelR * 0.44, wheelR * 0.44, 0.285, 12);
+    const spokeGeo = new THREE.BoxGeometry(0.29, wheelR * 1.15, 0.065);
 
     this.wheelSpinGroups = [];
     this.frontSteerPivots = [];
     const wheelCoords = [
-      { x: -0.94, z: 1.48, front: true },
-      { x: 0.94, z: 1.48, front: true },
-      { x: -0.94, z: -1.36, front: false },
-      { x: 0.94, z: -1.36, front: false }
+      { x: -0.95, z: 1.44, front: true },
+      { x: 0.95, z: 1.44, front: true },
+      { x: -0.95, z: -1.34, front: false },
+      { x: 0.95, z: -1.34, front: false }
     ];
     for (const wc of wheelCoords) {
       const steerPivot = new THREE.Group();
@@ -521,34 +731,40 @@ export class DeliveryVanSystem {
       const rim = new THREE.Mesh(rimGeo, chromeMat);
       rim.rotation.z = Math.PI / 2;
       spinGrp.add(rim);
-      const spoke = new THREE.Mesh(hubGeo, darkTrim);
-      spinGrp.add(spoke);
+      const disc = new THREE.Mesh(discGeo, darkTrim);
+      disc.rotation.z = Math.PI / 2;
+      spinGrp.add(disc);
+      for (let k = 0; k < 3; k++) {
+        const sp = new THREE.Mesh(spokeGeo, chromeMat);
+        sp.rotation.x = (k * Math.PI) / 3;
+        spinGrp.add(sp);
+      }
       steerPivot.add(spinGrp);
-      van.add(steerPivot);
+      car.add(steerPivot);
       this.wheelSpinGroups.push(spinGrp);
       if (wc.front) this.frontSteerPivots.push(steerPivot);
     }
 
-    this.vanGroup = van;
+    this.vanGroup = car;
     this.vanGroup.position.set(this.vanX, Math.max(0.05, getTerrainHeight(this.vanX, this.vanZ)), this.vanZ);
     this.vanGroup.rotation.y = this.vanYaw;
-    this.scene.add(van);
+    this.scene.add(car);
   }
 
-  buildWorkerMesh() {
+  buildDriverMesh() {
     const root = new THREE.Group();
     root.userData.dynamic = true;
     root.userData.noGrayscale = true;
 
-    const uniformMat = new THREE.MeshStandardMaterial({ color: '#0f3f3a', roughness: 0.68 });
-    const vestMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.45, emissive: '#a16207', emissiveIntensity: 0.12 });
+    const uniformMat = new THREE.MeshStandardMaterial({ color: '#064e3b', roughness: 0.65 });
+    const vestMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.45, emissive: '#92400e', emissiveIntensity: 0.1 });
     const pantsMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.72 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#c88b64', roughness: 0.62 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.7 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: '#c88b64', roughness: 0.6 });
     const hairMat = new THREE.MeshStandardMaterial({ color: '#1f1814', roughness: 0.85 });
-    const capMat = new THREE.MeshStandardMaterial({ color: '#0b2f2b', roughness: 0.65 });
-    const bagMat = new THREE.MeshStandardMaterial({ color: '#3b6f47', roughness: 0.75 });
-    const strapMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.4 });
+    const capMat = new THREE.MeshStandardMaterial({ color: '#063d2e', roughness: 0.62 });
+    const bagMat = new THREE.MeshStandardMaterial({ color: '#2b7a4b', roughness: 0.72 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.35 });
 
     this.wLegL = new THREE.Group();
     this.wLegL.position.set(-0.095, 0.82, 0);
@@ -556,9 +772,9 @@ export class DeliveryVanSystem {
     lL.position.y = -0.37;
     lL.castShadow = true;
     this.wLegL.add(lL);
-    const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.22), bootMat);
-    bootL.position.set(0, -0.77, 0.04);
-    this.wLegL.add(bootL);
+    const bL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.22), bootMat);
+    bL.position.set(0, -0.77, 0.04);
+    this.wLegL.add(bL);
     root.add(this.wLegL);
 
     this.wLegR = new THREE.Group();
@@ -567,9 +783,9 @@ export class DeliveryVanSystem {
     lR.position.y = -0.37;
     lR.castShadow = true;
     this.wLegR.add(lR);
-    const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.22), bootMat);
-    bootR.position.set(0, -0.77, 0.04);
-    this.wLegR.add(bootR);
+    const bR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.22), bootMat);
+    bR.position.set(0, -0.77, 0.04);
+    this.wLegR.add(bR);
     root.add(this.wLegR);
 
     this.wTorso = new THREE.Group();
@@ -578,17 +794,14 @@ export class DeliveryVanSystem {
     chest.position.y = 0.28;
     chest.castShadow = true;
     this.wTorso.add(chest);
-    // Hi-vis logistics vest band
     const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.207, 0.184, 0.14, 12), vestMat);
     stripe.position.y = 0.26;
     this.wTorso.add(stripe);
 
-    // Articulated arms
     this.wArmL = new THREE.Group();
     this.wArmL.position.set(-0.24, 0.52, 0);
     const aL = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.48, 8), uniformMat);
     aL.position.y = -0.22;
-    aL.castShadow = true;
     this.wArmL.add(aL);
     const hL = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), skinMat);
     hL.position.y = -0.47;
@@ -599,13 +812,11 @@ export class DeliveryVanSystem {
     this.wArmR.position.set(0.24, 0.52, 0);
     const aR = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.48, 8), uniformMat);
     aR.position.y = -0.22;
-    aR.castShadow = true;
     this.wArmR.add(aR);
     const hR = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), skinMat);
     hR.position.y = -0.47;
     this.wArmR.add(hR);
 
-    // Secure canvas money bag prop carried in right hand!
     const bag = new THREE.Group();
     const sack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.2), bagMat);
     sack.position.y = -0.6;
@@ -619,7 +830,6 @@ export class DeliveryVanSystem {
     this.wArmR.add(bag);
     this.wTorso.add(this.wArmR);
 
-    // Neck + Head + Hair + Delivery Cap
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.09, 8), skinMat);
     neck.position.y = 0.6;
     this.wTorso.add(neck);
@@ -643,29 +853,80 @@ export class DeliveryVanSystem {
   }
 
   syncVisibility() {
-    const hired = this.worldState.isDeliveryManHired();
-    if (this.vanGroup) this.vanGroup.visible = hired;
-    if (this.workerGroup) this.workerGroup.visible = hired && this.workerVisible;
+    this.owned = this.worldState.isDeliveryManHired();
+    // Car is ALWAYS visible (on display in Car Shop before purchase, active on roads after purchase!)
+    if (this.vanGroup) this.vanGroup.visible = true;
+    if (this.workerGroup) this.workerGroup.visible = this.owned && this.workerVisible;
+    if (this.preBuyBarrier) this.preBuyBarrier.visible = !this.owned;
+    if (this.shopSignMat && this.shopSignTexAvailable && this.shopSignTexSold) {
+      this.shopSignMat.map = this.owned ? this.shopSignTexSold : this.shopSignTexAvailable;
+      this.shopSignMat.needsUpdate = true;
+    }
+    if (!this.owned && this.state !== 'showroom_display') {
+      this.state = 'showroom_display';
+      this.vanX = DELIVERY_DEPOT.bayX;
+      this.vanZ = DELIVERY_DEPOT.bayZ;
+      this.vanYaw = DELIVERY_DEPOT.bayYaw;
+      this.speed = 0;
+      this.hazardLights = false;
+      this.engineRunning = false;
+    } else if (this.owned && this.state === 'showroom_display') {
+      this.state = 'idle_parked';
+      this.currentLocation = 'Car Shop Bay';
+      this.currentTaskLabel = 'Starting cash patrol';
+      this.autoDispatchTimer = 0.5;
+    }
+  }
+
+  updateCashVisuals() {
+    if (!this.carCashTray) return;
+    updateMoneyTray(this.carCashTray, this.worldState.delivery?.inTransitCash || 0, 500);
   }
 
   updateStoragePileVisual() {
-    if (!this.storageTray) return;
-    updateMoneyTray(this.storageTray, this.worldState.delivery?.storedDeliveredCash || 0, 500);
+    this.updateCashVisuals();
   }
 
-  _nearestRoadNode(x, z, allowFn) {
-    let best = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < this.nav.nodes.length; i++) {
-      const n = this.nav.nodes[i];
-      if (allowFn && !allowFn(n)) continue;
-      const d = Math.hypot(n.x - x, n.z - z);
-      if (d < bestD) {
-        bestD = d;
-        best = i;
+  // Distance helpers for contextual prompts
+  isManagerNearCarShop(mx, mz, radius = 6.2) {
+    return Math.hypot(mx - DELIVERY_DEPOT.bayX, mz - DELIVERY_DEPOT.bayZ) <= radius;
+  }
+
+  isManagerNearCar(mx, mz, radius = 6.0) {
+    return Math.hypot(mx - this.vanX, mz - this.vanZ) <= radius;
+  }
+
+  canOrganizerCollectFromCar(mx, mz) {
+    return this.owned && (this.worldState.delivery?.inTransitCash || 0) > 0 && this.isManagerNearCar(mx, mz, 6.2);
+  }
+
+  // Organizer physically collects money directly from the car!
+  collectCashFromCar(audio = null) {
+    if (!this.owned) return { ok: false, reason: 'not_owned', amount: 0 };
+    const amt = Math.max(0, Math.round(this.worldState.delivery?.inTransitCash || 0));
+    if (amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
+    const res = this.worldState.completeDeliveryUnload(this.tripTxId);
+    if (!res.ok) return res;
+    this.tripTxId = null;
+    this.hazardLights = false;
+    this.updateCashVisuals();
+    audio?.playCashCollect?.();
+    this._notify(`💵 Collected ₹${res.amount.toLocaleString('en-IN')} from Money Car!`);
+
+    // Continue patrolling immediately if more counters already have cash, else return smoothly to Car Shop!
+    const more = this.getEligibleCounters();
+    if (more.length > 0) {
+      this._dispatchStops(more, 'all');
+    } else {
+      const distShop = Math.hypot(this.vanX - DELIVERY_DEPOT.bayX, this.vanZ - DELIVERY_DEPOT.bayZ);
+      if (distShop > 6.5) {
+        this._startReturnToCarShop();
+      } else {
+        this.state = 'idle_parked';
+        this.autoDispatchTimer = 2.5;
       }
     }
-    return best;
+    return res;
   }
 
   _isNodeAllowed(node) {
@@ -676,12 +937,22 @@ export class DeliveryVanSystem {
     return true;
   }
 
-  // Enumerate ALL unlocked counters with their exact cash, parking node & open RIGHT (+X) stand spot
+  _nearestRoadNode(x, z, allowFn) {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < this.nav.nodes.length; i++) {
+      const n = this.nav.nodes[i];
+      if (allowFn && !allowFn(n)) continue;
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
   getAllCounters(onlyWithCash = false) {
     const out = [];
     const allow = (n) => this._isNodeAllowed(n);
 
-    // 1. Main Entry Counter
     const entryCash = Math.round(this.worldState.ticketCounterCash || 0);
     if (!onlyWithCash || entryCash > 0) {
       const ex = this.archSystem?.entryMeta?.x ?? 1.8;
@@ -697,7 +968,6 @@ export class DeliveryVanSystem {
       });
     }
 
-    // 2. Unlocked Enclosure Viewing Counters
     for (const enc of ENCLOSURE_SPECS) {
       if (!this.worldState.isEnclosureUnlocked(enc.id) || !enc.viewingCounter) continue;
       const cState = this.worldState.enclosureCounters[enc.id];
@@ -705,42 +975,36 @@ export class DeliveryVanSystem {
       if (onlyWithCash && cash <= 0) continue;
       const vc = enc.viewingCounter;
       const yaw = vc.boothYaw || 0;
-      const rightX = Math.cos(yaw);
-      const rightZ = -Math.sin(yaw);
       const standDist = (vc.boothHalfW ?? 1.0) + 0.55;
       const nIdx = this._nearestRoadNode(vc.boothPos.x, vc.boothPos.z, allow);
       out.push({
         key: `vc_${enc.id}`,
         label: cState?.counterName || `${enc.shortName} Counter`,
         cash,
-        standPos: { x: vc.boothPos.x + rightX * standDist, z: vc.boothPos.z + rightZ * standDist },
+        standPos: { x: vc.boothPos.x + Math.cos(yaw) * standDist, z: vc.boothPos.z - Math.sin(yaw) * standDist },
         parkNodeIdx: nIdx,
         parkPos: { x: this.nav.nodes[nIdx].x, z: this.nav.nodes[nIdx].z }
       });
     }
 
-    // 3. Unlocked Shop Counters
     for (const shop of this.shopSystem?.shops || []) {
       if (!this.worldState.isShopUnlocked(shop.spec.id)) continue;
       const sState = this.worldState.shopCounters[shop.spec.id];
       const cash = Math.round(sState?.cash || 0);
       if (onlyWithCash && cash <= 0) continue;
       const yaw = shop.spec.rotY || 0;
-      const rightX = Math.cos(yaw);
-      const rightZ = -Math.sin(yaw);
       const standDist = shop.spec.w * 0.5 + 0.65;
       const nIdx = this._nearestRoadNode(shop.spec.center.x, shop.spec.center.z, allow);
       out.push({
         key: `shop_${shop.spec.id}`,
         label: shop.spec.name,
         cash,
-        standPos: { x: shop.spec.center.x + rightX * standDist, z: shop.spec.center.z + rightZ * standDist },
+        standPos: { x: shop.spec.center.x + Math.cos(yaw) * standDist, z: shop.spec.center.z - Math.sin(yaw) * standDist },
         parkNodeIdx: nIdx,
         parkPos: { x: this.nav.nodes[nIdx].x, z: this.nav.nodes[nIdx].z }
       });
     }
 
-    // 4. Unlocked Train Station Counters
     for (const st of this.trainSystem?.stations || []) {
       const trainId = st.id === 'east_station' ? 'train_2' : 'train_1';
       if (!this.worldState.isTrainUnlocked(trainId) && !this.worldState.isTrainUnlocked('train_1') && !this.worldState.isTrainUnlocked('train_2')) {
@@ -770,43 +1034,41 @@ export class DeliveryVanSystem {
   _buildWaypointsToNode(targetNodeIdx) {
     const allow = (n) => this._isNodeAllowed(n);
     const startIdx = this._nearestRoadNode(this.vanX, this.vanZ, allow);
-    const nodeIds = bfsRoadPath(this.nav.nodes, startIdx, targetNodeIdx, allow);
-    return nodeIds.map((idx) => ({
-      x: this.nav.nodes[idx].x,
-      z: this.nav.nodes[idx].z
-    }));
+    const nodeIds = shortestRoadPath(this.nav.nodes, startIdx, targetNodeIdx, allow);
+    const wps = nodeIds.map((idx) => ({ x: this.nav.nodes[idx].x, z: this.nav.nodes[idx].z }));
+    // If leaving the Car Shop bay, smoothly guide down the paved driveway apron first!
+    if (Math.hypot(this.vanX - DELIVERY_DEPOT.bayX, this.vanZ - DELIVERY_DEPOT.bayZ) < 3.2) {
+      wps.unshift({ x: DELIVERY_DEPOT.drivewayExitX, z: DELIVERY_DEPOT.drivewayExitZ });
+    }
+    return wps;
   }
 
-  _dispatchStops(stops, mode = 'single') {
-    if (!this.worldState.isDeliveryManHired()) {
-      return { ok: false, reason: 'not_hired' };
-    }
-    if (this.state !== 'idle_parked' && this.state !== 'resting') {
+  _dispatchStops(stops, mode = 'all') {
+    if (!this.worldState.isDeliveryManHired()) return { ok: false, reason: 'not_owned' };
+    if (this.state !== 'idle_parked' && this.state !== 'resting' && this.state !== 'waiting_at_organizer') {
       return { ok: false, reason: 'busy' };
     }
-    // Strictly skip empty counters!
     const valid = stops.filter((s) => this.worldState.getCounterCashByKey(s.key) > 0);
-    if (valid.length === 0) {
-      return { ok: false, reason: 'no_cash' };
-    }
+    if (valid.length === 0) return { ok: false, reason: 'no_cash' };
 
-    this.tripTxId = this.worldState.generateDeliveryTxId('trip');
-    this.worldState.delivery.activeTask = {
-      txId: this.tripTxId,
-      mode,
-      items: [],
-      startedDay: this.worldState.day,
-      startedTime: this.worldState.timeOfDay
-    };
+    if (!this.tripTxId) {
+      this.tripTxId = this.worldState.generateDeliveryTxId('trip');
+      this.worldState.delivery.activeTask = {
+        txId: this.tripTxId,
+        mode,
+        items: [],
+        startedDay: this.worldState.day,
+        startedTime: this.worldState.timeOfDay
+      };
+    }
     this.pendingStops = valid;
     this.activeStop = valid.shift();
+    this.hazardLights = false;
     this.currentTaskLabel = valid.length > 0
-      ? `Collect ${this.activeStop.label} (+${valid.length} more)`
-      : `Collect ${this.activeStop.label}`;
-    this.currentLocation = 'Money Storage Depot';
+      ? `Collecting ${this.activeStop.label} (+${valid.length} more)`
+      : `Collecting ${this.activeStop.label}`;
     this.state = 'entering_van';
-    this.stateTimer = 0.7;
-    this.syncVisibility();
+    this.stateTimer = 0.45;
     this.worldState.save();
     return { ok: true, count: valid.length + 1, txId: this.tripTxId };
   }
@@ -819,90 +1081,113 @@ export class DeliveryVanSystem {
 
   assignMultipleCounters(keys) {
     const set = new Set(keys || []);
-    const chosen = this.getEligibleCounters().filter((c) => set.has(c.key));
-    return this._dispatchStops(chosen, 'multiple');
+    return this._dispatchStops(this.getEligibleCounters().filter((c) => set.has(c.key)), 'multiple');
   }
 
   assignAllEligibleCounters() {
-    const all = this.getEligibleCounters();
-    return this._dispatchStops(all, 'all');
+    return this._dispatchStops(this.getEligibleCounters(), 'all');
   }
 
+  // Bring collected cash directly to the Organizer (manager) and honk!
   returnToStorage() {
-    if (!this.worldState.isDeliveryManHired()) return { ok: false, reason: 'not_hired' };
+    if (!this.worldState.isDeliveryManHired()) return { ok: false, reason: 'not_owned' };
+    if ((this.worldState.delivery?.inTransitCash || 0) <= 0) {
+      this._startReturnToCarShop();
+      return { ok: true };
+    }
     this.pendingStops = [];
     this.activeStop = null;
-    if (this.state === 'idle_parked' || this.state === 'resting') {
-      if (this.worldState.delivery.inTransitCash > 0) {
-        this.state = 'unloading_van';
-        this.stateTimer = 1.4;
-        return { ok: true };
-      }
-      return { ok: false, reason: 'already_parked' };
-    }
-    this._startReturnToStorage();
+    this.state = 'driving_to_organizer';
+    this.waypoints = [];
+    this.waypointIdx = 0;
+    this.lastOrgGoal = null;
+    this.workerVisible = false;
+    this.engineRunning = true;
+    this.currentTaskLabel = 'Driving to Organizer with cash';
     return { ok: true };
   }
 
-  _startReturnToStorage() {
+  _startReturnToCarShop() {
     const allow = (n) => this._isNodeAllowed(n);
-    const homeIdx = this._nearestRoadNode(DELIVERY_DEPOT.bayX, -58, allow);
-    const wps = this._buildWaypointsToNode(homeIdx);
+    const gateNode = this._nearestRoadNode(DELIVERY_DEPOT.drivewayExitX, DELIVERY_DEPOT.drivewayExitZ, allow);
+    const wps = this._buildWaypointsToNode(gateNode);
     wps.push({ x: DELIVERY_DEPOT.bayX, z: DELIVERY_DEPOT.bayZ, yaw: DELIVERY_DEPOT.bayYaw });
     this.waypoints = wps;
     this.waypointIdx = 0;
     this.workerVisible = false;
+    this.hazardLights = false;
     this.engineRunning = true;
-    this.currentTaskLabel = 'Returning cash to Money Storage';
-    this.state = 'driving_to_storage';
+    this.currentTaskLabel = 'Returning to Car Shop';
+    this.state = 'driving_to_shop';
   }
 
   _notify(msg) {
     if (typeof this.onNotify === 'function') this.onNotify(msg);
   }
 
-  // Main per-frame update: kinematics, pedestrian horn/brake yield, crossing safety, worker animation & accounting
   update(dt, manager = null, visitorSystem = null, trainSystem = null, audio = null) {
     this.syncVisibility();
-    this.updateStoragePileVisual();
+    this.updateCashVisuals();
+    this.blinkPhase += dt * 5.2;
 
-    if (!this.worldState.isDeliveryManHired()) {
+    if (!this.owned) {
+      // Showroom display gleam!
+      this.doorOpenAmt = 0;
+      this.hazardLights = false;
+      this.brakeGlow = 0;
+      this.turnDir = 0;
+      this._syncVanVisuals(dt);
       audio?.updateVanEngineAudio?.(dt, { active: false });
       return;
     }
 
     const mgrDist = manager ? Math.hypot(manager.x - this.vanX, manager.z - this.vanZ) : 999;
-    this.blinkPhase += dt * 5.2;
 
-    // 1. State Machine
     switch (this.state) {
       case 'idle_parked':
       case 'resting': {
         this.speed = 0;
         this.engineRunning = false;
-        this.reversing = false;
-        this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 0, Math.min(1, dt * 4));
+        this.hazardLights = false;
+        this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 0, Math.min(1, dt * 5));
         this.workerVisible = true;
         this.workerCarryingBag = false;
         this.workerX = DELIVERY_DEPOT.workerStandX;
         this.workerZ = DELIVERY_DEPOT.workerStandZ;
-        this.workerYaw = 0;
-        this.currentLocation = 'Money Storage Depot';
-        this.currentTaskLabel = this.worldState.delivery.inTransitCash > 0 ? 'Unloading pending cash' : 'Standing by';
-        if (this.worldState.delivery.inTransitCash > 0) {
-          this.state = 'unloading_van';
-          this.stateTimer = 1.6;
+        this.workerYaw = DELIVERY_DEPOT.bayYaw;
+        this.currentLocation = 'Car Shop Bay';
+
+        if ((this.worldState.delivery.inTransitCash || 0) > 0) {
+          this.state = 'driving_to_organizer';
+          this.waypoints = [];
+          this.lastOrgGoal = null;
+          this.workerVisible = false;
+          this.engineRunning = true;
+          this.currentTaskLabel = 'Driving to Organizer with cash';
+          break;
+        }
+
+        // AUTO-SWEEP all unlocked counters that have cash waiting!
+        this.autoDispatchTimer -= dt;
+        if (this.autoDispatchTimer <= 0) {
+          this.autoDispatchTimer = 1.6;
+          const eligible = this.getEligibleCounters();
+          if (eligible.length > 0) {
+            this._dispatchStops(eligible, 'all');
+          } else {
+            this.currentTaskLabel = 'Waiting for counters to earn cash';
+          }
         }
         break;
       }
 
       case 'entering_van': {
         this.workerVisible = true;
-        const targetX = this.vanX + Math.cos(this.vanYaw) * 1.15;
-        const targetZ = this.vanZ - Math.sin(this.vanYaw) * 1.15;
-        this._moveWorkerToward(targetX, targetZ, 2.3, dt);
+        const tx = this.vanX + Math.cos(this.vanYaw) * 1.15;
+        const tz = this.vanZ - Math.sin(this.vanYaw) * 1.15;
+        this._moveWorkerToward(tx, tz, 2.5, dt);
         this.stateTimer -= dt;
-        if (this.stateTimer <= 0 || Math.hypot(this.workerX - targetX, this.workerZ - targetZ) < 0.25) {
+        if (this.stateTimer <= 0 || Math.hypot(this.workerX - tx, this.workerZ - tz) < 0.3) {
           this.workerVisible = false;
           this.engineRunning = true;
           audio?.playVanEngineStart?.(mgrDist);
@@ -918,31 +1203,26 @@ export class DeliveryVanSystem {
         const done = this._driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist);
         if (done) {
           this.speed = 0;
-          this.reversing = false;
           this.currentLocation = this.activeStop.label;
           this.state = 'exiting_van';
-          this.stateTimer = 0.5;
+          this.stateTimer = 0.4;
         }
         break;
       }
 
       case 'exiting_van': {
         this.workerVisible = true;
-        this.workerX = this.vanX + Math.cos(this.vanYaw) * 1.3;
-        this.workerZ = this.vanZ - Math.sin(this.vanYaw) * 1.3;
+        this.workerX = this.vanX + Math.cos(this.vanYaw) * 1.25;
+        this.workerZ = this.vanZ - Math.sin(this.vanYaw) * 1.25;
         this.stateTimer -= dt;
-        if (this.stateTimer <= 0) {
-          this.state = 'walking_to_counter';
-        }
+        if (this.stateTimer <= 0) this.state = 'walking_to_counter';
         break;
       }
 
       case 'walking_to_counter': {
-        const st = this.activeStop.standPos;
-        const arrived = this._moveWorkerToward(st.x, st.z, 2.5, dt);
-        if (arrived) {
+        if (this._moveWorkerToward(this.activeStop.standPos.x, this.activeStop.standPos.z, 2.8, dt)) {
           this.state = 'collecting_money';
-          this.stateTimer = 1.1;
+          this.stateTimer = 0.9;
           this.workerWorkAnim = 1;
         }
         break;
@@ -961,7 +1241,7 @@ export class DeliveryVanSystem {
           if (res.ok) {
             this.workerCarryingBag = true;
             audio?.playMoneyBag?.(mgrDist);
-            this._notify(`💼 Picked up ₹${res.amount.toLocaleString('en-IN')} from ${this.activeStop.label} (in transit).`);
+            this.updateCashVisuals();
           }
           this.state = 'walking_to_van_load';
         }
@@ -969,28 +1249,27 @@ export class DeliveryVanSystem {
       }
 
       case 'walking_to_van_load': {
-        const rearX = this.vanX - Math.sin(this.vanYaw) * 3.0;
-        const rearZ = this.vanZ - Math.cos(this.vanYaw) * 3.0;
-        const arrived = this._moveWorkerToward(rearX, rearZ, 2.35, dt);
-        if (arrived) {
+        const rearX = this.vanX - Math.sin(this.vanYaw) * 2.95;
+        const rearZ = this.vanZ - Math.cos(this.vanYaw) * 2.95;
+        if (this._moveWorkerToward(rearX, rearZ, 2.6, dt)) {
           this.state = 'loading_van';
-          this.stateTimer = 1.35;
+          this.stateTimer = 1.05;
           audio?.playVanDoor?.(mgrDist, true);
         }
         break;
       }
 
       case 'loading_van': {
-        this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 1, Math.min(1, dt * 4.5));
+        this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 1, Math.min(1, dt * 5));
         this.stateTimer -= dt;
-        if (this.stateTimer <= 0.45 && this.workerCarryingBag) {
+        if (this.stateTimer <= 0.35 && this.workerCarryingBag) {
           this.workerCarryingBag = false;
           audio?.playMoneyBag?.(mgrDist);
         }
         if (this.stateTimer <= 0) {
           audio?.playVanDoor?.(mgrDist, false);
           this.doorOpenAmt = 0.05;
-          // Next stop in multi/all task OR head back to Money Storage!
+          // Pick next stop in queue OR check for any newly filled unlocked counter!
           while (this.pendingStops.length > 0) {
             const nxt = this.pendingStops.shift();
             if (this.worldState.getCounterCashByKey(nxt.key) > 0) {
@@ -999,68 +1278,102 @@ export class DeliveryVanSystem {
               this.waypointIdx = 0;
               this.workerVisible = false;
               this.currentTaskLabel = this.pendingStops.length > 0
-                ? `Collect ${nxt.label} (+${this.pendingStops.length} more)`
-                : `Collect ${nxt.label}`;
+                ? `Collecting ${nxt.label} (+${this.pendingStops.length} more)`
+                : `Collecting ${nxt.label}`;
               this.state = 'driving_to_counter';
               break;
             }
           }
           if (this.state === 'loading_van') {
             this.activeStop = null;
-            this._startReturnToStorage();
+            this.workerVisible = false;
+            if ((this.worldState.delivery.inTransitCash || 0) > 0) {
+              // All counters swept -> find Organizer, drive near him on the road & HONK!
+              this.state = 'driving_to_organizer';
+              this.waypoints = [];
+              this.waypointIdx = 0;
+              this.lastOrgGoal = null;
+              this.currentTaskLabel = 'Bringing collected cash to Organizer';
+            } else {
+              this._startReturnToCarShop();
+            }
           }
         }
         break;
       }
 
-      case 'driving_to_storage': {
+      case 'driving_to_organizer': {
+        const ox = manager ? manager.x : 0;
+        const oz = manager ? manager.z : -60;
+        const allow = (n) => this._isNodeAllowed(n);
+        const orgNodeIdx = this._nearestRoadNode(ox, oz, allow);
+        const goalPos = this.nav.nodes[orgNodeIdx];
+
+        // Route strictly along the curved stone road graph; dynamically update if Organizer walks away!
+        this.orgRerouteTimer -= dt;
+        if (
+          this.waypoints.length === 0 ||
+          this.orgRerouteTimer <= 0 && (!this.lastOrgGoal || Math.hypot(goalPos.x - this.lastOrgGoal.x, goalPos.z - this.lastOrgGoal.z) > 6.5)
+        ) {
+          this.orgRerouteTimer = 1.6;
+          this.lastOrgGoal = { x: goalPos.x, z: goalPos.z };
+          this.waypoints = this._buildWaypointsToNode(orgNodeIdx);
+          this.waypointIdx = 0;
+        }
+
+        this.currentLocation = 'Driving to Organizer';
+        const distToOrg = Math.hypot(this.vanX - ox, this.vanZ - oz);
+        const reached = distToOrg <= 5.2 || this._driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist);
+        if (reached) {
+          this.speed = 0;
+          this.brakeGlow = 1;
+          this.hazardLights = true;
+          this.orgHornTimer = 6.2;
+          this.currentLocation = 'Near Organizer';
+          this.currentTaskLabel = `Honking • Press E to collect ₹${(this.worldState.delivery.inTransitCash || 0).toLocaleString('en-IN')}`;
+          this.state = 'waiting_at_organizer';
+          audio?.playOrganizerHorn?.(mgrDist);
+          this._notify(`🚗📯 Money Car arrived near you! Press E to collect ₹${(this.worldState.delivery.inTransitCash || 0).toLocaleString('en-IN')}.`);
+        }
+        break;
+      }
+
+      case 'waiting_at_organizer': {
+        this.speed = 0;
+        this.brakeGlow = 0.7;
+        this.hazardLights = true;
+        this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 0.35, Math.min(1, dt * 3));
+        this.orgHornTimer -= dt;
+        // Polite reminder honk every ~6.5s while Organizer hasn't collected yet!
+        if (this.orgHornTimer <= 0) {
+          this.orgHornTimer = 6.5;
+          audio?.playOrganizerHorn?.(mgrDist);
+        }
+        // If Organizer walks far away (> 14m), follow him smoothly back along the road!
+        if (manager && mgrDist > 14.0) {
+          this.hazardLights = false;
+          this.state = 'driving_to_organizer';
+          this.waypoints = [];
+          this.lastOrgGoal = null;
+        }
+        break;
+      }
+
+      case 'driving_to_shop': {
         const done = this._driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist);
         if (done) {
           this.speed = 0;
-          this.reversing = false;
-          this.vanYaw = dampAngle(this.vanYaw, DELIVERY_DEPOT.bayYaw, 6, dt);
-          this.currentLocation = 'Money Storage Depot';
-          this.state = 'unloading_van';
-          this.stateTimer = 1.8;
-          this.workerVisible = true;
-          this.workerX = this.vanX - Math.sin(this.vanYaw) * 2.9;
-          this.workerZ = this.vanZ - Math.cos(this.vanYaw) * 2.9;
-          this.workerCarryingBag = this.worldState.delivery.inTransitCash > 0;
-          audio?.playVanDoor?.(mgrDist, true);
-        }
-        break;
-      }
-
-      case 'unloading_van': {
-        this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 1, Math.min(1, dt * 4.5));
-        this.stateTimer -= dt;
-        const padTgtZ = DELIVERY_DEPOT.padZ + 0.9;
-        if (this.stateTimer > 0.7) {
-          this._moveWorkerToward(DELIVERY_DEPOT.padX, padTgtZ, 2.0, dt);
-        } else if (this.workerCarryingBag) {
-          this.workerCarryingBag = false;
-          const res = this.worldState.completeDeliveryUnload(this.tripTxId);
-          this.tripTxId = null;
-          if (res.ok) {
-            audio?.playMoneyBag?.(mgrDist);
-            audio?.playCashCollect?.();
-            this.updateStoragePileVisual();
-            this._notify(`✅ Delivered ₹${res.amount.toLocaleString('en-IN')} to Money Storage! Stack updated.`);
-          }
-        }
-        if (this.stateTimer <= 0) {
-          audio?.playVanDoor?.(mgrDist, false);
-          this.state = 'idle_parked';
-          this.currentTaskLabel = 'Standing by';
+          this.vanYaw = dampAngle(this.vanYaw, DELIVERY_DEPOT.bayYaw, 8, dt);
           this.engineRunning = false;
+          this.state = 'idle_parked';
+          this.autoDispatchTimer = 2.0;
         }
         break;
       }
     }
 
-    // 2. Smooth 3D visual sync
     this._syncVanVisuals(dt);
-    this._syncWorkerVisuals(dt);
+    this._syncWorkerVisuals();
     audio?.updateVanEngineAudio?.(dt, {
       dist: mgrDist,
       speed: this.speed,
@@ -1073,16 +1386,15 @@ export class DeliveryVanSystem {
     const dx = tx - this.workerX;
     const dz = tz - this.workerZ;
     const d = Math.hypot(dx, dz);
-    if (d < 0.12) return true;
+    if (d < 0.14) return true;
     const step = Math.min(d, speed * dt);
     this.workerX += (dx / d) * step;
     this.workerZ += (dz / d) * step;
     this.workerYaw = dampAngle(this.workerYaw, Math.atan2(dx, dz), 9, dt);
-    this.workerWalkPhase += step * 5.4;
-    return d - step < 0.12;
+    this.workerWalkPhase += step * 5.6;
+    return d - step < 0.14;
   }
 
-  // Realistic vehicle road following, braking BEFORE horn, pedestrian yield & crossing gate stop!
   _driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist) {
     if (this.waypointIdx >= this.waypoints.length) return true;
     const wp = this.waypoints[this.waypointIdx];
@@ -1090,7 +1402,7 @@ export class DeliveryVanSystem {
     const dz = wp.z - this.vanZ;
     const dist = Math.hypot(dx, dz);
 
-    if (dist < 1.15) {
+    if (dist < 1.35) {
       this.waypointIdx++;
       if (this.waypointIdx >= this.waypoints.length) {
         if (typeof wp.yaw === 'number') this.vanYaw = dampAngle(this.vanYaw, wp.yaw, 10, dt);
@@ -1101,79 +1413,67 @@ export class DeliveryVanSystem {
 
     const targetYaw = Math.atan2(dx, dz);
     const yawErr = normalizeAngle(targetYaw - this.vanYaw);
-    this.turnDir = yawErr > 0.22 ? 1 : yawErr < -0.22 ? -1 : 0;
+    this.turnDir = yawErr > 0.2 ? 1 : yawErr < -0.2 ? -1 : 0;
 
-    // 1. Detect pedestrians FIRST & nudge them aside cleanly when close/honking
+    // 1. Detect customers ahead FIRST -> slow/brake -> short horn -> customers smoothly give side!
     const ped = visitorSystem?.detectAndReactToVan
       ? visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, this.speed, this.hornActive, dt)
       : { blocked: false, caution: false, pedestrianCount: 0, closestFwd: 999 };
     this.isBlockedByPedestrian = ped.blocked;
 
-    // 2. Check railroad crossing boom gates so van never crosses in front of moving Safari Trains!
-    const fwdX = this.vanX + Math.sin(this.vanYaw) * 2.8;
-    const fwdZ = this.vanZ + Math.cos(this.vanYaw) * 2.8;
+    // 2. Respect closed railroad crossing boom gates
+    const fwdX = this.vanX + Math.sin(this.vanYaw) * 2.9;
+    const fwdZ = this.vanZ + Math.cos(this.vanYaw) * 2.9;
     this.isBlockedByCrossing = Boolean(trainSystem?.checkCrossingBlock?.(this.vanX, this.vanZ, fwdX, fwdZ, 1.35));
 
-    // 3. Brake FIRST before honking!
-    const maxCruise = Math.abs(yawErr) > 0.55 ? 2.6 : 6.0;
+    // 3. Smooth cruise & braking speed control
+    const maxCruise = Math.abs(yawErr) > 0.55 ? 2.8 : 6.4;
     let desiredSpeed = maxCruise;
-    if (this.isBlockedByCrossing) {
-      desiredSpeed = 0;
-    } else if (ped.blocked) {
+    if (this.isBlockedByCrossing || ped.blocked) {
       desiredSpeed = 0;
     } else if (ped.caution) {
-      desiredSpeed = Math.min(desiredSpeed, 2.2);
+      desiredSpeed = Math.min(desiredSpeed, 2.3);
     }
-    if (this.waypointIdx === this.waypoints.length - 1 && dist < 5.0) {
+    if (this.waypointIdx === this.waypoints.length - 1 && dist < 4.5) {
       desiredSpeed = Math.min(desiredSpeed, Math.max(1.2, dist * 0.85));
     }
 
-    // 4. Realistic SHORT Horn ONLY when actually blocked by customers (never continuous!)
+    // 4. Realistic SHORT dual-tone horn ONLY when actually blocked by customers
     if (this.hornTimer > 0) this.hornTimer = Math.max(0, this.hornTimer - dt);
     if (ped.blocked && !this.isBlockedByCrossing) {
       this.hornActive = true;
       if (this.hornTimer <= 0) {
         const played = audio?.playVanHorn?.(mgrDist);
-        if (played !== false) {
-          this.hornTimer = 3.2;
-        }
+        if (played !== false) this.hornTimer = 3.0;
       }
     } else {
       this.hornActive = false;
     }
 
-    // 5. Realistic acceleration / gradual braking & suspension pitch
+    // 5. Realistic acceleration / braking & chassis suspension dive/squat
     const prevSpeed = this.speed;
-    const accel = desiredSpeed > this.speed ? 3.4 : 6.8;
-    if (this.speed < desiredSpeed) {
-      this.speed = Math.min(desiredSpeed, this.speed + accel * dt);
-    } else {
-      this.speed = Math.max(desiredSpeed, this.speed - accel * dt);
-    }
+    const accel = desiredSpeed > this.speed ? 3.8 : 7.0;
+    if (this.speed < desiredSpeed) this.speed = Math.min(desiredSpeed, this.speed + accel * dt);
+    else this.speed = Math.max(desiredSpeed, this.speed - accel * dt);
 
-    const braking = this.speed < prevSpeed - 0.04 || desiredSpeed === 0 && prevSpeed > 0.25;
+    const braking = this.speed < prevSpeed - 0.04 || (desiredSpeed === 0 && prevSpeed > 0.25);
     this.brakeGlow = THREE.MathUtils.lerp(this.brakeGlow, braking ? 1 : 0, Math.min(1, dt * 10));
-    if (braking && !this.wasBraking && prevSpeed > 2.4) {
-      audio?.playVanBrake?.(mgrDist);
-    }
+    if (braking && !this.wasBraking && prevSpeed > 2.2) audio?.playVanBrake?.(mgrDist);
     this.wasBraking = braking;
 
-    // 6. Smooth steering & wheel rotation matched strictly to ground distance traveled
-    const turnRate = (this.speed > 0.25 ? 2.45 : 1.1) * Math.min(1, this.speed / 1.4 + 0.35);
+    const turnRate = (this.speed > 0.25 ? 3.2 : 1.5) * Math.min(1, this.speed / 1.4 + 0.4);
     this.vanYaw = dampAngle(this.vanYaw, targetYaw, turnRate, dt);
     this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, THREE.MathUtils.clamp(yawErr, -0.52, 0.52), Math.min(1, dt * 8));
 
     const moveDist = this.speed * dt;
     this.vanX += Math.sin(this.vanYaw) * moveDist;
     this.vanZ += Math.cos(this.vanYaw) * moveDist;
-    this.wheelSpin += moveDist / 0.36;
+    this.wheelSpin += moveDist / 0.37;
 
-    // Subtle realistic chassis suspension pitch & roll
-    const targetPitch = braking ? 0.022 : this.speed > prevSpeed + 0.02 ? -0.016 : 0;
-    const targetRoll = THREE.MathUtils.clamp(-yawErr * 0.045 * Math.min(1, this.speed / 4), -0.032, 0.032);
+    const targetPitch = braking ? 0.024 : this.speed > prevSpeed + 0.02 ? -0.016 : 0;
+    const targetRoll = THREE.MathUtils.clamp(-yawErr * 0.048 * Math.min(1, this.speed / 4), -0.036, 0.036);
     this.suspPitch = THREE.MathUtils.lerp(this.suspPitch, targetPitch, Math.min(1, dt * 6));
     this.suspRoll = THREE.MathUtils.lerp(this.suspRoll, targetRoll, Math.min(1, dt * 6));
-
     return false;
   }
 
@@ -1184,21 +1484,16 @@ export class DeliveryVanSystem {
     this.vanGroup.rotation.y = this.vanYaw;
 
     if (this.vanBodyPivot) {
-      const roadVib = this.engineRunning ? Math.sin(performance.now() * 0.028) * 0.004 : 0;
+      const roadVib = this.engineRunning ? Math.sin(performance.now() * 0.03) * 0.004 : 0;
       this.vanBodyPivot.position.y = roadVib;
       this.vanBodyPivot.rotation.x = this.suspPitch;
       this.vanBodyPivot.rotation.z = this.suspRoll;
     }
-
     if (this.wheelSpinGroups) {
-      for (const wg of this.wheelSpinGroups) {
-        wg.rotation.x = this.wheelSpin;
-      }
+      for (const wg of this.wheelSpinGroups) wg.rotation.x = this.wheelSpin;
     }
     if (this.frontSteerPivots) {
-      for (const sp of this.frontSteerPivots) {
-        sp.rotation.y = this.steerAngle;
-      }
+      for (const sp of this.frontSteerPivots) sp.rotation.y = this.steerAngle;
     }
     if (this.leftDoorPivot && this.rightDoorPivot) {
       const swing = this.doorOpenAmt * 1.85;
@@ -1206,11 +1501,13 @@ export class DeliveryVanSystem {
       this.rightDoorPivot.rotation.y = swing;
     }
     if (this.brakeLightMat) {
-      this.brakeLightMat.emissiveIntensity = 0.2 + this.brakeGlow * 1.65;
+      this.brakeLightMat.emissiveIntensity = 0.2 + this.brakeGlow * 1.85;
     }
     const blinkOn = Math.sin(this.blinkPhase) > 0;
-    if (this.leftIndMat) this.leftIndMat.emissiveIntensity = this.turnDir < 0 && blinkOn ? 1.5 : 0;
-    if (this.rightIndMat) this.rightIndMat.emissiveIntensity = this.turnDir > 0 && blinkOn ? 1.5 : 0;
+    const leftOn = (this.hazardLights || this.turnDir < 0) && blinkOn;
+    const rightOn = (this.hazardLights || this.turnDir > 0) && blinkOn;
+    if (this.leftIndMat) this.leftIndMat.emissiveIntensity = leftOn ? 1.75 : 0;
+    if (this.rightIndMat) this.rightIndMat.emissiveIntensity = rightOn ? 1.75 : 0;
     if (dt > 0) this.doorOpenAmt = THREE.MathUtils.clamp(this.doorOpenAmt, 0, 1);
   }
 
@@ -1220,7 +1517,7 @@ export class DeliveryVanSystem {
     this.workerGroup.position.set(this.workerX, gy, this.workerZ);
     this.workerGroup.rotation.y = this.workerYaw;
 
-    const moving = this.state === 'walking_to_counter' || this.state === 'walking_to_van_load' || this.state === 'entering_van' || this.state === 'unloading_van';
+    const moving = this.state === 'walking_to_counter' || this.state === 'walking_to_van_load' || this.state === 'entering_van';
     const swing = moving ? Math.sin(this.workerWalkPhase) * 0.45 : 0;
     this.wLegL.rotation.x = swing;
     this.wLegR.rotation.x = -swing;
@@ -1237,7 +1534,7 @@ export class DeliveryVanSystem {
       assignedVan: dv.assignedVan,
       hireCost: DELIVERY_MAN_COST,
       salary: DELIVERY_MAN_SALARY,
-      status: STATUS_LABELS[this.state] || 'Available',
+      status: STATUS_LABELS[this.state] || 'Ready at Car Shop',
       rawState: this.state,
       location: this.currentLocation,
       task: this.currentTaskLabel,

@@ -13,15 +13,15 @@ import {
   getZoneUnlockPrice
 } from '../data/ProgressionConfig.js';
 
-export const DELIVERY_MAN_COST = 500000; // ₹5,00,000 one-time hiring cost
-export const DELIVERY_MAN_SALARY = 12000; // ₹12,000/day displayed salary
+export const DELIVERY_MAN_COST = 500000; // ₹5,00,000 one-time price for the single Money Car & Driver
+export const DELIVERY_MAN_SALARY = 12000; // ₹12,000/day displayed driver salary
 export const DELIVERY_STAFF_ROSTER = [
   'Rajesh Kumar',
   'Vikram Singh',
   'Amit Verma',
   'Suresh Yadav'
 ];
-export const DEFAULT_DELIVERY_VAN = 'Money Van #1 (DL-01-ZD-500)';
+export const DEFAULT_DELIVERY_VAN = 'Money Car #1 (DL-01-ZD-500)';
 
 function getStorage() {
   try {
@@ -439,9 +439,13 @@ export class WorldState {
     return this.hiredCounterMen.size;
   }
 
-  // === Delivery Staff & Money Transport Van (Atomic, Persistent, Dedupe-Guarded!) ===
+  // === Single Money Car & Delivery Driver (₹5,00,000, Atomic, Persistent, Dedupe-Guarded!) ===
   isDeliveryManHired() {
     return Boolean(this.delivery && this.delivery.hired);
+  }
+
+  hasMoneyCar() {
+    return this.isDeliveryManHired();
   }
 
   hireDeliveryMan(name = DELIVERY_STAFF_ROSTER[0], cost = DELIVERY_MAN_COST) {
@@ -457,10 +461,14 @@ export class WorldState {
     this.delivery.workerName = name || DELIVERY_STAFF_ROSTER[0];
     this.delivery.assignedVan = DEFAULT_DELIVERY_VAN;
     this.delivery.salary = DELIVERY_MAN_SALARY;
-    this._logTx('hire_delivery', 'delivery_staff', `Hired Delivery Man (${this.delivery.workerName})`, -cost);
+    this._logTx('buy_money_car', 'car_shop', `Bought Money Car (${this.delivery.workerName})`, -cost);
     this.emit('deliveryHired', { workerName: this.delivery.workerName, cost, balanceAfter: this.cash });
     this.save();
     return { ok: true, amount: cost, balanceAfter: this.cash, workerName: this.delivery.workerName };
+  }
+
+  buyMoneyCar(name = DELIVERY_STAFF_ROSTER[0]) {
+    return this.hireDeliveryMan(name, DELIVERY_MAN_COST);
   }
 
   replaceDeliveryMan(newName) {
@@ -601,7 +609,7 @@ export class WorldState {
     if (this.delivery.history.length > 40) this.delivery.history.length = 40;
 
     this.delivery.activeTask = null;
-    this._logTx('delivery_unload', 'delivery_storage', `Van Delivered: ${countersLabel}`, amt);
+    this._logTx('delivery_unload', 'money_car', `Collected from Money Car: ${countersLabel}`, amt);
     this.emit('deliveryCompleted', { txId: tripTx, amount: amt, countersLabel, storedDeliveredCash: this.delivery.storedDeliveredCash });
     this.save();
     return { ok: true, txId: tripTx, amount: amt, countersLabel };

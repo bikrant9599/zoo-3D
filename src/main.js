@@ -551,17 +551,17 @@ class ZooTycoonApp {
       const rosterOpts = DELIVERY_STAFF_ROSTER.map((n) => `<option value="${n}">${n}</option>`).join('');
       listEl.innerHTML = `
         <div class="dlv-card">
-          <div class="dlv-section-title">Delivery Staff • Not Hired</div>
-          <div class="ledger-item-meta">Hire a dedicated delivery man with an armored <b>Money Transport Van</b> to pick up cash from counters & unload directly into your Money Storage stack!</div>
+          <div class="dlv-section-title">Car Shop • Only 1 Money Car</div>
+          <div class="ledger-item-meta">Visit the <b>Car Shop near the Entry Gate</b> or buy here! Once purchased, this single Money Car automatically collects cash from every unlocked counter, drives to you on the zoo roads, and honks so you can collect it directly from the car.</div>
           <div class="dlv-grid">
-            <div class="dlv-stat">Hiring Cost<b class="gold">${formatINR(DELIVERY_MAN_COST)}</b></div>
-            <div class="dlv-stat">Salary<b>${formatINR(DELIVERY_MAN_SALARY)}/day</b></div>
-            <div class="dlv-stat">Assigned Van<b>${DEFAULT_DELIVERY_VAN}</b></div>
+            <div class="dlv-stat">Car Price<b class="gold">${formatINR(DELIVERY_MAN_COST)}</b></div>
+            <div class="dlv-stat">Driver Salary<b>${formatINR(DELIVERY_MAN_SALARY)}/day</b></div>
+            <div class="dlv-stat">Vehicle<b>${DEFAULT_DELIVERY_VAN}</b></div>
             <div class="dlv-stat">Your Balance<b class="${canAfford ? 'green' : ''}">${formatINR(this.worldState.cash)}</b></div>
           </div>
           <div class="dlv-row">
             <select id="dlv-hire-select" class="dlv-select">${rosterOpts}</select>
-            <button id="dlv-btn-hire" class="dlv-btn gold" ${canAfford ? '' : 'disabled'}>Hire (${formatINR(DELIVERY_MAN_COST)})</button>
+            <button id="dlv-btn-hire" class="dlv-btn gold" ${canAfford ? '' : 'disabled'}>Buy Car (${formatINR(DELIVERY_MAN_COST)})</button>
           </div>
           ${canAfford ? '' : `<div class="ledger-item-meta" style="color:#fca5a5;">Insufficient balance: need ${formatINR(DELIVERY_MAN_COST - this.worldState.cash)} more.</div>`}
         </div>
@@ -576,7 +576,7 @@ class ZooTycoonApp {
       return;
     }
 
-    const busy = snap.rawState !== 'idle_parked' && snap.rawState !== 'resting';
+    const busy = snap.rawState !== 'idle_parked' && snap.rawState !== 'resting' && snap.rawState !== 'waiting_at_organizer';
     const eligible = snap.eligibleCounters || [];
     const singleOpts = eligible.length > 0
       ? eligible.map((c) => `<option value="${c.key}">${c.label} (${formatINR(c.cash)})</option>`).join('')
@@ -627,7 +627,7 @@ class ZooTycoonApp {
         <div class="dlv-row">
           <button id="dlv-btn-multi" class="dlv-btn" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect Selected</button>
           <button id="dlv-btn-all" class="dlv-btn gold" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect All Eligible</button>
-          <button id="dlv-btn-return" class="dlv-btn" ${!busy && snap.inTransitCash <= 0 ? 'disabled' : ''}>Return to Storage</button>
+          <button id="dlv-btn-return" class="dlv-btn" ${!busy && snap.inTransitCash <= 0 ? 'disabled' : ''}>Bring Cash to Me</button>
         </div>
       </div>
 
@@ -682,28 +682,30 @@ class ZooTycoonApp {
     const bal = this.worldState.cash;
     const canAfford = bal >= DELIVERY_MAN_COST;
     this.openConfirmModal({
-      title: `Hire Delivery Man (${workerName})?`,
+      title: `Buy Money Car (${workerName})?`,
       rows: [
-        { label: 'Assigned Van', value: DEFAULT_DELIVERY_VAN },
-        { label: 'Hiring Cost (One-Time)', value: formatINR(DELIVERY_MAN_COST), cls: 'gold' },
-        { label: 'Daily Salary', value: `${formatINR(DELIVERY_MAN_SALARY)}/day` },
+        { label: 'Car Shop Limit', value: 'Only 1 Car in the Zoo' },
+        { label: 'Vehicle', value: DEFAULT_DELIVERY_VAN },
+        { label: 'Price (One-Time)', value: formatINR(DELIVERY_MAN_COST), cls: 'gold' },
+        { label: 'How It Works', value: 'Collects all counters → drives to you → honks' },
         { label: 'Available Balance', value: formatINR(bal) },
-        { label: 'Balance After Hiring', value: canAfford ? formatINR(bal - DELIVERY_MAN_COST) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
+        { label: 'Balance After Purchase', value: canAfford ? formatINR(bal - DELIVERY_MAN_COST) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
       ],
       warning: canAfford
-        ? 'Once hired, the delivery man stays permanently employed until you fire him (never charged again on reload).'
+        ? 'Once bought, the Money Car stays permanently yours (never charged again on reload). Collect cash directly from the car when it honks near you!'
         : `Need ${formatINR(DELIVERY_MAN_COST - bal)} more in Available Balance.`,
-      okLabel: canAfford ? `Confirm Hire (${formatINR(DELIVERY_MAN_COST)})` : 'Insufficient Balance',
+      okLabel: canAfford ? `Confirm Buy (${formatINR(DELIVERY_MAN_COST)})` : 'Insufficient Balance',
       disabled: !canAfford,
       onConfirm: () => {
         const res = this.worldState.hireDeliveryMan(workerName, DELIVERY_MAN_COST);
         if (!res.ok) {
-          this.showToast(`⚠️ Could not hire: need ${formatINR(DELIVERY_MAN_COST)} balance.`);
+          this.showToast(`⚠️ Could not buy Money Car: need ${formatINR(DELIVERY_MAN_COST)} balance.`);
           return;
         }
         this.deliverySystem.syncVisibility();
         this.audio.playActionChime('unlock');
-        this.showToast(`🚚 Hired ${res.workerName}! Money Delivery Van parked at Depot.`);
+        this.audio.playOrganizerHorn?.(5);
+        this.showToast(`🚗 Bought Money Car! ${res.workerName} will collect from all counters & honk near you.`);
         if (this._ledgerOpen) this.renderLedger();
       }
     });
@@ -762,6 +764,56 @@ class ZooTycoonApp {
     const rabbitSpec = ENCLOSURE_SPECS.find((e) => e.id === 'rabbit');
     const rabbitCount = this.animalSystem.getRabbits().length;
     const care = this.worldState.rabbitCare;
+
+    // 0A. Collect Money directly from the Money Car when it arrives & honks near Organizer!
+    if (this.deliverySystem?.canOrganizerCollectFromCar(mx, mz)) {
+      const carCash = Math.round(this.worldState.delivery.inTransitCash || 0);
+      return {
+        key: `car_collect_${carCash}`,
+        meta: `<b>Money Car</b> • Honking for collection`,
+        buttons: [
+          {
+            label: `Collect Money (${formatINR(carCash)})`,
+            key: 'E',
+            cls: '',
+            fn: () => {
+              const r = this.deliverySystem.collectCashFromCar(this.audio);
+              if (r?.ok) {
+                this.manager.triggerAction('collect', this.deliverySystem.vanX, this.deliverySystem.vanZ);
+                this.lastPromptKey = '';
+                if (this._ledgerOpen) this.renderLedger();
+              }
+            }
+          }
+        ],
+        primaryAction: () => {
+          const r = this.deliverySystem.collectCashFromCar(this.audio);
+          if (r?.ok) {
+            this.manager.triggerAction('collect', this.deliverySystem.vanX, this.deliverySystem.vanZ);
+            this.lastPromptKey = '';
+            if (this._ledgerOpen) this.renderLedger();
+          }
+        }
+      };
+    }
+
+    // 0B. Car Shop near Entry Gate (ONLY 1 Money Car in the whole game — ₹5,00,000!)
+    if (this.deliverySystem && !this.worldState.isDeliveryManHired() && this.deliverySystem.isManagerNearCarShop(mx, mz, 6.2)) {
+      const canAfford = this.worldState.cash >= DELIVERY_MAN_COST;
+      return {
+        key: `car_shop_buy_${canAfford ? 1 : 0}_${this.worldState.cash}`,
+        meta: `<b>Car Shop</b> • Only 1 Money Car • <b>${formatINR(DELIVERY_MAN_COST)}</b>`,
+        buttons: [
+          {
+            label: `Buy Money Car (${formatINR(DELIVERY_MAN_COST)})`,
+            key: 'E',
+            cls: canAfford ? '' : 'locked-btn',
+            fn: () => this.openHireDeliveryModal(DELIVERY_STAFF_ROSTER[0])
+          }
+        ],
+        primaryAction: () => this.openHireDeliveryModal(DELIVERY_STAFF_ROSTER[0])
+      };
+    }
 
     // 0. Locked Expansion Boundary Gates (unlock land zone -> gate slides open + smooth color sweep!)
     const nearGate = this.expansionBounds?.findNearbyLockedGate(mx, mz, 4.6);

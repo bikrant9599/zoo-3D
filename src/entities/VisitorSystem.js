@@ -320,10 +320,11 @@ export class VisitorSystem {
           pedestrianCount++;
         }
 
-        // Naturally step sideways toward shoulder when van approaches closely or honks!
-        if ((honkActive || fwd < 7.2 || Math.abs(vanSpeed) > 0.3) && absLat < 2.45) {
+        // Naturally step sideways toward shoulder & yield briefly while the car passes!
+        if ((honkActive || fwd < 7.8 || Math.abs(vanSpeed) > 0.25) && absLat < 2.55) {
+          v.yieldToCarTimer = Math.max(v.yieldToCarTimer || 0, honkActive ? 1.85 : 1.05);
           const pushDir = lat >= 0 ? 1 : -1;
-          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.55 - absLat));
+          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.65 - absLat));
           if (step > 0.001) {
             const nx = v.x + rx * pushDir * step;
             const nz = v.z + rz * pushDir * step;
@@ -332,10 +333,14 @@ export class VisitorSystem {
               : { x: nx, z: nz };
             v.x = res.x;
             v.z = res.z;
-            // Turn naturally toward shoulder & glance back briefly
-            v.yaw = Math.atan2(rx * pushDir, rz * pushDir);
-            v.lookYaw = -pushDir * 0.65;
-            v.lookTimer = 0.6;
+            // Smoothly turn toward the shoulder & glance toward the passing car
+            const targetYaw = Math.atan2(rx * pushDir, rz * pushDir);
+            const diff = Math.atan2(Math.sin(targetYaw - v.yaw), Math.cos(targetYaw - v.yaw));
+            v.yaw += diff * Math.min(1, dt * 8);
+            v.lookYaw = -pushDir * 0.72;
+            v.lookTimer = 0.75;
+            v.currentSpeed = Math.max(v.currentSpeed || 0, sideSpeed * 0.72);
+            v.walkPhase += dt * 4.2;
           }
         }
       }
@@ -832,6 +837,13 @@ export class VisitorSystem {
 
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
+      if (v.yieldToCarTimer > 0) {
+        v.yieldToCarTimer = Math.max(0, v.yieldToCarTimer - dt);
+        if (v.mode === 'walking' || v.mode === 'idle' || v.mode === 'vc_walk_in' || v.mode === 'shop_walk_in') {
+          this.animateRig(v, 0, dt, frameNow, focusX, focusZ);
+          continue;
+        }
+      }
       let targetMoveSpeed = 0;
       v._didSteer = false;
       v.skipDynamicCollision =
