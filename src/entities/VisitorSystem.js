@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   BENCH_SPOTS,
   ENCLOSURE_SPECS,
+  PLAZA_SPOTS,
   QUEUE_SLOTS,
   WATER_BODIES,
   buildNavGraph,
@@ -1613,22 +1614,81 @@ export class VisitorSystem {
     for (let i = 0; i < this.visitors.length; i++) crowdActors.push(this.visitors[i]);
     this.collisionWorld.resolveDynamicCrowd(crowdActors, 0.36);
 
-    // HARD containment clamp AFTER crowd push so NO customer can EVER slip south past the straight fence!
-    if (!this.worldState.isTier1Complete()) {
-      const maxNorthZ = TIER_1_FENCE_Z - 0.58;
-      for (let i = 0; i < this.visitors.length; i++) {
-        const v = this.visitors[i];
-        if (v.mode !== 'train_riding' && v.mode !== 'leaving' && v.z > maxNorthZ) {
-          v.z = maxNorthZ;
-          if (v.mode === 'explore_poi' || v.mode === 'explore') {
-            v.route = [];
-            this.assignNextZooDestination(v);
+    // HARD containment clamp AFTER crowd separation so NO customer ever steps onto grass/flowers, Car Shop ramp,
+    // Car Road Space (outside destination approach), or south past the locked fence!
+    const enforceMaxZ = !this.worldState.isTier1Complete();
+    const maxNorthZ = TIER_1_FENCE_Z - 0.58;
+    for (let i = 0; i < this.visitors.length; i++) {
+      const v = this.visitors[i];
+      if (enforceMaxZ && v.mode !== 'train_riding' && v.mode !== 'leaving' && v.z > maxNorthZ) {
+        v.z = maxNorthZ;
+        if (v.mode === 'explore_poi' || v.mode === 'explore') {
+          v.route = [];
+          this.assignNextZooDestination(v);
+        }
+      }
+
+      const skipPaved =
+        v.mode === 'train_riding' ||
+        v.mode === 'train_boarding' ||
+        v.mode === 'train_exiting' ||
+        v.mode === 'train_wait_platform' ||
+        v.mode === 'sitting' ||
+        v.mode === 'explore_bench' ||
+        v.mode === 'parking' ||
+        v.mode === 'queue' ||
+        v.mode === 'paying' ||
+        v.mode === 'vc_queue' ||
+        v.mode === 'vc_paying' ||
+        v.mode === 'shop_queue' ||
+        v.mode === 'shop_paying' ||
+        v.mode === 'viewing' ||
+        v.mode === 'photo' ||
+        v.mode === 'pointing' ||
+        v.mode === 'happy_child';
+      if (skipPaved) continue;
+
+      if (v.x < -2.6 && v.x > -12.8 && v.z > -70.6 && v.z < -62.2) {
+        v.x = -2.6;
+      }
+
+      const grassOut = distToPavedWalkways(v.x, v.z);
+      if (grassOut > 0.02) {
+        const rp = nearestRoadPoint(v.x, v.z);
+        if (rp && rp.dist > 0.01) {
+          const safeHalf = Math.max(0.5, rp.hw - 0.35);
+          const clampDist = Math.min(rp.dist, safeHalf);
+          v.x = rp.x + ((v.x - rp.x) / rp.dist) * clampDist;
+          v.z = rp.z + ((v.z - rp.z) / rp.dist) * clampDist;
+        }
+      }
+
+      if (v.mode === 'walking' || v.mode === 'idle' || v.mode === 'explore' || v.mode === 'explore_poi' || v.mode === 'leaving') {
+        let inPlaza = false;
+        for (let p = 0; p < PLAZA_SPOTS.length; p++) {
+          const pl = PLAZA_SPOTS[p];
+          if (Math.hypot(v.x - pl.x, v.z - pl.z) < pl.r + 0.5) {
+            inPlaza = true;
+            break;
+          }
+        }
+        if (!inPlaza) {
+          const lane = getRoadLaneInfo(v.x, v.z);
+          if (lane && lane.isVehicleRoad && lane.signedLat > lane.dividerOffset - 0.25) {
+            const targetLat = Math.max(-(lane.hw - 0.42), Math.min(lane.dividerOffset - 0.38, -lane.hw * 0.52));
+            const shift = lane.signedLat - targetLat;
+            const nx = v.x - lane.nx * shift;
+            const nz = v.z - lane.nz * shift;
+            if (distToPavedWalkways(nx, nz) <= 0.04) {
+              v.x = nx;
+              v.z = nz;
+            }
           }
         }
       }
-      if (manager && manager.z > maxNorthZ) {
-        manager.z = maxNorthZ;
-      }
+    }
+    if (enforceMaxZ && manager && manager.z > maxNorthZ) {
+      manager.z = maxNorthZ;
     }
 
     // Distance-LOD skeletal animation: moving roots update EVERY frame (butter smooth!),
@@ -1751,7 +1811,19 @@ export class VisitorSystem {
       v.route.shift();
       v.stuckTimer = 0;
     } else {
-      const moved = this.steerMove(v, node.x, node.z, speed, dt, true);
+      let tgtX = node.x;
+      let tgtZ = node.z;
+      const nLane = getRoadLaneInfo(node.x, node.z);
+      if (nLane && nLane.isVehicleRoad && v.route.length > 1) {
+        const walkLat = Math.abs(nLane.hw * 0.54);
+        const candX = nLane.cx - nLane.nx * walkLat;
+        const candZ = nLane.cz - nLane.nz * walkLat;
+        if (distToPavedWalkways(candX, candZ) <= 0.05) {
+          tgtX = candX;
+          tgtZ = candZ;
+        }
+      }
+      const moved = this.steerMove(v, tgtX, tgtZ, speed, dt, true);
       if (v._waitingAtCrossing) {
         // Patiently waiting at a closed railroad crossing gate — never reroute or count as stuck!
         v.stuckTimer = 0;

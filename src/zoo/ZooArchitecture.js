@@ -164,7 +164,7 @@ export class ZooArchitecture {
 
       // Divided Car / Customer Road Markings on every internal vehicle road:
       //  - Subtle darker tarmac car-lane surface strip (+norm side)
-      //  - Crisp yellow traffic divider line (ROAD_DIVIDER_OFFSET) separating Car Road Space & Customer Walkway!
+      //  - Crisp yellow traffic divider line (ROAD_DIVIDER_OFFSET) cleanly stopping outside circular plazas!
       if (!PEDESTRIAN_ONLY_ROUTES.has(route.id)) {
         const lineHalf = 0.085;
         const lineY = roadY + 0.012;
@@ -173,6 +173,7 @@ export class ZooArchitecture {
         const divIdx = [];
         const carPos = [];
         const carIdx = [];
+        const inPlaza = [];
 
         for (let i = 0; i <= segs; i++) {
           const t = i / segs;
@@ -180,14 +181,22 @@ export class ZooArchitecture {
           const tan = curve.getTangentAt(t).normalize();
           const norm = new THREE.Vector3(-tan.z, 0, tan.x);
 
-          // Crisp painted yellow divider line along ROAD_DIVIDER_OFFSET
+          let insideP = false;
+          for (let p = 0; p < PLAZA_SPOTS.length; p++) {
+            const pl = PLAZA_SPOTS[p];
+            if (Math.hypot(pt.x - pl.x, pt.z - pl.z) < pl.r + 0.35) {
+              insideP = true;
+              break;
+            }
+          }
+          inPlaza.push(insideP);
+
           const c0 = ROAD_DIVIDER_OFFSET - lineHalf;
           const c1 = ROAD_DIVIDER_OFFSET + lineHalf;
           divPos.push(
             pt.x + norm.x * c0, lineY, pt.z + norm.z * c0,
             pt.x + norm.x * c1, lineY, pt.z + norm.z * c1
           );
-          // Dedicated Car Road Space smooth asphalt-slate lane tint (c1 .. halfW - 0.14)
           const k0 = ROAD_DIVIDER_OFFSET + 0.14;
           const k1 = halfW - 0.14;
           carPos.push(
@@ -197,8 +206,17 @@ export class ZooArchitecture {
 
           if (i < segs) {
             const a = i * 2;
-            divIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
             carIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            divIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
+        }
+
+        // Remove any divider / lane tint quad overlapping a circular roundabout plaza!
+        for (let k = divIdx.length - 6; k >= 0; k -= 6) {
+          const segIdx = divIdx[k] >> 1;
+          if (inPlaza[segIdx] || inPlaza[segIdx + 1]) {
+            divIdx.splice(k, 6);
+            carIdx.splice(k, 6);
           }
         }
 
@@ -221,19 +239,23 @@ export class ZooArchitecture {
           });
         }
 
-        const carLaneGeo = new THREE.BufferGeometry();
-        carLaneGeo.setAttribute('position', new THREE.Float32BufferAttribute(carPos, 3));
-        carLaneGeo.setIndex(carIdx);
-        carLaneGeo.computeVertexNormals();
-        const carLaneMesh = new THREE.Mesh(carLaneGeo, this._carLaneMat);
-        carLaneMesh.receiveShadow = true;
-        this.rootGroup.add(carLaneMesh);
+        if (carIdx.length > 0) {
+          const carLaneGeo = new THREE.BufferGeometry();
+          carLaneGeo.setAttribute('position', new THREE.Float32BufferAttribute(carPos, 3));
+          carLaneGeo.setIndex(carIdx);
+          carLaneGeo.computeVertexNormals();
+          const carLaneMesh = new THREE.Mesh(carLaneGeo, this._carLaneMat);
+          carLaneMesh.receiveShadow = true;
+          this.rootGroup.add(carLaneMesh);
+        }
 
-        const divGeo = new THREE.BufferGeometry();
-        divGeo.setAttribute('position', new THREE.Float32BufferAttribute(divPos, 3));
-        divGeo.setIndex(divIdx);
-        const divMesh = new THREE.Mesh(divGeo, this._dividerLineMat);
-        this.rootGroup.add(divMesh);
+        if (divIdx.length > 0) {
+          const divGeo = new THREE.BufferGeometry();
+          divGeo.setAttribute('position', new THREE.Float32BufferAttribute(divPos, 3));
+          divGeo.setIndex(divIdx);
+          const divMesh = new THREE.Mesh(divGeo, this._dividerLineMat);
+          this.rootGroup.add(divMesh);
+        }
       }
     });
 
