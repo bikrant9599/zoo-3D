@@ -8,6 +8,8 @@ import { isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
 import { DELIVERY_MAN_COST, DELIVERY_MAN_SALARY } from '../core/WorldState.js';
 
+export const CAR_MAX_CAPACITY = 5000; // ₹5,000 capacity -> triggers "CAR FULL — Collect Money" top-up prompt!
+
 // Verified road-clear Car Shop spot immediately inside the Entry Gate (facing East onto gate_concourse!)
 export const DELIVERY_DEPOT = {
   bayX: -9.5,
@@ -36,6 +38,7 @@ const STATUS_LABELS = {
   loading_van: 'Loading money',
   driving_to_organizer: 'Coming to you',
   waiting_at_organizer: 'Waiting • Collect cash!',
+  car_full_waiting: 'CAR FULL • Collect money!',
   driving_to_shop: 'Returning to Car Shop',
   returning_driver: 'Ready at Car Shop'
 };
@@ -339,17 +342,24 @@ export class DeliveryVanSystem {
       this.updateCashVisuals();
     }
 
-    // Safe reload recovery: if player already owns car & had cash inside, drive immediately to Organizer!
+    // Safe reload recovery: if player already owns car & had cash >= capacity, show Car Full prompt;
+    // otherwise keep patrolling or allow manual call cleanly (zero lost or duplicated money!)
     if (this.owned && this.worldState.delivery.inTransitCash > 0) {
       this.tripTxId = this.worldState.delivery.activeTask?.txId || this.worldState.generateDeliveryTxId('rec');
-      this.workerVisible = false;
-      this.engineRunning = true;
-      this.currentLocation = 'En route (Recovered)';
-      this.currentTaskLabel = 'Bringing recovered cash to Organizer';
-      this.state = 'driving_to_organizer';
-      this.waypoints = [];
-      this.waypointIdx = 0;
-      this.lastOrgGoal = null;
+      if (this.worldState.delivery.inTransitCash >= CAR_MAX_CAPACITY) {
+        this.workerVisible = true;
+        this.engineRunning = false;
+        this.hazardLights = true;
+        this.state = 'car_full_waiting';
+        this.currentLocation = 'Car Shop Bay';
+        this.currentTaskLabel = `CAR FULL (₹${this.worldState.delivery.inTransitCash.toLocaleString('en-IN')}) — Press Collect!`;
+      } else {
+        this.workerVisible = false;
+        this.engineRunning = true;
+        this.currentLocation = 'Car Shop Bay';
+        this.currentTaskLabel = 'Continuing cash patrol';
+        this.state = 'idle_parked';
+      }
     }
   }
 
@@ -906,6 +916,29 @@ export class DeliveryVanSystem {
     return this.owned && (this.worldState.delivery?.inTransitCash || 0) > 0 && this.isManagerNearCar(mx, mz, 6.2);
   }
 
+  isCarFull() {
+    return this.owned && (this.worldState.delivery?.inTransitCash || 0) >= CAR_MAX_CAPACITY;
+  }
+
+  // Called when Organizer presses "Collect" on the "CAR FULL — Collect Money" top-up banner!
+  summonFullCarToOrganizer(audio = null) {
+    if (!this.owned || (this.worldState.delivery?.inTransitCash || 0) <= 0) {
+      return { ok: false, reason: 'empty' };
+    }
+    this.pendingStops = [];
+    this.activeStop = null;
+    this.workerVisible = false;
+    this.engineRunning = true;
+    this.hazardLights = false;
+    this.waypoints = [];
+    this.waypointIdx = 0;
+    this.lastOrgGoal = null;
+    this.state = 'driving_to_organizer';
+    this.currentTaskLabel = 'Coming to Organizer with cash';
+    audio?.playVanEngineStart?.(12);
+    return { ok: true, amount: this.worldState.delivery.inTransitCash };
+  }
+
   // Organizer physically collects money directly from the car!
   collectCashFromCar(audio = null) {
     if (!this.owned) return { ok: false, reason: 'not_owned', amount: 0 };
@@ -1083,6 +1116,10 @@ export class DeliveryVanSystem {
     }
     const valid = stops.filter((s) => this.worldState.getCounterCashByKey(s.key) > 0);
     if (valid.length === 0) return { ok: false, reason: 'no_cash' };
+    if ((this.worldState.delivery?.inTransitCash || 0) >= CAR_MAX_CAPACITY) {
+      this.state = 'car_full_waiting';
+      return { ok: false, reason: 'car_full' };
+    }
 
     if (!this.tripTxId) {
       this.tripTxId = this.worldState.generateDeliveryTxId('trip');
@@ -1195,17 +1232,14 @@ export class DeliveryVanSystem {
         this.workerYaw = DELIVERY_DEPOT.bayYaw;
         this.currentLocation = 'Car Shop Bay';
 
-        if ((this.worldState.delivery.inTransitCash || 0) > 0) {
-          this.state = 'driving_to_organizer';
-          this.waypoints = [];
-          this.lastOrgGoal = null;
-          this.workerVisible = false;
-          this.engineRunning = true;
-          this.currentTaskLabel = 'Driving to Organizer with cash';
+        if ((this.worldState.delivery.inTransitCash || 0) >= CAR_MAX_CAPACITY) {
+          this.hazardLights = true;
+          this.state = 'car_full_waiting';
+          this.currentTaskLabel = `CAR FULL (₹${this.worldState.delivery.inTransitCash.toLocaleString('en-IN')}) — Press Collect!`;
           break;
         }
 
-        // AUTO-SWEEP all unlocked counters that have cash waiting!
+        // AUTO-SWEEP all unlocked counters that have cash waiting until car reaches capacity!
         this.autoDispatchTimer -= dt;
         if (this.autoDispatchTimer <= 0) {
           this.autoDispatchTimer = 1.6;
@@ -1216,6 +1250,16 @@ export class DeliveryVanSystem {
             this.currentTaskLabel = 'Waiting for counters to earn cash';
           }
         }
+        break;
+      }
+
+      case 'car_full_waiting': {
+        this.speed = 0;
+        this.engineRunning = false;
+        this.hazardLights = true;
+        this.brakeGlow = 0.4;
+        this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 0, Math.min(1, dt * 4));
+        this.currentTaskLabel = `CAR FULL (₹${(this.worldState.delivery.inTransitCash || 0).toLocaleString('en-IN')}) — Press Collect!`;
         break;
       }
 
@@ -1307,7 +1351,24 @@ export class DeliveryVanSystem {
         if (this.stateTimer <= 0) {
           audio?.playVanDoor?.(mgrDist, false);
           this.doorOpenAmt = 0.05;
-          // Pick next stop in queue OR check for any newly filled unlocked counter!
+          const inCar = this.worldState.delivery.inTransitCash || 0;
+
+          // When car reaches FULL capacity (≥ CAR_MAX_CAPACITY), stop picking up & pop up "CAR FULL — Collect Money"!
+          if (inCar >= CAR_MAX_CAPACITY) {
+            this.pendingStops = [];
+            this.activeStop = null;
+            this.workerVisible = false;
+            this.engineRunning = false;
+            this.hazardLights = true;
+            this.state = 'car_full_waiting';
+            this.currentLocation = 'Ready with Full Cash';
+            this.currentTaskLabel = `CAR FULL (₹${inCar.toLocaleString('en-IN')}) — Press Collect!`;
+            audio?.playOrganizerHorn?.(mgrDist);
+            this._notify(`🚗💰 Money Car Full (₹${inCar.toLocaleString('en-IN')})! Press Collect to call it.`);
+            break;
+          }
+
+          // Pick next stop in queue while still under capacity!
           while (this.pendingStops.length > 0) {
             const nxt = this.pendingStops.shift();
             if (this.worldState.getCounterCashByKey(nxt.key) > 0) {
@@ -1325,16 +1386,7 @@ export class DeliveryVanSystem {
           if (this.state === 'loading_van') {
             this.activeStop = null;
             this.workerVisible = false;
-            if ((this.worldState.delivery.inTransitCash || 0) > 0) {
-              // All counters swept -> find Organizer, drive near him on the road & HONK!
-              this.state = 'driving_to_organizer';
-              this.waypoints = [];
-              this.waypointIdx = 0;
-              this.lastOrgGoal = null;
-              this.currentTaskLabel = 'Bringing collected cash to Organizer';
-            } else {
-              this._startReturnToCarShop();
-            }
+            this._startReturnToCarShop();
           }
         }
         break;
@@ -1574,6 +1626,8 @@ export class DeliveryVanSystem {
       salary: DELIVERY_MAN_SALARY,
       status: STATUS_LABELS[this.state] || 'Ready at Car Shop',
       rawState: this.state,
+      carFull: (dv.inTransitCash || 0) >= CAR_MAX_CAPACITY,
+      maxCapacity: CAR_MAX_CAPACITY,
       location: this.currentLocation,
       task: this.currentTaskLabel,
       inTransitCash: dv.inTransitCash,

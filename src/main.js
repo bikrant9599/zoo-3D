@@ -324,6 +324,16 @@ class ZooTycoonApp {
       this.showToast(mode === 'aerial' ? '🎥 Aerial Zoo Overview (Walk or press V to return)' : '🚶 Third-Person Manager View');
     });
 
+    // Delivery "CAR FULL — Collect Money" Top-Up Banner Collect button
+    document.getElementById('btn-car-full-collect')?.addEventListener('click', () => {
+      const res = this.deliverySystem?.summonFullCarToOrganizer(this.audio);
+      if (res?.ok) {
+        this.showToast(`🚗 Money Car is driving to you with ${formatINR(res.amount)}!`);
+        this.updateHUD();
+        if (this._ledgerOpen && this._ledgerTab === 'delivery') this.renderLedger();
+      }
+    });
+
     // Audio mute toggle
     const audioBtn = document.getElementById('btn-audio-toggle');
     audioBtn.addEventListener('click', () => {
@@ -1483,6 +1493,33 @@ class ZooTycoonApp {
     }
 
     const totalAnimals = this.animalSystem.animals.length + this.aquariumSystem.getTotalCount();
+    const carBanner = document.getElementById('car-full-banner');
+    const carBannerText = document.getElementById('car-full-text');
+    const carBannerBtn = document.getElementById('btn-car-full-collect');
+    if (carBanner && carBannerText && carBannerBtn && this.deliverySystem) {
+      const dvState = this.deliverySystem.state;
+      const inCar = Math.round(this.worldState.delivery?.inTransitCash || 0);
+      const bKey = `${dvState}_${inCar}`;
+      if (c.carBanner !== bKey) {
+        c.carBanner = bKey;
+        if (dvState === 'car_full_waiting' && inCar > 0) {
+          carBanner.classList.remove('hidden');
+          carBannerBtn.classList.remove('hidden');
+          carBannerText.textContent = `🚗 Car Full (${formatINR(inCar)}) • Collect Money`;
+        } else if (dvState === 'driving_to_organizer' && inCar > 0) {
+          carBanner.classList.remove('hidden');
+          carBannerBtn.classList.add('hidden');
+          carBannerText.textContent = `🚗 Bringing ${formatINR(inCar)} to you...`;
+        } else if (dvState === 'waiting_at_organizer' && inCar > 0) {
+          carBanner.classList.remove('hidden');
+          carBannerBtn.classList.add('hidden');
+          carBannerText.textContent = `🚗📯 Car Here! Walk close & press E to collect ${formatINR(inCar)}`;
+        } else {
+          carBanner.classList.add('hidden');
+        }
+      }
+    }
+
     const animalsStr = `${totalAnimals}`;
     if (c.animals !== animalsStr) {
       c.animals = animalsStr;

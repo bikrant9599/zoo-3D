@@ -311,36 +311,44 @@ export class VisitorSystem {
       }
 
       // Forward braking / stopping safety corridor
-      if (fwd >= 2.0 && fwd <= 12.8 && absLat < 2.65) {
+      if (fwd >= 2.0 && fwd <= 12.2 && absLat < 2.25) {
         caution = true;
         if (fwd < closestFwd) closestFwd = fwd;
 
-        if (fwd <= 9.2 && absLat < 2.15) {
+        if (fwd <= 8.2 && absLat < 1.8) {
           blocked = true;
           pedestrianCount++;
         }
 
-        // Naturally step sideways toward shoulder & yield briefly while the car passes!
-        if ((honkActive || fwd < 8.4 || Math.abs(vanSpeed) > 0.25) && absLat < 2.65) {
-          v.yieldToCarTimer = Math.max(v.yieldToCarTimer || 0, honkActive ? 1.85 : 1.05);
-          const pushDir = lat >= 0 ? 1 : -1;
-          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.78 - absLat));
+        // Smooth natural lane-step staying STRICTLY on paved roads (NEVER shove guests onto grass/flowers or freeze in clumps!)
+        if ((honkActive || fwd < 7.5) && absLat < 2.1 && Math.abs(vanSpeed) >= 0.05) {
+          const preferDir = lat >= 0 ? 1 : -1;
+          let chosenDir = preferDir;
+          const step = Math.min(2.1 * dt, Math.max(0.0, 2.2 - absLat));
           if (step > 0.001) {
-            const nx = v.x + rx * pushDir * step;
-            const nz = v.z + rz * pushDir * step;
-            const res = this.collisionWorld
-              ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
-              : { x: nx, z: nz };
-            v.x = res.x;
-            v.z = res.z;
-            // Smoothly turn toward the shoulder & glance toward the passing car
-            const targetYaw = Math.atan2(rx * pushDir, rz * pushDir);
-            const diff = Math.atan2(Math.sin(targetYaw - v.yaw), Math.cos(targetYaw - v.yaw));
-            v.yaw += diff * Math.min(1, dt * 8);
-            v.lookYaw = -pushDir * 0.72;
-            v.lookTimer = 0.75;
-            v.currentSpeed = Math.max(v.currentSpeed || 0, sideSpeed * 0.72);
-            v.walkPhase += dt * 4.2;
+            const tryMove = (dir) => {
+              const nx = v.x + rx * dir * step;
+              const nz = v.z + rz * dir * step;
+              return { nx, nz, grassOut: distToPavedWalkways(nx, nz) };
+            };
+            let cand = tryMove(preferDir);
+            if (cand.grassOut > 0.05) {
+              const alt = tryMove(-preferDir);
+              if (alt.grassOut <= cand.grassOut) {
+                cand = alt;
+                chosenDir = -preferDir;
+              }
+            }
+            // Only apply lateral nudge when it stays on the paved stone road!
+            if (cand.grassOut <= 0.08) {
+              const res = this.collisionWorld
+                ? this.collisionWorld.resolveStatic(cand.nx, cand.nz, v.colliderRadius || 0.36, { skipQueueBars: true })
+                : { x: cand.nx, z: cand.nz };
+              v.x = res.x;
+              v.z = res.z;
+              v.lookYaw = -chosenDir * 0.55;
+              v.lookTimer = 0.65;
+            }
           }
         }
       }
@@ -837,13 +845,6 @@ export class VisitorSystem {
 
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
-      if (v.yieldToCarTimer > 0) {
-        v.yieldToCarTimer = Math.max(0, v.yieldToCarTimer - dt);
-        if (v.mode === 'walking' || v.mode === 'idle' || v.mode === 'vc_walk_in' || v.mode === 'shop_walk_in') {
-          this.animateRig(v, 0, dt, frameNow, focusX, focusZ);
-          continue;
-        }
-      }
       let targetMoveSpeed = 0;
       v._didSteer = false;
       v.skipDynamicCollision =
@@ -1801,8 +1802,11 @@ export class VisitorSystem {
     let nextX = v.x + Math.sin(v.yaw) * actualSpeed * dt;
     let nextZ = v.z + Math.cos(v.yaw) * actualSpeed * dt;
 
-    // Prevent stepping off paved roads/aprons onto grass lawns while walking
+    // Prevent stepping off paved roads/aprons onto grass lawns or the Car Shop tarmac ramp while walking
     if (v.mode !== 'explore_bench' && v.mode !== 'sitting') {
+      if (nextX < -2.6 && nextX > -12.8 && nextZ > -70.6 && nextZ < -62.2) {
+        nextX = -2.6;
+      }
       const grassOut = distToPavedWalkways(nextX, nextZ);
       if (grassOut > 0.04) {
         const rp = nearestRoadPoint(nextX, nextZ);
