@@ -322,6 +322,7 @@ export class DeliveryVanSystem {
     this.hornActive = false;
     this.isBlockedByPedestrian = false;
     this.isBlockedByCrossing = false;
+    this.pedWaitSecs = 0;
     this.engineRunning = false;
     this.wasBraking = false;
 
@@ -1588,9 +1589,11 @@ export class DeliveryVanSystem {
 
     // 4. Detect pedestrians ahead FIRST -> slow/brake -> short horn -> pedestrians step aside & cross safely!
     const ped = visitorSystem?.detectAndReactToVan
-      ? visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, this.speed, this.hornActive, dt, true)
+      ? visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, this.speed, this.hornActive || this.pedWaitSecs > 1.2, dt, true)
       : { blocked: false, caution: false, pedestrianCount: 0, closestFwd: 999 };
     this.isBlockedByPedestrian = !shouldReverse && ped.blocked;
+    if (this.isBlockedByPedestrian) this.pedWaitSecs += dt;
+    else this.pedWaitSecs = 0;
 
     // 5. Respect closed railroad crossing boom gates
     const lookSign = shouldReverse ? -1 : 1;
@@ -1598,12 +1601,14 @@ export class DeliveryVanSystem {
     const fwdZ = this.vanZ + Math.cos(this.vanYaw) * 2.8 * lookSign;
     this.isBlockedByCrossing = Boolean(trainSystem?.checkCrossingBlock?.(this.vanX, this.vanZ, fwdX, fwdZ, 1.35));
 
-    // 6. Compute realistic target velocity
+    // 6. Compute realistic target velocity (anti-deadlock slow creep if blocking peds linger > 3.6s well clear of bumper!)
+    const blkFwd = ped.closestBlockingFwd ?? ped.closestFwd;
+    const canCreepPast = this.pedWaitSecs > 3.6 && blkFwd > 2.95;
     let desiredSpeed = shouldReverse ? -1.85 : (Math.abs(yawErr) > 0.6 ? 2.8 : 6.0);
-    if (this.isBlockedByCrossing || (!shouldReverse && ped.blocked)) {
+    if (this.isBlockedByCrossing || (!shouldReverse && ped.blocked && !canCreepPast)) {
       desiredSpeed = 0;
-    } else if (!shouldReverse && ped.caution) {
-      desiredSpeed = Math.min(desiredSpeed, 2.2);
+    } else if (!shouldReverse && (ped.caution || canCreepPast)) {
+      desiredSpeed = Math.min(desiredSpeed, canCreepPast ? 1.45 : 2.2);
     }
     if (!shouldReverse && this.waypointIdx === this.waypoints.length - 1 && distEnd < 4.5) {
       desiredSpeed = Math.min(desiredSpeed, Math.max(1.1, distEnd * 0.85));

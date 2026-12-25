@@ -95,9 +95,35 @@ export class ZooArchitecture {
       roughness: 0.92
     });
 
+    // Pre-sample every vehicle route centerline so road markings cleanly drop out inside ANY other road overlap!
+    const routeSampleLists = PATH_ROUTES.map((r) => {
+      const vc = new THREE.CatmullRomCurve3(r.points.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'catmullrom', 0.35);
+      const cnt = Math.max(12, Math.ceil(vc.getLength() / 1.8));
+      const pts = [];
+      for (let i = 0; i <= cnt; i++) {
+        const p = vc.getPointAt(i / cnt);
+        pts.push([p.x, p.z]);
+      }
+      return { id: r.id, hw: r.width * 0.5, pts };
+    });
+    const isInsideOtherRoad = (routeId, px, pz, pad = 0.25) => {
+      for (let ri = 0; ri < routeSampleLists.length; ri++) {
+        const o = routeSampleLists[ri];
+        if (o.id === routeId) continue;
+        const maxD = o.hw + pad;
+        const maxD2 = maxD * maxD;
+        for (let k = 0; k < o.pts.length; k++) {
+          const dx = px - o.pts[k][0];
+          const dz = pz - o.pts[k][1];
+          if (dx * dx + dz * dz < maxD2) return true;
+        }
+      }
+      return false;
+    };
+
     PATH_ROUTES.forEach((route, routeIdx) => {
-      // Unique micro-elevation per route eliminates 100% of road-overlap Z-fighting!
-      const roadY = 0.062 + routeIdx * 0.0035;
+      // Unique compact micro-elevation per route keeps EVERY road, lane tint & divider strictly below circular plazas!
+      const roadY = 0.060 + routeIdx * 0.0016;
       const curbY = roadY - 0.012;
       const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, roadY, z));
       const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
@@ -181,15 +207,18 @@ export class ZooArchitecture {
           const tan = curve.getTangentAt(t).normalize();
           const norm = new THREE.Vector3(-tan.z, 0, tan.x);
 
-          let insideP = false;
+          let insideMask = false;
           for (let p = 0; p < PLAZA_SPOTS.length; p++) {
             const pl = PLAZA_SPOTS[p];
-            if (Math.hypot(pt.x - pl.x, pt.z - pl.z) < pl.r + 0.35) {
-              insideP = true;
+            if (Math.hypot(pt.x - pl.x, pt.z - pl.z) < pl.r + 0.45) {
+              insideMask = true;
               break;
             }
           }
-          inPlaza.push(insideP);
+          if (!insideMask) {
+            insideMask = isInsideOtherRoad(route.id, pt.x, pt.z, 0.2);
+          }
+          inPlaza.push(insideMask);
 
           const c0 = ROAD_DIVIDER_OFFSET - lineHalf;
           const c1 = ROAD_DIVIDER_OFFSET + lineHalf;
@@ -226,16 +255,16 @@ export class ZooArchitecture {
             roughness: 0.9,
             metalness: 0.03,
             transparent: true,
-            opacity: 0.36,
+            opacity: 0.34,
             polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1
           });
           this._dividerLineMat = new THREE.MeshBasicMaterial({
             color: '#f5c542',
             polygonOffset: true,
-            polygonOffsetFactor: -3,
-            polygonOffsetUnits: -3
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2
           });
         }
 
@@ -259,11 +288,14 @@ export class ZooArchitecture {
       }
     });
 
-    // Circular stone plazas at every junction above all road ribbons (zero Z-fighting & seamless joins!)
+    // Circular stone plazas physically ABOVE every road ribbon, lane tint & divider line (zero bleed-through at any angle!)
+    const plazaMat = pathMat.clone();
+    plazaMat.polygonOffsetFactor = -4;
+    plazaMat.polygonOffsetUnits = -4;
     PLAZA_SPOTS.forEach((p, idx) => {
-      const m = new THREE.Mesh(new THREE.CircleGeometry(p.r, 28), pathMat);
+      const m = new THREE.Mesh(new THREE.CircleGeometry(p.r, 28), plazaMat);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(p.x, 0.106 + idx * 0.0005, p.z);
+      m.position.set(p.x, 0.122 + idx * 0.0004, p.z);
       m.receiveShadow = true;
       this.rootGroup.add(m);
     });

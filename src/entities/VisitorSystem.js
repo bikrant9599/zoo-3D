@@ -256,6 +256,24 @@ export class VisitorSystem {
     return n;
   }
 
+  countShopDemand(shopId) {
+    let n = 0;
+    for (let i = 0; i < this.visitors.length; i++) {
+      const v = this.visitors[i];
+      if ((v.mode === 'shop_walk' || v.mode === 'shop_queue' || v.mode === 'shop_paying') && v.targetShop?.spec?.id === shopId) n++;
+    }
+    return n;
+  }
+
+  countEnclosureDemand(encId) {
+    let n = 0;
+    for (let i = 0; i < this.visitors.length; i++) {
+      const v = this.visitors[i];
+      if ((v.mode === 'explore' || v.mode === 'vc_queue' || v.mode === 'vc_paying') && v.targetEnclosure?.id === encId) n++;
+    }
+    return n;
+  }
+
   countQueuedAtEnclosure(encId) {
     let n = 0;
     for (let i = 0; i < this.visitors.length; i++) {
@@ -278,6 +296,7 @@ export class VisitorSystem {
     let caution = false;
     let pedestrianCount = 0;
     let closestFwd = Infinity;
+    let closestBlockingFwd = Infinity;
 
     const sideSpeed = Math.min(2.6, 1.9 + (honkActive ? 0.55 : 0));
 
@@ -318,10 +337,10 @@ export class VisitorSystem {
       const absLat = Math.abs(lat);
 
       // 1. Hard physical envelope separation around vehicle body so customers NEVER walk through/clip the vehicle!
-      if (fwd > -2.75 && fwd < 2.9 && absLat < 1.52) {
+      if (fwd > -2.55 && fwd < 2.75 && absLat < 1.38) {
         const preferDir = lat >= 0 ? 1 : -1;
         // Try open side gap without pushing into fence; if tight sideways, route slightly past front/rear bumper cleanly!
-        const needed = Math.max(0.25, 1.66 - absLat);
+        const needed = Math.max(0.25, 1.54 - absLat);
         const best = pickSafeSideStep(v, needed, preferDir);
         if (!best.wallBlocked && best.grassOut <= 0.12) {
           v.x = best.x;
@@ -329,8 +348,8 @@ export class VisitorSystem {
           v.yaw = Math.atan2(rx * best.dir, rz * best.dir);
         } else {
           const endDir = fwd >= 0 ? 1 : -1;
-          const nx = v.x + fx * endDir * 0.4;
-          const nz = v.z + fz * endDir * 0.4;
+          const nx = v.x + fx * endDir * 0.42;
+          const nz = v.z + fz * endDir * 0.42;
           const res = this.collisionWorld
             ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
             : { x: nx, z: nz };
@@ -341,22 +360,24 @@ export class VisitorSystem {
         caution = true;
         pedestrianCount++;
         if (fwd > 0 && fwd < closestFwd) closestFwd = fwd;
+        if (fwd > 0 && fwd < closestBlockingFwd) closestBlockingFwd = fwd;
         continue;
       }
 
-      // 2. Forward braking / crossing safety corridor (keeps nudging smoothly even when stopped -> NO DEADLOCKS!)
-      if (fwd >= 2.0 && fwd <= 12.2 && absLat < 2.2) {
+      // 2. Realistic low-speed park safety & yield corridor (prevents freezing on distant plaza walkers!)
+      if (fwd >= 1.8 && fwd <= 9.5 && absLat < 1.95) {
         caution = true;
         if (fwd < closestFwd) closestFwd = fwd;
 
-        if (fwd <= 7.8 && absLat < 1.72) {
+        if (fwd <= 4.6 && absLat < 1.35) {
           blocked = true;
           pedestrianCount++;
+          if (fwd < closestBlockingFwd) closestBlockingFwd = fwd;
         }
 
-        if ((honkActive || fwd < 8.4 || Math.abs(vanSpeed) < 0.2) && absLat < 2.1) {
+        if ((honkActive || fwd < 6.4 || Math.abs(vanSpeed) < 0.25) && absLat < 1.9) {
           const preferDir = lat >= 0 ? 1 : -1;
-          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.25 - absLat));
+          const step = Math.min((sideSpeed + (honkActive ? 0.5 : 0)) * dt, Math.max(0.0, 2.15 - absLat));
           if (step > 0.001) {
             const best = pickSafeSideStep(v, step, preferDir);
             if (!best.wallBlocked && best.grassOut <= 0.1) {
@@ -364,6 +385,11 @@ export class VisitorSystem {
               v.z = best.z;
               v.lookYaw = -best.dir * 0.55;
               v.lookTimer = 0.65;
+              // Gently break up idle chatting/phone stops in front of a honking car!
+              if (honkActive && (v.mode === 'talking' || v.mode === 'phone' || v.mode === 'viewing') && !v.targetEnclosure) {
+                v.waitTimer = Math.min(v.waitTimer || 0, 0.2);
+                v.talkPartner = null;
+              }
             }
           }
         }
@@ -374,7 +400,8 @@ export class VisitorSystem {
       blocked,
       caution,
       pedestrianCount,
-      closestFwd: Number.isFinite(closestFwd) ? closestFwd : 999
+      closestFwd: Number.isFinite(closestFwd) ? closestFwd : 999,
+      closestBlockingFwd: Number.isFinite(closestBlockingFwd) ? closestBlockingFwd : 999
     };
   }
 
@@ -501,6 +528,9 @@ export class VisitorSystem {
       yaw: 0,
       baseSpeed,
       currentSpeed: 0,
+      walkLaneFrac: 0.24 + ((seed * 0.6180339) % 1) * 0.56, // Persistent varied position across Customer Walkway (eliminates conga lines!)
+      skipKey: null,
+      skipTimer: 0,
       isRunning: false,
       mode, // 'parking','queue','paying','explore','vc_queue','vc_paying','vc_walk_in','vc_exit','explore_food','explore_poi','explore_bench','viewing','pointing','photo','happy_child','phone','talking','sitting','leaving'
       queueSlotIdx,
@@ -585,20 +615,32 @@ export class VisitorSystem {
     }
 
     const tier1Done = this.worldState.isTier1Complete();
+    const skipKey = v.skipKey && v.skipTimer > 0 ? v.skipKey : null;
     const unvisitedEnclosures = ENCLOSURE_SPECS.filter(
       (e) =>
         e.active !== false &&
         this.worldState.isEnclosureUnlocked(e.id) &&
         (tier1Done || isPointNorthOfTier1Fence(e.center.x, e.center.z)) &&
-        !v.paidEnclosures.has(e.id)
+        !v.paidEnclosures.has(e.id) &&
+        skipKey !== `enc:${e.id}` &&
+        this.countEnclosureDemand(e.id) < ((e.viewingCounter?.queueSlots?.length || 4) + 1)
     );
     const shops = this.shopSystem
       ? this.shopSystem.shops.filter(
           (s) =>
             this.worldState.isShopUnlocked(s.spec.id) &&
-            (tier1Done || isPointNorthOfTier1Fence(s.spec.center.x, s.spec.center.z))
+            (tier1Done || isPointNorthOfTier1Fence(s.spec.center.x, s.spec.center.z)) &&
+            skipKey !== `shop:${s.spec.id}` &&
+            this.countShopDemand(s.spec.id) < ((s.queueSlots?.length || 3) + 1)
         )
       : [];
+    const trimStart = (route) => {
+      if (route.length > 1) {
+        const first = this.nav.nodes[route[0]];
+        if (first && Math.hypot(first.x - v.x, first.z - v.z) < 2.8) route.shift();
+      }
+      return route;
+    };
     const unlockedStations = this.trainSystem
       ? this.trainSystem.stations.filter((st) => {
           const tId = st.id === 'east_station' ? 'train_2' : 'train_1';
@@ -633,7 +675,7 @@ export class VisitorSystem {
       const destNode = enc.navNodes[Math.floor(Math.random() * enc.navNodes.length)];
       v.targetEnclosure = enc;
       v.targetShop = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, destNode);
+      v.route = trimStart(bfsPath(this.nav.nodes, v.currNode, destNode));
       v.mode = 'explore';
       v.isRunning = v.isChild && Math.random() < 0.35;
     } else if (r < 0.80 && shops.length > 0) {
@@ -641,7 +683,7 @@ export class VisitorSystem {
       const nearNode = this.findNearestNavNode(shop.queueSlots[0].x, shop.queueSlots[0].z);
       v.targetEnclosure = null;
       v.targetShop = shop;
-      v.route = bfsPath(this.nav.nodes, v.currNode, nearNode);
+      v.route = trimStart(bfsPath(this.nav.nodes, v.currNode, nearNode));
       v.mode = 'shop_walk';
       v.isRunning = false;
     } else if (r < 0.90) {
@@ -698,10 +740,15 @@ export class VisitorSystem {
       v.mode = 'explore_poi';
       v.isRunning = false;
     } else {
-      // Starter Zoo fallback: stroll between Entrance Plaza & Rabbit Viewing Area
-      const safePoi = Math.random() < 0.5 ? this.findNearestNavNode(9.5, -50.2) : this.findNearestNavNode(0, -60);
+      // Starter Zoo fallback: stroll calmly between accessible open spots across the whole unlocked zoo!
+      const strollTargets = [[0, -64], [0, -58], [20, -47.6], [27, -47.6], [34.5, -48.2], [41.5, -53.5], [45.0, -61.5]];
+      if (this.worldState.isEnclosureUnlocked('monkey')) strollTargets.push([-26, -44.5], [-34, -45.5]);
+      if (this.worldState.isEnclosureUnlocked('lion')) strollTargets.push([-15, -34], [-15, -12]);
+      const pick = strollTargets[Math.floor(Math.random() * strollTargets.length)];
+      const safePoi = this.findNearestNavNode(pick[0], pick[1]);
       v.targetEnclosure = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, safePoi);
+      v.targetShop = null;
+      v.route = trimStart(bfsPath(this.nav.nodes, v.currNode, safePoi));
       v.mode = 'explore_poi';
       v.isRunning = false;
     }
@@ -861,6 +908,7 @@ export class VisitorSystem {
 
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
+      if (v.skipTimer > 0) v.skipTimer -= dt;
       let targetMoveSpeed = 0;
       v._didSteer = false;
       v.skipDynamicCollision =
@@ -1207,19 +1255,28 @@ export class VisitorSystem {
           targetMoveSpeed = v.baseSpeed;
           this.followNavRoute(v, targetMoveSpeed, dt);
         } else {
+          const occ = shopOccupied[shop.spec.id] || (shopOccupied[shop.spec.id] = new Set());
           const entry = shop.queueSlots[0];
           const dist = Math.hypot(entry.x - v.x, entry.z - v.z);
-          if (dist > 0.75) {
+          // Turn away gracefully if queue is already full once nearby (eliminates shop doorway mobs!)
+          if (dist < 2.8 && occ.has(0)) {
+            v.skipKey = `shop:${shop.spec.id}`;
+            v.skipTimer = 14;
+            v.targetShop = null;
+            this.assignNextZooDestination(v);
+          } else if (dist > 0.85) {
             targetMoveSpeed = v.baseSpeed;
             this.steerMove(v, entry.x, entry.z, targetMoveSpeed, dt, true);
           } else {
-            const occ = shopOccupied[shop.spec.id] || (shopOccupied[shop.spec.id] = new Set());
             if (!occ.has(0)) {
               v.mode = 'shop_queue';
               v.shopSlotIdx = 0;
               occ.add(0);
             } else {
               // Shop queue busy -> browse onward
+              v.skipKey = `shop:${shop.spec.id}`;
+              v.skipTimer = 14;
+              v.targetShop = null;
               this.assignNextZooDestination(v);
             }
           }
@@ -1480,6 +1537,9 @@ export class VisitorSystem {
                 occ.add(0);
               } else {
                 // Queue entry busy -> skip watching this animal and continue exploring zoo
+                v.skipKey = `enc:${enc.id}`;
+                v.skipTimer = 14;
+                v.targetEnclosure = null;
                 this.assignNextZooDestination(v);
               }
             } else if (!this.assignViewingSpot(v, enc, vcViewOccupied)) {
@@ -1490,21 +1550,27 @@ export class VisitorSystem {
             v.mode = 'viewing';
             v.waitTimer = 4.5 + Math.random() * 3.0;
           } else {
+            // Only pause briefly on the road to chat/phone if NOT inside a vehicle car lane!
+            const stopLane = getRoadLaneInfo(v.x, v.z);
+            if (stopLane && stopLane.isVehicleRoad && stopLane.inCarLane) {
+              this.assignNextZooDestination(v);
+              continue;
+            }
             // Check if another visitor is nearby to chat with, or check phone
             const partner = this.findNearbyIdlePartner(v);
             if (partner) {
               v.mode = 'talking';
               v.talkPartner = partner;
-              v.waitTimer = 4.0 + Math.random() * 3.0;
+              v.waitTimer = 2.6 + Math.random() * 2.0;
               partner.mode = 'talking';
               partner.talkPartner = v;
               partner.waitTimer = v.waitTimer;
-            } else if (!v.isChild && Math.random() < 0.35) {
+            } else if (!v.isChild && Math.random() < 0.25) {
               v.mode = 'phone';
-              v.waitTimer = 4.0 + Math.random() * 3.5;
+              v.waitTimer = 2.4 + Math.random() * 2.2;
             } else {
               v.mode = 'viewing';
-              v.waitTimer = 3.5 + Math.random() * 3.5;
+              v.waitTimer = 2.0 + Math.random() * 2.0;
             }
           }
         } else {
@@ -1672,10 +1738,15 @@ export class VisitorSystem {
             break;
           }
         }
-        if (!inPlaza) {
+        // Never snap a yielding pedestrian straight back in front of the Money Car bumper!
+        const nearVan = this.vanObstacle && Math.hypot(v.x - this.vanObstacle.x, v.z - this.vanObstacle.z) < 5.5;
+        if (!inPlaza && !nearVan) {
           const lane = getRoadLaneInfo(v.x, v.z);
           if (lane && lane.isVehicleRoad && lane.signedLat > lane.dividerOffset - 0.25) {
-            const targetLat = Math.max(-(lane.hw - 0.42), Math.min(lane.dividerOffset - 0.38, -lane.hw * 0.52));
+            const outerWalk = -(lane.hw - 0.42);
+            const innerWalk = lane.dividerOffset - 0.38;
+            const frac = v.walkLaneFrac ?? 0.5;
+            const targetLat = outerWalk + (innerWalk - outerWalk) * frac;
             const shift = lane.signedLat - targetLat;
             const nx = v.x - lane.nx * shift;
             const nz = v.z - lane.nz * shift;
@@ -1802,27 +1873,28 @@ export class VisitorSystem {
   followNavRoute(v, speed, dt) {
     const nextNodeIdx = v.route[0];
     const node = this.nav.nodes[nextNodeIdx];
-    const dx = node.x - v.x;
-    const dz = node.z - v.z;
-    const dist = Math.hypot(dx, dz);
-
-    if (dist < 0.85) {
+    let tgtX = node.x;
+    let tgtZ = node.z;
+    const nLane = getRoadLaneInfo(node.x, node.z);
+    if (nLane && nLane.isVehicleRoad && v.route.length > 1) {
+      const outerWalk = -(nLane.hw - 0.46);
+      const innerWalk = nLane.dividerOffset - 0.42;
+      const frac = v.walkLaneFrac ?? 0.5;
+      const targetLat = outerWalk + (innerWalk - outerWalk) * frac;
+      const candX = nLane.cx + nLane.nx * targetLat;
+      const candZ = nLane.cz + nLane.nz * targetLat;
+      if (distToPavedWalkways(candX, candZ) <= 0.05) {
+        tgtX = candX;
+        tgtZ = candZ;
+      }
+    }
+    // Check arrival against the ACTUAL shifted walkway target (tgtX, tgtZ) — permanently fixes 180° ping-pong oscillation!
+    const dist = Math.hypot(tgtX - v.x, tgtZ - v.z);
+    if (dist < 1.15) {
       v.currNode = nextNodeIdx;
       v.route.shift();
       v.stuckTimer = 0;
     } else {
-      let tgtX = node.x;
-      let tgtZ = node.z;
-      const nLane = getRoadLaneInfo(node.x, node.z);
-      if (nLane && nLane.isVehicleRoad && v.route.length > 1) {
-        const walkLat = Math.abs(nLane.hw * 0.54);
-        const candX = nLane.cx - nLane.nx * walkLat;
-        const candZ = nLane.cz - nLane.nz * walkLat;
-        if (distToPavedWalkways(candX, candZ) <= 0.05) {
-          tgtX = candX;
-          tgtZ = candZ;
-        }
-      }
       const moved = this.steerMove(v, tgtX, tgtZ, speed, dt, true);
       if (v._waitingAtCrossing) {
         // Patiently waiting at a closed railroad crossing gate — never reroute or count as stuck!
@@ -1867,10 +1939,10 @@ export class VisitorSystem {
             const ox = v.x - other.x;
             const oz = v.z - other.z;
             const d2 = ox * ox + oz * oz;
-            const minSep = 1.18;
+            const minSep = 1.34;
             if (d2 > 0.0001 && d2 < minSep * minSep) {
               const d = Math.sqrt(d2);
-              const push = ((minSep - d) / minSep) * 2.5;
+              const push = ((minSep - d) / minSep) * 2.85;
               vx += (ox / d) * push;
               vz += (oz / d) * push;
             }
@@ -1882,14 +1954,14 @@ export class VisitorSystem {
         const vo = this.vanObstacle;
         const vdx = v.x - vo.x;
         const vdz = v.z - vo.z;
-        if (vdx * vdx + vdz * vdz < 28) {
+        if (vdx * vdx + vdz * vdz < 56) {
           const fx = Math.sin(vo.yaw), fz = Math.cos(vo.yaw);
           const rx = Math.cos(vo.yaw), rz = -Math.sin(vo.yaw);
           const fwd = vdx * fx + vdz * fz;
           const lat = vdx * rx + vdz * rz;
-          if (fwd > -3.4 && fwd < 3.6 && Math.abs(lat) < 2.2) {
+          if (fwd > -3.4 && fwd < 6.4 && Math.abs(lat) < 2.25) {
             const sideDir = lat >= 0 ? 1 : -1;
-            const push = (2.2 - Math.abs(lat)) * 1.4;
+            const push = (2.25 - Math.abs(lat)) * 2.1;
             vx += rx * sideDir * push;
             vz += rz * sideDir * push;
           }
@@ -1898,8 +1970,11 @@ export class VisitorSystem {
       // Keep walking visitors in their dedicated Customer Walking Space (-norm side of yellow road divider line!)
       if (dist > 3.5 && v.mode !== 'vc_queue' && v.mode !== 'shop_queue' && v.mode !== 'explore_bench' && v.mode !== 'sitting') {
         const lane = getRoadLaneInfo(v.x, v.z);
-        if (lane && lane.isVehicleRoad && lane.signedLat > -(lane.hw * 0.42)) {
-          const walkTargetLat = -lane.hw * 0.56;
+        if (lane && lane.isVehicleRoad && lane.signedLat > lane.dividerOffset - 0.28) {
+          const outerWalk = -(lane.hw - 0.45);
+          const innerWalk = lane.dividerOffset - 0.42;
+          const frac = v.walkLaneFrac ?? 0.5;
+          const walkTargetLat = outerWalk + (innerWalk - outerWalk) * frac;
           const errLat = lane.signedLat - walkTargetLat;
           const push = Math.min(2.2, errLat * 1.45);
           const testX = v.x - lane.nx * Math.min(0.45, push * dt);

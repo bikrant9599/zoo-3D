@@ -788,17 +788,22 @@ export const PATH_ROUTES = [
       [-26, 30.5]
     ]
   },
-  // East Loop (Tiger, Giraffe, Food Court & SE Pond)
+  // East Loop north leg (Rabbit East -> Tiger -> Giraffe North — zero overlap with rabbit_promenade or central_spine!)
   {
     id: 'east_loop',
     width: 6.2,
     points: [
-      [-10, -52],
-      [14, -48.2],
       [34.5, -48.2],
       [34.0, -32],
       [33.5, -14],
-      [28, 12],
+      [28, 12]
+    ]
+  },
+  // East Loop south leg (Giraffe South -> Food Court -> Washrooms)
+  {
+    id: 'east_south_loop',
+    width: 6.2,
+    points: [
       [27.5, 29.5],
       [38, 46],
       [42, 62],
@@ -831,13 +836,13 @@ export const PATH_ROUTES = [
       [27.5, 29.5]
     ]
   },
-  // Primate Jungle spur (West North)
+  // Primate Jungle spur (branches cleanly off west_loop at [-26,-44.5] — zero overlap!)
   {
     id: 'primate_spur',
     width: 5.6,
     points: [
-      [-10, -52],
       [-26, -44.5],
+      [-30, -45.0],
       [-34, -45.5]
     ]
   },
@@ -905,12 +910,11 @@ export const PATH_ROUTES = [
       [128.0, 113.0]
     ]
   },
-  // Expansion East spur -> East Reptile & Oceanarium Avenue (x = 128)
+  // Expansion East spur -> East Reptile & Oceanarium Avenue (branches cleanly at [33.5,-14] — zero overlap!)
   {
     id: 'east_exp_spur',
     width: 5.8,
     points: [
-      [28, 12],
       [33.5, -14],
       [77.5, -12],
       [77.5, 36],
@@ -1330,7 +1334,7 @@ const _curbLayout = (() => {
   const lamps = [];
   const bollards = [];
 
-  const benchRoutes = ['gate_concourse', 'rabbit_promenade', 'west_loop', 'central_spine', 'east_loop', 'south_promenade', 'lake_spur', 'west_exp_spur', 'east_exp_spur', 'south_habitats_walk', 'west_mammal_ave', 'bird_boulevard', 'east_wing_ave'];
+  const benchRoutes = ['gate_concourse', 'rabbit_promenade', 'west_loop', 'central_spine', 'east_loop', 'east_south_loop', 'south_promenade', 'lake_spur', 'west_exp_spur', 'east_exp_spur', 'south_habitats_walk', 'west_mammal_ave', 'bird_boulevard', 'east_wing_ave'];
 
   // 1. Place Benches systematically at scenic roadside setbacks (~0.98m outside road edge)
   for (const r of PATH_ROUTES) {
