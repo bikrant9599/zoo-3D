@@ -7,6 +7,7 @@ import {
   buildNavGraph,
   distToPavedWalkways,
   ellipseDist,
+  getRoadLaneInfo,
   getTerrainHeight,
   nearestRoadPoint
 } from '../zoo/ZooLayout.js';
@@ -279,7 +280,8 @@ export class VisitorSystem {
 
     const sideSpeed = Math.min(2.6, 1.9 + (honkActive ? 0.55 : 0));
 
-    // Helper: pick whichever side gap (left or right) is wider, on-road, and clear of fences/walls!
+    // Helper: pick whichever side gap is wider, on-road, and prefers Customer Walkway side (-norm) away from fences!
+    const vanLane = getRoadLaneInfo(vanX, vanZ);
     const pickSafeSideStep = (v, stepAmt, preferDir) => {
       const candidates = [];
       for (const dir of [preferDir, -preferDir]) {
@@ -290,7 +292,13 @@ export class VisitorSystem {
           ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
           : { x: nx, z: nz };
         const wallBlocked = Math.hypot(res.x - nx, res.z - nz) > stepAmt * 0.45;
-        candidates.push({ dir, x: res.x, z: res.z, grassOut, wallBlocked, score: (wallBlocked ? 100 : 0) + Math.max(0, grassOut) * 20 });
+        // Prefer stepping into the Customer Walkway side of the yellow divider line when possible!
+        let lanePenalty = 0;
+        if (vanLane) {
+          const laneAfter = getRoadLaneInfo(nx, nz);
+          if (laneAfter && laneAfter.inCarLane) lanePenalty = 2.5;
+        }
+        candidates.push({ dir, x: res.x, z: res.z, grassOut, wallBlocked, score: (wallBlocked ? 100 : 0) + Math.max(0, grassOut) * 20 + lanePenalty });
       }
       candidates.sort((a, b) => a.score - b.score);
       return candidates[0];
@@ -1812,6 +1820,21 @@ export class VisitorSystem {
             const push = (2.2 - Math.abs(lat)) * 1.4;
             vx += rx * sideDir * push;
             vz += rz * sideDir * push;
+          }
+        }
+      }
+      // Keep walking visitors in their dedicated Customer Walking Space (-norm side of yellow road divider line!)
+      if (dist > 3.5 && v.mode !== 'vc_queue' && v.mode !== 'shop_queue' && v.mode !== 'explore_bench' && v.mode !== 'sitting') {
+        const lane = getRoadLaneInfo(v.x, v.z);
+        if (lane && lane.isVehicleRoad && lane.signedLat > -(lane.hw * 0.42)) {
+          const walkTargetLat = -lane.hw * 0.56;
+          const errLat = lane.signedLat - walkTargetLat;
+          const push = Math.min(2.2, errLat * 1.45);
+          const testX = v.x - lane.nx * Math.min(0.45, push * dt);
+          const testZ = v.z - lane.nz * Math.min(0.45, push * dt);
+          if (distToPavedWalkways(testX, testZ) <= 0.06) {
+            vx -= lane.nx * push;
+            vz -= lane.nz * push;
           }
         }
       }

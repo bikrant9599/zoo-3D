@@ -737,21 +737,30 @@ export function getTerrainHeight(x, z) {
   return h;
 }
 
-// Walking path segments (curves / polylines) used both to render cobblestone paths and build visitor graph
+// Dedicated pedestrian-only walkways (NO vehicle driving/divider lines on these!)
+export const PEDESTRIAN_ONLY_ROUTES = new Set([
+  'parking_walk',
+  'exit_walk',
+  'central_station_spur',
+  'east_station_spur'
+]);
+export const ROAD_DIVIDER_OFFSET = -0.22; // Slightly favors Car Lane width (~54% Car Space, ~46% spacious Customer Walkway)
+
+// Walking & Driving Road segments (curves / polylines) widened for spacious separated Car & Customer lanes!
 export const PATH_ROUTES = [
   // Parking walkway -> Open Queue Entrance
   { id: 'parking_walk', width: 5.2, points: [[0, -114], [0, -98.5]] },
   // Dedicated Exit approach inside the zoo -> Separate Exit Gate (x = 45.5, z = -75.5)
-  { id: 'exit_inside_path', width: 4.8, points: [[34.5, -48.2], [41.5, -53.5], [45.0, -61.5], [45.5, -70.5], [45.5, -75.5]] },
+  { id: 'exit_inside_path', width: 5.6, points: [[34.5, -48.2], [41.5, -53.5], [45.0, -61.5], [45.5, -70.5], [45.5, -75.5]] },
   // Dedicated wide pedestrian walkway outside the Exit Gate -> East aisle of Parking Lot (30m from Entrance!)
   { id: 'exit_walk', width: 4.6, points: [[45.5, -75.5], [45.5, -92.0], [39.5, -104.0], [30.5, -110.5], [30.5, -118.0]] },
   // Gate exit -> Main North Concourse & Rabbit Viewing Concourse
-  { id: 'gate_concourse', width: 6.4, points: [[0, -73], [0, -58], [-10, -52]] },
-  { id: 'rabbit_promenade', width: 4.4, points: [[0, -58], [9.5, -50.2], [14, -48.2], [20, -47.6], [27, -47.6], [34.5, -48.2]] },
+  { id: 'gate_concourse', width: 7.2, points: [[0, -73], [0, -58], [-10, -52]] },
+  { id: 'rabbit_promenade', width: 5.4, points: [[0, -58], [9.5, -50.2], [14, -48.2], [20, -47.6], [27, -47.6], [34.5, -48.2]] },
   // West Loop (Deer & Zebra — leaves clean grass verge for booths & viewing decks)
   {
     id: 'west_loop',
-    width: 5.0,
+    width: 6.2,
     points: [
       [-10, -52],
       [-26, -44.5],
@@ -765,7 +774,7 @@ export const PATH_ROUTES = [
   // Central Spine (Lion front -> Central Lake -> Elephant front)
   {
     id: 'central_spine',
-    width: 5.2,
+    width: 6.4,
     points: [
       [-10, -52],
       [-15, -34],
@@ -782,7 +791,7 @@ export const PATH_ROUTES = [
   // East Loop (Tiger, Giraffe, Food Court & SE Pond)
   {
     id: 'east_loop',
-    width: 5.0,
+    width: 6.2,
     points: [
       [-10, -52],
       [14, -48.2],
@@ -800,7 +809,7 @@ export const PATH_ROUTES = [
   // South Promenade (in front of Elephant -> Aviary/Reptile North Promenade -> Food Court)
   {
     id: 'south_promenade',
-    width: 4.8,
+    width: 6.0,
     points: [
       [-29.5, 30.5],
       [-36.5, 46],
@@ -814,7 +823,7 @@ export const PATH_ROUTES = [
   // Lakefront boardwalk approach
   {
     id: 'lake_spur',
-    width: 4.4,
+    width: 5.6,
     points: [
       [-15, -12],
       [2, 2],
@@ -825,7 +834,7 @@ export const PATH_ROUTES = [
   // Primate Jungle spur (West North)
   {
     id: 'primate_spur',
-    width: 4.4,
+    width: 5.6,
     points: [
       [-10, -52],
       [-26, -44.5],
@@ -835,7 +844,7 @@ export const PATH_ROUTES = [
   // Expansion West spur -> West Mammal Sanctuary Avenue (x = -126)
   {
     id: 'west_exp_spur',
-    width: 4.6,
+    width: 5.8,
     points: [
       [-31.5, -12],
       [-72.0, -10],
@@ -847,7 +856,7 @@ export const PATH_ROUTES = [
   },
   {
     id: 'west_mammal_connect',
-    width: 4.8,
+    width: 6.0,
     points: [
       [-72.0, -10],
       [-126.0, -10]
@@ -855,7 +864,7 @@ export const PATH_ROUTES = [
   },
   {
     id: 'west_mammal_ave',
-    width: 5.0,
+    width: 6.2,
     points: [
       [-126.0, -64],
       [-126.0, -10],
@@ -867,7 +876,7 @@ export const PATH_ROUTES = [
   // South Aviary, Penguin, Toy Shop & Bird Gardens Boulevard (z = 132)
   {
     id: 'south_habitats_walk',
-    width: 4.6,
+    width: 5.8,
     points: [
       [-64, 60],
       [-68, 72.5],
@@ -877,7 +886,7 @@ export const PATH_ROUTES = [
   },
   {
     id: 'bird_boulevard_connector',
-    width: 4.8,
+    width: 6.0,
     points: [
       [-14.0, 82.4],
       [-14.0, 132.0]
@@ -885,7 +894,7 @@ export const PATH_ROUTES = [
   },
   {
     id: 'bird_boulevard',
-    width: 5.0,
+    width: 6.2,
     points: [
       [-126.0, 132.0],
       [-72.0, 132.0],
@@ -899,7 +908,7 @@ export const PATH_ROUTES = [
   // Expansion East spur -> East Reptile & Oceanarium Avenue (x = 128)
   {
     id: 'east_exp_spur',
-    width: 4.6,
+    width: 5.8,
     points: [
       [28, 12],
       [33.5, -14],
@@ -911,7 +920,7 @@ export const PATH_ROUTES = [
   },
   {
     id: 'east_reptile_connect',
-    width: 4.8,
+    width: 6.0,
     points: [
       [77.5, -12],
       [128.0, -12]
@@ -919,7 +928,7 @@ export const PATH_ROUTES = [
   },
   {
     id: 'east_aquarium_connect',
-    width: 4.8,
+    width: 6.0,
     points: [
       [77.5, 56],
       [128.0, 56]
@@ -927,7 +936,7 @@ export const PATH_ROUTES = [
   },
   {
     id: 'east_wing_ave',
-    width: 5.0,
+    width: 6.2,
     points: [
       [128.0, -64],
       [128.0, -12],
@@ -1071,13 +1080,18 @@ function getCurvedRoadSegments() {
       const bz = pts[i + 1].z;
       const dx = bx - ax;
       const dz = bz - az;
+      const segLen = Math.hypot(dx, dz) || 1;
       const seg = {
+        routeId: r.id,
+        isVehicleRoad: !PEDESTRIAN_ONLY_ROUTES.has(r.id),
         ax,
         az,
         bx,
         bz,
         dx,
         dz,
+        nx: -dz / segLen,
+        nz: dx / segLen,
         invL2: 1 / (dx * dx + dz * dz || 1),
         hw,
         minX: Math.min(ax, bx) - hw,
@@ -1112,6 +1126,44 @@ export function distToCurvedRoads(x, z) {
     if (d < minD) minD = d;
   }
   return minD;
+}
+
+// Returns signed lane offset on divided Car/Customer roads so cars drive strictly on +norm half
+// and walking visitors stay comfortably on the -norm Customer Walkway side of the yellow divider line!
+export function getRoadLaneInfo(x, z) {
+  let best = null;
+  let bestD = Infinity;
+  const segs = getCurvedRoadSegments();
+  const cellSegs = _roadCellGrid.get(cellKey(Math.floor(x / ROAD_GRID_CELL), Math.floor(z / ROAD_GRID_CELL)));
+  const list = cellSegs && cellSegs.length > 0 ? cellSegs : segs;
+
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (!s.isVehicleRoad) continue;
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * s.dx + (z - s.az) * s.dz) * s.invL2));
+    const px = s.ax + s.dx * t;
+    const pz = s.az + s.dz * t;
+    const vx = x - px;
+    const vz = z - pz;
+    const d = Math.hypot(vx, vz);
+    if (d <= s.hw + 0.3 && d < bestD) {
+      bestD = d;
+      const signedLat = vx * s.nx + vz * s.nz;
+      best = {
+        isVehicleRoad: true,
+        routeId: s.routeId,
+        hw: s.hw,
+        dividerOffset: ROAD_DIVIDER_OFFSET,
+        signedLat,
+        inCarLane: signedLat > ROAD_DIVIDER_OFFSET - 0.12,
+        nx: s.nx,
+        nz: s.nz,
+        cx: px,
+        cz: pz
+      };
+    }
+  }
+  return best;
 }
 
 // Nearest point on internal curved walkways (for orienting booths/shops toward the road & building paved aprons)
@@ -1402,9 +1454,25 @@ export function buildNavGraph() {
 
   for (const route of PATH_ROUTES) {
     if (route.id === 'parking_walk' || route.id === 'exit_walk') continue; // entrance/exit lanes handled separately
+    const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
+    const isVeh = !PEDESTRIAN_ONLY_ROUTES.has(route.id);
+    const walkOffset = isVeh ? route.width * 0.27 : 0; // Place pedestrian waypoints inside Customer Walkway (-norm half)!
     let prev = null;
-    for (const [px, pz] of route.points) {
-      const curr = getOrAddNode(px, pz, route.id);
+    for (let pi = 0; pi < route.points.length; pi++) {
+      const [px, pz] = route.points[pi];
+      let wx = px;
+      let wz = pz;
+      // Offset interior spans & clean endpoints into Customer Walkway while keeping exact junction coordinates sharable
+      if (isVeh && pi > 0 && pi < route.points.length - 1) {
+        const u = pi / (route.points.length - 1);
+        const tan = curve.getTangentAt(u).normalize();
+        const nx = -tan.z;
+        const nz = tan.x;
+        wx = px - nx * walkOffset;
+        wz = pz - nz * walkOffset;
+      }
+      const curr = getOrAddNode(wx, wz, route.id);
       if (prev !== null && prev !== curr) {
         if (!nodes[prev].edges.includes(curr)) nodes[prev].edges.push(curr);
         if (!nodes[curr].edges.includes(prev)) nodes[curr].edges.push(prev);

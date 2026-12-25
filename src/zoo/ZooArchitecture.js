@@ -4,8 +4,10 @@ import {
   BOLLARD_SPOTS,
   EXIT_GATE,
   PATH_ROUTES,
+  PEDESTRIAN_ONLY_ROUTES,
   PLAZA_SPOTS,
   QUEUE_SLOTS,
+  ROAD_DIVIDER_OFFSET,
   STREETLIGHT_SPOTS,
   ZOO_WALL_BOUNDS,
   getTerrainHeight,
@@ -159,6 +161,80 @@ export class ZooArchitecture {
       const curbMesh = new THREE.Mesh(curbGeo, curbMat);
       curbMesh.receiveShadow = true;
       this.rootGroup.add(curbMesh);
+
+      // Divided Car / Customer Road Markings on every internal vehicle road:
+      //  - Subtle darker tarmac car-lane surface strip (+norm side)
+      //  - Crisp yellow traffic divider line (ROAD_DIVIDER_OFFSET) separating Car Road Space & Customer Walkway!
+      if (!PEDESTRIAN_ONLY_ROUTES.has(route.id)) {
+        const lineHalf = 0.085;
+        const lineY = roadY + 0.012;
+        const carTintY = roadY + 0.005;
+        const divPos = [];
+        const divIdx = [];
+        const carPos = [];
+        const carIdx = [];
+
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const pt = curve.getPointAt(t);
+          const tan = curve.getTangentAt(t).normalize();
+          const norm = new THREE.Vector3(-tan.z, 0, tan.x);
+
+          // Crisp painted yellow divider line along ROAD_DIVIDER_OFFSET
+          const c0 = ROAD_DIVIDER_OFFSET - lineHalf;
+          const c1 = ROAD_DIVIDER_OFFSET + lineHalf;
+          divPos.push(
+            pt.x + norm.x * c0, lineY, pt.z + norm.z * c0,
+            pt.x + norm.x * c1, lineY, pt.z + norm.z * c1
+          );
+          // Dedicated Car Road Space smooth asphalt-slate lane tint (c1 .. halfW - 0.14)
+          const k0 = ROAD_DIVIDER_OFFSET + 0.14;
+          const k1 = halfW - 0.14;
+          carPos.push(
+            pt.x + norm.x * k0, carTintY, pt.z + norm.z * k0,
+            pt.x + norm.x * k1, carTintY, pt.z + norm.z * k1
+          );
+
+          if (i < segs) {
+            const a = i * 2;
+            divIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            carIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
+        }
+
+        if (!this._carLaneMat) {
+          this._carLaneMat = new THREE.MeshStandardMaterial({
+            color: '#484f56',
+            roughness: 0.9,
+            metalness: 0.03,
+            transparent: true,
+            opacity: 0.36,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2
+          });
+          this._dividerLineMat = new THREE.MeshBasicMaterial({
+            color: '#f5c542',
+            polygonOffset: true,
+            polygonOffsetFactor: -3,
+            polygonOffsetUnits: -3
+          });
+        }
+
+        const carLaneGeo = new THREE.BufferGeometry();
+        carLaneGeo.setAttribute('position', new THREE.Float32BufferAttribute(carPos, 3));
+        carLaneGeo.setIndex(carIdx);
+        carLaneGeo.computeVertexNormals();
+        const carLaneMesh = new THREE.Mesh(carLaneGeo, this._carLaneMat);
+        carLaneMesh.receiveShadow = true;
+        this.rootGroup.add(carLaneMesh);
+
+        const divGeo = new THREE.BufferGeometry();
+        divGeo.setAttribute('position', new THREE.Float32BufferAttribute(divPos, 3));
+        divGeo.setIndex(divIdx);
+        const divMesh = new THREE.Mesh(divGeo, this._dividerLineMat);
+        this.rootGroup.add(divMesh);
+      }
     });
 
     // Circular stone plazas at every junction above all road ribbons (zero Z-fighting & seamless joins!)

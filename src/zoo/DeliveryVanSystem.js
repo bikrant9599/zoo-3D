@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {
   ENCLOSURE_SPECS,
   PATH_ROUTES,
+  PEDESTRIAN_ONLY_ROUTES,
+  ROAD_DIVIDER_OFFSET,
   getTerrainHeight
 } from './ZooLayout.js';
 import { isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
@@ -188,22 +190,29 @@ export function buildCurvedRoadGraph() {
   };
 
   for (const r of PATH_ROUTES) {
-    if (r.id === 'parking_walk' || r.id === 'exit_walk') continue;
+    if (PEDESTRIAN_ONLY_ROUTES.has(r.id)) continue;
     const vecs = r.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
     const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
     const len = curve.getLength();
     const steps = Math.max(4, Math.ceil(len / 2.6));
+    const hw = r.width * 0.5;
+    // Drive centered cleanly inside the dedicated Car Lane (+norm half from yellow divider line to outer curb!)
+    const carLaneCenterOffset = (ROAD_DIVIDER_OFFSET + hw) * 0.5 + 0.08;
     let prev = null;
     for (let s = 0; s <= steps; s++) {
-      const pt = curve.getPointAt(s / steps);
-      const id = addOrMerge(pt.x, pt.z, r.id);
+      const t = s / steps;
+      const pt = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t).normalize();
+      const nx = -tan.z;
+      const nz = tan.x;
+      const id = addOrMerge(pt.x + nx * carLaneCenterOffset, pt.z + nz * carLaneCenterOffset, r.id);
       if (prev !== null && prev !== id) link(prev, id);
       prev = id;
     }
   }
 
-  // Link road junction crossings cleanly where different routes pass within 3.6m of each other
-  const LINK_SQ = 3.6 * 3.6;
+  // Link road junction crossings cleanly where different routes' car lanes meet across intersections
+  const LINK_SQ = 5.4 * 5.4;
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
       if (nodes[i].routeId === nodes[j].routeId) continue;
