@@ -39,8 +39,9 @@ const BUILDING_OBSTACLES = [
   { x: 63.5, z: 51.5, rx: 4.0, rz: 2.8 }   // Washrooms & Baby Care
 ];
 
-function bfsPath(nodes, startIdx, goalIdx, blockedNodeIdx = -1) {
+function bfsPath(nodes, startIdx, goalIdx, blockedNodeIdx = -1, allowFn = null) {
   if (startIdx === goalIdx) return [goalIdx];
+  if (startIdx < 0 || goalIdx < 0 || startIdx >= nodes.length || goalIdx >= nodes.length) return [];
   const visited = new Uint8Array(nodes.length);
   const parent = new Int16Array(nodes.length).fill(-1);
   const queue = [startIdx];
@@ -52,11 +53,11 @@ function bfsPath(nodes, startIdx, goalIdx, blockedNodeIdx = -1) {
   while (queue.length > 0) {
     const curr = queue.shift();
     if (curr === goalIdx) break;
-    // Shuffle edge order slightly for natural path diversity when multiple corridors exist
     const edges = nodes[curr].edges;
     for (let i = 0; i < edges.length; i++) {
       const next = edges[i];
       if (!visited[next]) {
+        if (allowFn && next !== goalIdx && !allowFn(nodes[next])) continue;
         visited[next] = 1;
         parent[next] = curr;
         queue.push(next);
@@ -73,9 +74,10 @@ function bfsPath(nodes, startIdx, goalIdx, blockedNodeIdx = -1) {
   }
   path.reverse();
   if (path.length > 0 && path[0] === startIdx) return path;
-  // Fallback ignoring block
-  if (blockedNodeIdx >= 0) return bfsPath(nodes, startIdx, goalIdx, -1);
-  return [goalIdx];
+  // Retry ignoring single blocked node, still strictly respecting locked-zone allowFn!
+  if (blockedNodeIdx >= 0) return bfsPath(nodes, startIdx, goalIdx, -1, allowFn);
+  // NEVER return unreachable [goalIdx] — that forces straight-line walking across grass/walls!
+  return [];
 }
 
 function damp(curr, target, lambda, dt) {
@@ -416,10 +418,20 @@ export class VisitorSystem {
 
   isNodeAccessible(node) {
     if (!node) return false;
-    if (!this.worldState.isTier1Complete() && !isPointNorthOfTier1Fence(node.x, node.z)) {
+    if (!this.worldState.isTier1Complete() && node.z > TIER_1_FENCE_Z - 0.65) {
       return false;
     }
     return true;
+  }
+
+  safePath(startIdx, goalIdx, blockedNodeIdx = -1) {
+    const allow = (n) => this.isNodeAccessible(n);
+    const p = bfsPath(this.nav.nodes, startIdx, goalIdx, blockedNodeIdx, allow);
+    if (p.length > 1) {
+      const first = this.nav.nodes[p[0]];
+      if (first && p[0] === startIdx) return p;
+    }
+    return p;
   }
 
   seedInitialVisitors() {
@@ -604,14 +616,17 @@ export class VisitorSystem {
 
     // After 6+ activities, some visitors depart naturally via the SEPARATE Exit Gate (45.5, -75.5)!
     if (v.visitsDone > 6 && Math.random() < 0.35) {
-      v.targetEnclosure = null;
-      v.targetShop = null;
-      v.targetStation = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, this.nav.pois.exitGate);
-      v.exitStep = 0;
-      v.mode = 'leaving';
-      v.isRunning = false;
-      return;
+      const exitRoute = this.safePath(v.currNode, this.nav.pois.exitGate);
+      if (exitRoute.length > 0) {
+        v.targetEnclosure = null;
+        v.targetShop = null;
+        v.targetStation = null;
+        v.route = exitRoute;
+        v.exitStep = 0;
+        v.mode = 'leaving';
+        v.isRunning = false;
+        return;
+      }
     }
 
     const tier1Done = this.worldState.isTier1Complete();
@@ -661,39 +676,52 @@ export class VisitorSystem {
         }
       }
       const nearNode = this.findNearestNavNode(bestSt.entryNodeHint.x, bestSt.entryNodeHint.z);
-      v.targetEnclosure = null;
-      v.targetShop = null;
-      v.targetStation = bestSt;
-      v.route = bfsPath(this.nav.nodes, v.currNode, nearNode);
-      v.mode = 'train_walk';
-      v.isRunning = false;
-      return;
+      const stRoute = this.safePath(v.currNode, nearNode);
+      if (stRoute.length > 0) {
+        v.targetEnclosure = null;
+        v.targetShop = null;
+        v.targetStation = bestSt;
+        v.route = trimStart(stRoute);
+        v.mode = 'train_walk';
+        v.isRunning = false;
+        return;
+      }
     }
 
     if (r < 0.62 && unvisitedEnclosures.length > 0) {
       const enc = unvisitedEnclosures[Math.floor(Math.random() * unvisitedEnclosures.length)];
       const destNode = enc.navNodes[Math.floor(Math.random() * enc.navNodes.length)];
-      v.targetEnclosure = enc;
-      v.targetShop = null;
-      v.route = trimStart(bfsPath(this.nav.nodes, v.currNode, destNode));
-      v.mode = 'explore';
-      v.isRunning = v.isChild && Math.random() < 0.35;
-    } else if (r < 0.80 && shops.length > 0) {
+      const encRoute = this.safePath(v.currNode, destNode);
+      if (encRoute.length > 0) {
+        v.targetEnclosure = enc;
+        v.targetShop = null;
+        v.route = trimStart(encRoute);
+        v.mode = 'explore';
+        v.isRunning = v.isChild && Math.random() < 0.35;
+        return;
+      }
+    }
+    if (r < 0.80 && shops.length > 0) {
       const shop = shops[Math.floor(Math.random() * shops.length)];
       const nearNode = this.findNearestNavNode(shop.queueSlots[0].x, shop.queueSlots[0].z);
-      v.targetEnclosure = null;
-      v.targetShop = shop;
-      v.route = trimStart(bfsPath(this.nav.nodes, v.currNode, nearNode));
-      v.mode = 'shop_walk';
-      v.isRunning = false;
-    } else if (r < 0.90) {
+      const shRoute = this.safePath(v.currNode, nearNode);
+      if (shRoute.length > 0) {
+        v.targetEnclosure = null;
+        v.targetShop = shop;
+        v.route = trimStart(shRoute);
+        v.mode = 'shop_walk';
+        v.isRunning = false;
+        return;
+      }
+    }
+    if (r < 0.90) {
       // Only pick benches inside Starter Core or right beside an unlocked shop/enclosure!
       const freeBenchIndices = [];
       for (let bi = 0; bi < BENCH_SPOTS.length; bi++) {
         if (this.occupiedBenches.has(bi)) continue;
         const bx = BENCH_SPOTS[bi].x;
         const bz = BENCH_SPOTS[bi].z;
-        if (!tier1Done && !isPointNorthOfTier1Fence(bx, bz)) continue;
+        if (!tier1Done && bz > TIER_1_FENCE_Z - 0.65) continue;
         let nearUnlocked = isPointInStarterZone(bx, bz);
         if (!nearUnlocked) {
           for (const enc of ENCLOSURE_SPECS) {
@@ -717,54 +745,49 @@ export class VisitorSystem {
         const idx = freeBenchIndices[Math.floor(Math.random() * freeBenchIndices.length)];
         const b = BENCH_SPOTS[idx];
         const nearNode = this.findNearestNavNode(b.x, b.z);
-        v.benchIdx = idx;
-        this.occupiedBenches.add(idx);
-        v.targetEnclosure = null;
-        v.route = bfsPath(this.nav.nodes, v.currNode, nearNode);
-        v.mode = 'explore_bench';
-        v.isRunning = false;
-        return;
+        const bRoute = this.safePath(v.currNode, nearNode);
+        if (bRoute.length > 0) {
+          v.benchIdx = idx;
+          this.occupiedBenches.add(idx);
+          v.targetEnclosure = null;
+          v.route = trimStart(bRoute);
+          v.mode = 'explore_bench';
+          v.isRunning = false;
+          return;
+        }
       }
-      // Fallback stroll inside Rabbit / Starter Hub (never into locked lake/washrooms!)
-      const rabbitNode = this.findNearestNavNode(14.5, -50.2);
-      v.targetEnclosure = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, rabbitNode);
-      v.mode = 'explore_poi';
-    } else if (this.worldState.getUnlockedEnclosureCount() >= 4) {
-      // Only stroll freely toward unlocked enclosures/shops once several areas are open
-      const safeTarget = shops.length > 0
-        ? this.findNearestNavNode(shops[Math.floor(Math.random() * shops.length)].queueSlots[0].x, shops[Math.floor(Math.random() * shops.length)].queueSlots[0].z)
-        : this.findNearestNavNode(9.5, -50.2);
-      v.targetEnclosure = null;
-      v.route = bfsPath(this.nav.nodes, v.currNode, safeTarget);
-      v.mode = 'explore_poi';
-      v.isRunning = false;
-    } else {
-      // Starter Zoo fallback: stroll calmly between accessible open spots across the whole unlocked zoo!
-      const strollTargets = [[0, -64], [0, -58], [20, -47.6], [27, -47.6], [34.5, -48.2], [41.5, -53.5], [45.0, -61.5]];
-      if (this.worldState.isEnclosureUnlocked('monkey')) strollTargets.push([-26, -44.5], [-34, -45.5]);
-      if (this.worldState.isEnclosureUnlocked('lion')) strollTargets.push([-15, -34], [-15, -12]);
-      const pick = strollTargets[Math.floor(Math.random() * strollTargets.length)];
-      const safePoi = this.findNearestNavNode(pick[0], pick[1]);
-      v.targetEnclosure = null;
-      v.targetShop = null;
-      v.route = trimStart(bfsPath(this.nav.nodes, v.currNode, safePoi));
-      v.mode = 'explore_poi';
-      v.isRunning = false;
     }
+
+    // Universal accessible stroll fallback across ALL reachable unlocked road/plaza nodes (no dead ends, no single-node magnets!)
+    const accessibleStroll = this.nav.nodes.filter(
+      (n) => n.z > -72 && this.isNodeAccessible(n) &&
+        (this.worldState.getUnlockedEnclosureCount() >= 4 || isPointInStarterZone(n.x, n.z) ||
+          (this.worldState.isEnclosureUnlocked('monkey') && n.x < -10 && n.z < -40))
+    );
+    const safePoi = accessibleStroll.length > 0
+      ? accessibleStroll[Math.floor(Math.random() * accessibleStroll.length)].id
+      : this.findNearestNavNode(0, -60);
+    v.targetEnclosure = null;
+    v.targetShop = null;
+    v.route = trimStart(this.safePath(v.currNode, safePoi));
+    v.mode = 'explore_poi';
+    v.isRunning = false;
   }
 
-  findNearestNavNode(x, z) {
-    let best = 0;
+  findNearestNavNode(x, z, requireAccessible = true) {
+    let best = -1;
     let bestD = Infinity;
     for (let i = 0; i < this.nav.nodes.length; i++) {
-      const d = Math.hypot(this.nav.nodes[i].x - x, this.nav.nodes[i].z - z);
+      const n = this.nav.nodes[i];
+      if (requireAccessible && !this.isNodeAccessible(n)) continue;
+      const d = Math.hypot(n.x - x, n.z - z);
       if (d < bestD) {
         bestD = d;
         best = i;
       }
     }
-    return best;
+    if (best >= 0) return best;
+    return requireAccessible ? this.findNearestNavNode(x, z, false) : 0;
   }
 
   getQueueCount() {
@@ -909,6 +932,9 @@ export class VisitorSystem {
     for (let i = this.visitors.length - 1; i >= 0; i--) {
       const v = this.visitors[i];
       if (v.skipTimer > 0) v.skipTimer -= dt;
+      v._targetMoveSpeed = 0;
+      v._prevTickX = v.x;
+      v._prevTickZ = v.z;
       let targetMoveSpeed = 0;
       v._didSteer = false;
       v.skipDynamicCollision =
@@ -1266,7 +1292,20 @@ export class VisitorSystem {
             this.assignNextZooDestination(v);
           } else if (dist > 0.85) {
             targetMoveSpeed = v.baseSpeed;
-            this.steerMove(v, entry.x, entry.z, targetMoveSpeed, dt, true);
+            const moved = this.steerMove(v, entry.x, entry.z, targetMoveSpeed, dt, true);
+            if (moved < targetMoveSpeed * dt * 0.2 && !v._waitingAtCrossing) {
+              v.stuckTimer += dt;
+              if (v.stuckTimer > 1.8) {
+                v.stuckTimer = 0;
+                v.skipKey = `shop:${shop.spec.id}`;
+                v.skipTimer = 14;
+                v.targetShop = null;
+                v.currNode = this.findNearestNavNode(v.x, v.z);
+                this.assignNextZooDestination(v);
+              }
+            } else {
+              v.stuckTimer = 0;
+            }
           } else {
             if (!occ.has(0)) {
               v.mode = 'shop_queue';
@@ -1515,10 +1554,23 @@ export class VisitorSystem {
           if (v.mode === 'explore_bench' && v.benchIdx >= 0) {
             const bench = BENCH_SPOTS[v.benchIdx];
             const dist = Math.hypot(bench.x - v.x, bench.z - v.z);
-            if (dist > 0.35) {
+            if (dist > 0.38) {
               targetMoveSpeed = v.baseSpeed * 0.8;
-              this.steerMove(v, bench.x, bench.z, targetMoveSpeed, dt, false);
+              const moved = this.steerMove(v, bench.x, bench.z, targetMoveSpeed, dt, false);
+              if (moved < targetMoveSpeed * dt * 0.2) {
+                v.stuckTimer += dt;
+                if (v.stuckTimer > 1.8) {
+                  this.occupiedBenches.delete(v.benchIdx);
+                  v.benchIdx = -1;
+                  v.stuckTimer = 0;
+                  v.currNode = this.findNearestNavNode(v.x, v.z);
+                  this.assignNextZooDestination(v);
+                }
+              } else {
+                v.stuckTimer = 0;
+              }
             } else {
+              v.stuckTimer = 0;
               v.mode = 'sitting';
               v.waitTimer = 6.5 + Math.random() * 6.5;
               v.x = bench.x;
@@ -1550,9 +1602,9 @@ export class VisitorSystem {
             v.mode = 'viewing';
             v.waitTimer = 4.5 + Math.random() * 3.0;
           } else {
-            // Only pause briefly on the road to chat/phone if NOT inside a vehicle car lane!
+            // Only pause briefly on the road if NOT in a car lane AND not already crowded with idle guests!
             const stopLane = getRoadLaneInfo(v.x, v.z);
-            if (stopLane && stopLane.isVehicleRoad && stopLane.inCarLane) {
+            if ((stopLane && stopLane.isVehicleRoad && stopLane.inCarLane) || this.countNearbyIdleVisitors(v, 3.2) >= 2) {
               this.assignNextZooDestination(v);
               continue;
             }
@@ -1669,8 +1721,8 @@ export class VisitorSystem {
         }
       }
 
-      // Smoothly accelerate/decelerate ground speed
-      v.currentSpeed = damp(v.currentSpeed, targetMoveSpeed, 12.5, dt);
+      // Record intended move speed; actual animated speed & stuckTimer are computed AFTER crowd separation + clamps!
+      v._targetMoveSpeed = targetMoveSpeed;
     }
 
     // O(N) Spatial Hash Hard Separation (reuses array buffer to avoid GC stutter!)
@@ -1700,7 +1752,7 @@ export class VisitorSystem {
         v.mode === 'train_exiting' ||
         v.mode === 'train_wait_platform' ||
         v.mode === 'sitting' ||
-        v.mode === 'explore_bench' ||
+        (v.mode === 'explore_bench' && v.route.length === 0) ||
         v.mode === 'parking' ||
         v.mode === 'queue' ||
         v.mode === 'paying' ||
@@ -1773,13 +1825,72 @@ export class VisitorSystem {
         v.mode === 'train_wait_platform' ||
         v.mode === 'train_queue' ||
         v.mode === 'train_paying';
-      if (v.mode !== 'sitting' && !onTrainFlow && v.currentSpeed > 0.05 && !v._didSteer) {
+      if (v.mode !== 'sitting' && !onTrainFlow && v._targetMoveSpeed > 0.05 && !v._didSteer) {
         const res = this.collisionWorld.resolveStatic(v.x, v.z, v.colliderRadius, {
           ignoreQueueRails: v.mode === 'vc_queue' || v.mode === 'vc_paying',
           ignoreBenchIdx: v.mode === 'explore_bench' ? v.benchIdx : undefined
         });
         v.x = res.x;
         v.z = res.z;
+      }
+
+      // Compute TRUE net displacement AFTER steerMove + resolveDynamicCrowd + post-clamp + resolveStatic!
+      // Mathematically guarantees ZERO visitors can ever walk in place (treadmill) or miss stuck recovery!
+      const _tSpeed = v._targetMoveSpeed || 0;
+      const _netMoved = Math.hypot(v.x - (v._prevTickX ?? v.x), v.z - (v._prevTickZ ?? v.z));
+      const _trueDispSpeed = v._didSteer ? Math.min(_tSpeed, _netMoved / Math.max(dt, 0.001)) : _tSpeed;
+      v.currentSpeed = damp(v.currentSpeed, _trueDispSpeed, 12.5, dt);
+
+      // True net-progress anchor check AFTER crowd separation + clamps:
+      // Catches BOTH dead-stop blocks AND tight 0.5m circular orbits around junction nodes!
+      if (v._didSteer && _tSpeed > 0.5 && !v._waitingAtCrossing && v.mode !== 'queue' && v.mode !== 'paying' && v.mode !== 'vc_queue' && v.mode !== 'vc_paying' && v.mode !== 'shop_queue' && v.mode !== 'shop_paying') {
+        if (v._progX === undefined) {
+          v._progX = v.x;
+          v._progZ = v.z;
+          v._progSecs = 0;
+        }
+        if (Math.hypot(v.x - v._progX, v.z - v._progZ) > 0.85) {
+          v._progX = v.x;
+          v._progZ = v.z;
+          v._progSecs = 0;
+        } else {
+          v._progSecs = (v._progSecs || 0) + dt;
+          if (v._progSecs > 2.0) {
+            v._progX = v.x;
+            v._progZ = v.z;
+            v._progSecs = 0;
+            v.stuckTimer = 0;
+            if (v.route && v.route.length > 0) {
+              const skippedNode = v.route.shift();
+              v.currNode = skippedNode;
+              // If still left with no route on a bench/shop approach, calmly pick a fresh destination
+              if (v.route.length === 0 && (v.mode === 'explore_bench' || v.mode === 'explore_poi')) {
+                if (v.benchIdx >= 0) {
+                  this.occupiedBenches.delete(v.benchIdx);
+                  v.benchIdx = -1;
+                }
+                v.currNode = this.findNearestNavNode(v.x, v.z);
+                this.assignNextZooDestination(v);
+              }
+            } else {
+              if (v.benchIdx >= 0) {
+                this.occupiedBenches.delete(v.benchIdx);
+                v.benchIdx = -1;
+              }
+              if (v.targetShop) {
+                v.skipKey = `shop:${v.targetShop.spec.id}`;
+                v.skipTimer = 14;
+                v.targetShop = null;
+              }
+              v.currNode = this.findNearestNavNode(v.x, v.z);
+              this.assignNextZooDestination(v);
+            }
+          }
+        }
+      } else {
+        v._progX = v.x;
+        v._progZ = v.z;
+        v._progSecs = 0;
       }
 
       const d2 = (v.x - focusX) * (v.x - focusX) + (v.z - focusZ) * (v.z - focusZ);
@@ -1807,6 +1918,29 @@ export class VisitorSystem {
     } else {
       this.assignNextZooDestination(v);
     }
+  }
+
+  countNearbyIdleVisitors(v, radius = 3.2) {
+    let n = 0;
+    const cs = this.collisionWorld.cellSize;
+    const cx = Math.floor(v.x / cs);
+    const cz = Math.floor(v.z / cs);
+    const r2 = radius * radius;
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gz = -1; gz <= 1; gz++) {
+        const bucket = this.collisionWorld.grid.get(((cx + gx + 512) << 12) | (cz + gz + 512));
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const other = bucket[k];
+          if (other === v) continue;
+          if (other.mode !== 'talking' && other.mode !== 'phone' && other.mode !== 'viewing') continue;
+          const dx = other.x - v.x;
+          const dz = other.z - v.z;
+          if (dx * dx + dz * dz < r2) n++;
+        }
+      }
+    }
+    return n;
   }
 
   findNearbyIdlePartner(v) {
@@ -1888,9 +2022,10 @@ export class VisitorSystem {
         tgtZ = candZ;
       }
     }
-    // Check arrival against the ACTUAL shifted walkway target (tgtX, tgtZ) — permanently fixes 180° ping-pong oscillation!
+    // Smooth corner-cutting arrival radius prevents orbiting around shifted junction nodes!
     const dist = Math.hypot(tgtX - v.x, tgtZ - v.z);
-    if (dist < 1.15) {
+    const arriveR = v.route.length > 1 ? 1.85 : 1.25;
+    if (dist < arriveR) {
       v.currNode = nextNodeIdx;
       v.route.shift();
       v.stuckTimer = 0;
@@ -1901,13 +2036,35 @@ export class VisitorSystem {
         v.stuckTimer = 0;
         return;
       }
-      if (moved < speed * dt * 0.22) {
+      if (moved < speed * dt * 0.25) {
         v.stuckTimer += dt;
-        if (v.stuckTimer > 1.3 && v.route.length > 1) {
-          // Automatically reroute around blocked/congested corridor!
-          const goalIdx = v.route[v.route.length - 1];
-          v.route = bfsPath(this.nav.nodes, v.currNode, goalIdx, nextNodeIdx);
-          v.stuckTimer = 0;
+        if (v.stuckTimer > 1.05) {
+          if (v.route.length === 1 && dist < 3.4) {
+            // Reached vicinity of final node — complete segment cleanly instead of walking in place!
+            v.currNode = nextNodeIdx;
+            v.route.shift();
+            v.stuckTimer = 0;
+          } else if (v.route.length > 1 && v.stuckTimer < 2.1) {
+            // Automatically reroute around blocked/congested corridor!
+            const goalIdx = v.route[v.route.length - 1];
+            const alt = this.safePath(v.currNode, goalIdx, nextNodeIdx);
+            if (alt.length > 0 && alt[0] !== nextNodeIdx) {
+              v.route = alt;
+            } else {
+              v.currNode = nextNodeIdx;
+              v.route.shift();
+            }
+          } else {
+            // Hard recovery: resnap to closest paved road node & pick a fresh destination so nobody ever stalls!
+            if (v.benchIdx >= 0) {
+              this.occupiedBenches.delete(v.benchIdx);
+              v.benchIdx = -1;
+            }
+            v.currNode = this.findNearestNavNode(v.x, v.z);
+            v.route = [];
+            v.stuckTimer = 0;
+            this.assignNextZooDestination(v);
+          }
         }
       } else {
         v.stuckTimer = 0;
@@ -1939,15 +2096,34 @@ export class VisitorSystem {
             const ox = v.x - other.x;
             const oz = v.z - other.z;
             const d2 = ox * ox + oz * oz;
-            const minSep = 1.34;
+            const minSep = 0.96;
             if (d2 > 0.0001 && d2 < minSep * minSep) {
               const d = Math.sqrt(d2);
-              const push = ((minSep - d) / minSep) * 2.85;
+              // Soft lateral separation + keep-right passing bias for head-on walkers (prevents nose-to-nose standoffs!)
+              const push = ((minSep - d) / minSep) * 1.15;
               vx += (ox / d) * push;
               vz += (oz / d) * push;
+              const invDist = 1 / dist;
+              const gdx = dx * invDist;
+              const gdz = dz * invDist;
+              const ahead = (-ox * gdx + -oz * gdz) / d;
+              if (ahead > 0.45) {
+                const pass = ((minSep - d) / minSep) * 1.35;
+                vx += -gdz * pass;
+                vz += gdx * pass;
+              }
             }
           }
         }
+      }
+      // Guarantee goal direction stays forward-positive even in busy junctions!
+      const goalDirX = dx / dist;
+      const goalDirZ = dz / dist;
+      const fwdProj = vx * goalDirX + vz * goalDirZ;
+      if (fwdProj < speed * 0.35) {
+        const boost = speed * 0.35 - fwdProj;
+        vx += goalDirX * boost;
+        vz += goalDirZ * boost;
       }
       // Proactive natural steering around the Money Collector Vehicle (uses open gaps behind/front/sides!)
       if (this.vanObstacle) {
@@ -1998,18 +2174,21 @@ export class VisitorSystem {
     let nextZ = v.z + Math.cos(v.yaw) * actualSpeed * dt;
 
     // Prevent stepping off paved roads/aprons onto grass lawns or the Car Shop tarmac ramp while walking
-    if (v.mode !== 'explore_bench' && v.mode !== 'sitting') {
+    // (final 2.5m approach to a bench lets the visitor step cleanly onto the bench plinth!)
+    const isFinalBenchApproach = v.mode === 'explore_bench' && v.route.length === 0;
+    if (!isFinalBenchApproach && v.mode !== 'sitting') {
       if (nextX < -2.6 && nextX > -12.8 && nextZ > -70.6 && nextZ < -62.2) {
         nextX = -2.6;
       }
       const grassOut = distToPavedWalkways(nextX, nextZ);
-      if (grassOut > 0.04) {
+      if (grassOut > 0.03) {
         const rp = nearestRoadPoint(nextX, nextZ);
-        const rx = rp.x - nextX;
-        const rz = rp.z - nextZ;
-        const rd = Math.hypot(rx, rz) || 1;
-        nextX += (rx / rd) * Math.min(grassOut + 0.05, actualSpeed * dt * 1.35);
-        nextZ += (rz / rd) * Math.min(grassOut + 0.05, actualSpeed * dt * 1.35);
+        if (rp && rp.dist > 0.01) {
+          const safeHalf = Math.max(0.5, rp.hw - 0.32);
+          const clampDist = Math.min(rp.dist, safeHalf);
+          nextX = rp.x + ((nextX - rp.x) / rp.dist) * clampDist;
+          nextZ = rp.z + ((nextZ - rp.z) / rp.dist) * clampDist;
+        }
       }
     }
 

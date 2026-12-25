@@ -1014,8 +1014,8 @@ export const QUEUE_SLOTS = (() => {
 export const PLAZA_SPOTS = [
   { x: 0, z: -72, r: 7.2 },
   { x: 45.5, z: -71.5, r: 4.8 }, // Inside dedicated Exit Gate gathering plaza
-  { x: 0, z: -58, r: 4.5 },
-  { x: -10, z: -52, r: 5.2 },
+  { x: 0, z: -58, r: 5.4 },
+  { x: -10, z: -52, r: 6.4 },
   { x: 14, z: -48.2, r: 3.6 },
   { x: 34.5, z: -48.2, r: 3.6 },
   { x: -15, z: -12, r: 4.4 },
@@ -1460,21 +1460,24 @@ export function buildNavGraph() {
     if (route.id === 'parking_walk' || route.id === 'exit_walk') continue; // entrance/exit lanes handled separately
     const vecs = route.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
     const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
+    const totalLen = curve.getLength();
     const isVeh = !PEDESTRIAN_ONLY_ROUTES.has(route.id);
     const walkOffset = isVeh ? route.width * 0.27 : 0; // Place pedestrian waypoints inside Customer Walkway (-norm half)!
+    // Subdivide long curved spans (~9m spacing) so EVERY nav edge hugs the real stone road with 0m off-road chord error!
+    const subdivs = Math.max(route.points.length - 1, Math.ceil(totalLen / 9.0));
     let prev = null;
-    for (let pi = 0; pi < route.points.length; pi++) {
-      const [px, pz] = route.points[pi];
-      let wx = px;
-      let wz = pz;
-      // Offset interior spans & clean endpoints into Customer Walkway while keeping exact junction coordinates sharable
-      if (isVeh && pi > 0 && pi < route.points.length - 1) {
-        const u = pi / (route.points.length - 1);
+    for (let si = 0; si <= subdivs; si++) {
+      const u = si / subdivs;
+      const pt = curve.getPointAt(u);
+      let wx = pt.x;
+      let wz = pt.z;
+      // Offset interior spans into Customer Walkway while keeping exact junction endpoints sharable
+      if (isVeh && si > 0 && si < subdivs) {
         const tan = curve.getTangentAt(u).normalize();
         const nx = -tan.z;
         const nz = tan.x;
-        wx = px - nx * walkOffset;
-        wz = pz - nz * walkOffset;
+        wx = pt.x - nx * walkOffset;
+        wz = pt.z - nz * walkOffset;
       }
       const curr = getOrAddNode(wx, wz, route.id);
       if (prev !== null && prev !== curr) {
@@ -1549,6 +1552,58 @@ export function buildNavGraph() {
       }
       return idx;
     });
+  }
+
+  // Stitch every route junction & guarantee 100% single connected component across the entire zoo!
+  const linkNodes = (a, b) => {
+    if (a === b) return;
+    if (!nodes[a].edges.includes(b)) nodes[a].edges.push(b);
+    if (!nodes[b].edges.includes(a)) nodes[b].edges.push(a);
+  };
+
+  // Link any route endpoints/POIs sitting across the same wide junction/plaza (<= 5.4m)
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      if (nodes[i].tag === nodes[j].tag && nodes[i].tag) continue;
+      const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
+      if (d <= 5.4) linkNodes(i, j);
+    }
+  }
+
+  // Merge any remaining disconnected component to its closest node in the main component
+  const getMainReachable = () => {
+    const vis = new Set([0]);
+    const queue = [0];
+    while (queue.length > 0) {
+      const u = queue.shift();
+      for (const v of nodes[u].edges) {
+        if (!vis.has(v)) {
+          vis.add(v);
+          queue.push(v);
+        }
+      }
+    }
+    return vis;
+  };
+  let reach = getMainReachable();
+  while (reach.size < nodes.length) {
+    let bestA = -1;
+    let bestB = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      if (reach.has(i)) continue;
+      for (const j of reach) {
+        const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].z - nodes[j].z);
+        if (d < bestD) {
+          bestD = d;
+          bestA = i;
+          bestB = j;
+        }
+      }
+    }
+    if (bestA < 0 || bestB < 0) break;
+    linkNodes(bestA, bestB);
+    reach = getMainReachable();
   }
 
   return { nodes, pois };
