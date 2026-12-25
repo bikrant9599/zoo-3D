@@ -1228,6 +1228,8 @@ function isPropSpotClear(x, z, radius, encMargin = 1.3) {
   if (distToTrainTrack(x, z) < radius + 2.6 || isNearTrainStation(x, z, 0.5)) return false;
   // Clear of Entrance Lodge & Queue Forecourt
   if (Math.abs(x) < 14.5 && z < -68) return false;
+  // Clear of Car Shop showroom (-9.5, -66.8) & open exit driveway corridor to Main Concourse (0, -64.0)
+  if (x > -13.2 && x < -1.2 && z > -71.2 && z < -61.8) return false;
   // Clear of Dedicated Exit Gate, Courtyard & Inner Exit Walkway
   if (x > 36.5 && x < 54.5 && z < -67.5) return false;
   if (x > 40.5 && x < 50.0 && z > -69 && z < -51) return false;
@@ -1365,8 +1367,8 @@ const _curbLayout = (() => {
     lamps.push({ x: lx, z: lz, ry });
   }
 
-  // 3. Symmetrical Curb Bollards along Main Entrance Concourse & Lake Approach
-  for (const [bx, bz] of [[-4.0, -66.0], [4.0, -66.0], [-4.0, -60.5], [4.0, -60.5]]) {
+  // 3. Symmetrical Curb Bollards along Main Entrance Concourse & Lake Approach (skip Car Shop driveway on West curb!)
+  for (const [bx, bz] of [[4.0, -66.0], [-4.0, -60.5], [4.0, -60.5]]) {
     if (distToCurvedRoads(bx, bz) >= 0.4) {
       bollards.push([bx, bz]);
     }
