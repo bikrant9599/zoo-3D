@@ -6,17 +6,17 @@ import {
 } from './ZooLayout.js';
 import { isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
-import { DELIVERY_MAN_COST, DELIVERY_MAN_SALARY } from '../core/WorldState.js';
+import { DELIVERY_MAN_COST, DELIVERY_MAN_SALARY, CAR_MAX_CAPACITY } from '../core/WorldState.js';
 
-export const CAR_MAX_CAPACITY = 5000; // ₹5,000 capacity -> triggers "CAR FULL — Collect Money" top-up prompt!
+export { CAR_MAX_CAPACITY }; // ₹2,00,000 (2 Lakh) capacity -> triggers "MONEY COLLECTOR FULL!"
 
 // Verified road-clear Car Shop spot immediately inside the Entry Gate (facing East onto gate_concourse!)
 export const DELIVERY_DEPOT = {
   bayX: -9.5,
   bayZ: -66.8,
   bayYaw: Math.PI * 0.44, // Angled cleanly facing East-South-East straight onto main entry road
-  padX: -9.5,
-  padZ: -66.8,
+  padX: -10.8,
+  padZ: -68.9,
   drivewayExitX: 0.0,
   drivewayExitZ: -64.0,
   standeeX: -5.4,
@@ -27,20 +27,21 @@ export const DELIVERY_DEPOT = {
 
 const STATUS_LABELS = {
   showroom_display: 'For Sale (₹5,00,000)',
-  idle_parked: 'Ready at Car Shop',
-  resting: 'Resting',
-  entering_van: 'Starting Money Car',
+  idle_parked: 'Waiting',
+  resting: 'Waiting',
+  entering_van: 'Driving to counter',
   driving_to_counter: 'Driving to counter',
+  parking_at_counter: 'Parking',
   exiting_van: 'Collecting money',
   walking_to_counter: 'Collecting money',
   collecting_money: 'Collecting money',
   walking_to_van_load: 'Loading money',
   loading_van: 'Loading money',
-  driving_to_organizer: 'Coming to you',
-  waiting_at_organizer: 'Waiting • Collect cash!',
-  car_full_waiting: 'CAR FULL • Collect money!',
-  driving_to_shop: 'Returning to Car Shop',
-  returning_driver: 'Ready at Car Shop'
+  driving_to_organizer: 'Returning to organizer',
+  waiting_at_organizer: 'Waiting for organizer',
+  car_full_waiting: 'Vehicle full',
+  driving_to_shop: 'Money collection completed',
+  returning_driver: 'Waiting'
 };
 
 function makeSignTexture(title, subtitle = '', bg = '#0f2d1f', fg = '#ecfdf5', accent = '#34d399', w = 512, h = 160) {
@@ -342,24 +343,42 @@ export class DeliveryVanSystem {
       this.updateCashVisuals();
     }
 
-    // Safe reload recovery: if player already owns car & had cash >= capacity, show Car Full prompt;
-    // otherwise keep patrolling or allow manual call cleanly (zero lost or duplicated money!)
-    if (this.owned && this.worldState.delivery.inTransitCash > 0) {
-      this.tripTxId = this.worldState.delivery.activeTask?.txId || this.worldState.generateDeliveryTxId('rec');
-      if (this.worldState.delivery.inTransitCash >= CAR_MAX_CAPACITY) {
+    // Restore exact saved vehicle location, balance & delivery state on restart (zero teleport, zero loss!)
+    if (this.owned) {
+      const pose = this.worldState.delivery.vehiclePose;
+      if (pose && Number.isFinite(pose.x) && Number.isFinite(pose.z)) {
+        this.vanX = pose.x;
+        this.vanZ = pose.z;
+        this.vanYaw = Number.isFinite(pose.yaw) ? pose.yaw : DELIVERY_DEPOT.bayYaw;
+        if (pose.currentLocation) this.currentLocation = pose.currentLocation;
+      }
+      const inCar = this.worldState.delivery.inTransitCash || 0;
+      if (inCar > 0) {
+        this.tripTxId = this.worldState.delivery.activeTask?.txId || this.worldState.generateDeliveryTxId('rec');
+      }
+      if (inCar >= CAR_MAX_CAPACITY) {
         this.workerVisible = true;
         this.engineRunning = false;
         this.hazardLights = true;
-        this.state = 'car_full_waiting';
-        this.currentLocation = 'Car Shop Bay';
-        this.currentTaskLabel = `CAR FULL (₹${this.worldState.delivery.inTransitCash.toLocaleString('en-IN')}) — Press Collect!`;
+        if (pose?.state === 'driving_to_organizer' || pose?.state === 'waiting_at_organizer') {
+          this.state = pose.state === 'waiting_at_organizer' ? 'waiting_at_organizer' : 'driving_to_organizer';
+          this.workerVisible = false;
+          this.engineRunning = this.state === 'driving_to_organizer';
+        } else {
+          this.state = 'car_full_waiting';
+          this.currentTaskLabel = `MONEY COLLECTOR FULL (₹${inCar.toLocaleString('en-IN')})`;
+        }
+      } else if (pose?.state === 'driving_to_organizer' || pose?.state === 'waiting_at_organizer') {
+        this.state = inCar > 0 ? pose.state : 'idle_parked';
+        this.workerVisible = this.state !== 'driving_to_organizer';
+        this.engineRunning = this.state === 'driving_to_organizer';
       } else {
-        this.workerVisible = false;
-        this.engineRunning = true;
-        this.currentLocation = 'Car Shop Bay';
-        this.currentTaskLabel = 'Continuing cash patrol';
         this.state = 'idle_parked';
+        this.workerVisible = Math.hypot(this.vanX - DELIVERY_DEPOT.bayX, this.vanZ - DELIVERY_DEPOT.bayZ) < 3.5;
+        this.engineRunning = false;
+        this.currentTaskLabel = 'Resuming counter patrol';
       }
+      if (this.scene) this._syncVanVisuals(0);
     }
   }
 
@@ -484,6 +503,11 @@ export class DeliveryVanSystem {
     }
     this.preBuyBarrier = preBuy;
     showroom.add(preBuy);
+
+    // Compact Money Storage vault rack tucked neatly along showroom rear-left (zero road/driveway obstruction!)
+    this.storageTray = createMoneyTray({ width: 1.45, depth: 0.72 });
+    this.storageTray.root.position.set(-1.35, 0.11, -2.35);
+    showroom.add(this.storageTray.root);
 
     this.showroomGroup = showroom;
     grp.add(showroom);
@@ -895,8 +919,12 @@ export class DeliveryVanSystem {
   }
 
   updateCashVisuals() {
-    if (!this.carCashTray) return;
-    updateMoneyTray(this.carCashTray, this.worldState.delivery?.inTransitCash || 0, 500);
+    if (this.carCashTray) {
+      updateMoneyTray(this.carCashTray, this.worldState.delivery?.inTransitCash || 0, 500);
+    }
+    if (this.storageTray) {
+      updateMoneyTray(this.storageTray, this.worldState.delivery?.storedDeliveredCash || 0, 500);
+    }
   }
 
   updateStoragePileVisual() {
@@ -950,9 +978,9 @@ export class DeliveryVanSystem {
     this.hazardLights = false;
     this.updateCashVisuals();
     audio?.playCashCollect?.();
-    this._notify(`💵 Collected ₹${res.amount.toLocaleString('en-IN')} from Money Car!`);
+    this._notify(`💵 Collected ₹${res.amount.toLocaleString('en-IN')} to Money Storage! Vehicle reset to ₹0 / ₹2,00,000.`);
 
-    // Continue patrolling immediately if more counters already have cash, else return smoothly to Car Shop!
+    // Resume automatic counter collection duties cleanly!
     const more = this.getEligibleCounters();
     if (more.length > 0) {
       this._dispatchStops(more, 'all');
@@ -962,7 +990,7 @@ export class DeliveryVanSystem {
         this._startReturnToCarShop();
       } else {
         this.state = 'idle_parked';
-        this.autoDispatchTimer = 2.5;
+        this.autoDispatchTimer = 2.0;
       }
     }
     return res;
@@ -1213,9 +1241,9 @@ export class DeliveryVanSystem {
 
     const mgrDist = manager ? Math.hypot(manager.x - this.vanX, manager.z - this.vanZ) : 999;
 
-    // Always keep passing visitors clear of the car's physical doors/mirrors/bumper even while stopped!
+    // Keep passing visitors steering cleanly around the stationary vehicle using available gaps!
     if (visitorSystem?.detectAndReactToVan && this.state !== 'showroom_display' && this.state !== 'driving_to_counter' && this.state !== 'driving_to_organizer' && this.state !== 'driving_to_shop') {
-      visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, 0, false, dt);
+      visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, 0, false, dt, true);
     }
 
     switch (this.state) {
@@ -1285,6 +1313,7 @@ export class DeliveryVanSystem {
         const done = this._driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist);
         if (done) {
           this.speed = 0;
+          this.reversing = false;
           this.currentLocation = this.activeStop.label;
           this.state = 'exiting_van';
           this.stateTimer = 0.4;
@@ -1294,8 +1323,10 @@ export class DeliveryVanSystem {
 
       case 'exiting_van': {
         this.workerVisible = true;
-        this.workerX = this.vanX + Math.cos(this.vanYaw) * 1.25;
-        this.workerZ = this.vanZ - Math.sin(this.vanYaw) * 1.25;
+        const sideX = this.vanX + Math.cos(this.vanYaw) * 1.25;
+        const sideZ = this.vanZ - Math.sin(this.vanYaw) * 1.25;
+        this.workerX = sideX;
+        this.workerZ = sideZ;
         this.stateTimer -= dt;
         if (this.stateTimer <= 0) this.state = 'walking_to_counter';
         break;
@@ -1318,7 +1349,8 @@ export class DeliveryVanSystem {
           const res = this.worldState.pickupCounterCashForDelivery(
             this.activeStop.key,
             this.activeStop.label,
-            this.worldState.generateDeliveryTxId(`pk_${this.activeStop.key}`)
+            this.worldState.generateDeliveryTxId(`pk_${this.activeStop.key}`),
+            CAR_MAX_CAPACITY
           );
           if (res.ok) {
             this.workerCarryingBag = true;
@@ -1416,6 +1448,8 @@ export class DeliveryVanSystem {
         const reached = distToOrg <= 5.2 || this._driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist);
         if (reached) {
           this.speed = 0;
+          this.reversing = false;
+          this.engineRunning = false;
           this.brakeGlow = 1;
           this.hazardLights = true;
           this.orgHornTimer = 6.2;
@@ -1430,18 +1464,19 @@ export class DeliveryVanSystem {
 
       case 'waiting_at_organizer': {
         this.speed = 0;
-        this.brakeGlow = 0.7;
+        this.reversing = false;
+        this.engineRunning = false; // Stop engine while waiting for Organizer interaction!
+        this.brakeGlow = 0.45;
         this.hazardLights = true;
         this.doorOpenAmt = THREE.MathUtils.lerp(this.doorOpenAmt, 0.35, Math.min(1, dt * 3));
         this.orgHornTimer -= dt;
-        // Polite reminder honk every ~6.5s while Organizer hasn't collected yet!
         if (this.orgHornTimer <= 0) {
-          this.orgHornTimer = 6.5;
+          this.orgHornTimer = 7.0;
           audio?.playOrganizerHorn?.(mgrDist);
         }
-        // If Organizer walks far away (> 14m), follow him smoothly back along the road!
-        if (manager && mgrDist > 14.0) {
+        if (manager && mgrDist > 16.0) {
           this.hazardLights = false;
+          this.engineRunning = true;
           this.state = 'driving_to_organizer';
           this.waypoints = [];
           this.lastOrgGoal = null;
@@ -1453,6 +1488,7 @@ export class DeliveryVanSystem {
         const done = this._driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist);
         if (done) {
           this.speed = 0;
+          this.reversing = false;
           this.vanYaw = dampAngle(this.vanYaw, DELIVERY_DEPOT.bayYaw, 8, dt);
           this.engineRunning = false;
           this.state = 'idle_parked';
@@ -1462,11 +1498,20 @@ export class DeliveryVanSystem {
       }
     }
 
+    // Persist live vehicle location & state so restarts never lose pose or money
+    this.worldState.delivery.vehiclePose = {
+      x: +this.vanX.toFixed(2),
+      z: +this.vanZ.toFixed(2),
+      yaw: +this.vanYaw.toFixed(3),
+      state: this.state,
+      currentLocation: this.currentLocation
+    };
+
     this._syncVanVisuals(dt);
     this._syncWorkerVisuals();
     audio?.updateVanEngineAudio?.(dt, {
       dist: mgrDist,
-      speed: this.speed,
+      speed: Math.abs(this.speed),
       reversing: this.reversing,
       active: this.engineRunning
     });
@@ -1487,50 +1532,77 @@ export class DeliveryVanSystem {
 
   _driveAlongWaypoints(dt, visitorSystem, trainSystem, audio, mgrDist) {
     if (this.waypointIdx >= this.waypoints.length) return true;
-    const wp = this.waypoints[this.waypointIdx];
-    const dx = wp.x - this.vanX;
-    const dz = wp.z - this.vanZ;
-    const dist = Math.hypot(dx, dz);
 
-    if (dist < 1.35) {
-      this.waypointIdx++;
-      if (this.waypointIdx >= this.waypoints.length) {
-        if (typeof wp.yaw === 'number') this.vanYaw = dampAngle(this.vanYaw, wp.yaw, 10, dt);
-        return true;
+    // 1. Advance past any intermediate waypoints already reached or passed behind rear axle (prevents Dubins orbits!)
+    while (this.waypointIdx < this.waypoints.length - 1) {
+      const wCur = this.waypoints[this.waypointIdx];
+      const dxC = wCur.x - this.vanX;
+      const dzC = wCur.z - this.vanZ;
+      const dC = Math.hypot(dxC, dzC);
+      const fwdDot = dxC * Math.sin(this.vanYaw) + dzC * Math.cos(this.vanYaw);
+      if (dC < 1.85 || (fwdDot < -0.35 && dC < 3.6)) {
+        this.waypointIdx++;
+      } else {
+        break;
       }
-      return false;
     }
 
+    const wp = this.waypoints[this.waypointIdx];
+    const dxEnd = wp.x - this.vanX;
+    const dzEnd = wp.z - this.vanZ;
+    const distEnd = Math.hypot(dxEnd, dzEnd);
+    if (this.waypointIdx === this.waypoints.length - 1 && distEnd < 1.15) {
+      if (typeof wp.yaw === 'number') this.vanYaw = dampAngle(this.vanYaw, wp.yaw, 10, dt);
+      this.reversing = false;
+      this.speed = 0;
+      return true;
+    }
+
+    // 2. Smooth pure-pursuit lookahead ~2.6m down the curved road spline for silky cornering!
+    let aimX = wp.x;
+    let aimZ = wp.z;
+    if (this.waypointIdx < this.waypoints.length - 1 && distEnd < 2.6) {
+      const wpNext = this.waypoints[this.waypointIdx + 1];
+      const blend = 1 - Math.min(1, distEnd / 2.6);
+      aimX = THREE.MathUtils.lerp(wp.x, wpNext.x, blend * 0.75);
+      aimZ = THREE.MathUtils.lerp(wp.z, wpNext.z, blend * 0.75);
+    }
+
+    const dx = aimX - this.vanX;
+    const dz = aimZ - this.vanZ;
     const targetYaw = Math.atan2(dx, dz);
     const yawErr = normalizeAngle(targetYaw - this.vanYaw);
-    this.turnDir = yawErr > 0.2 ? 1 : yawErr < -0.2 ? -1 : 0;
 
-    // 1. Detect customers ahead FIRST -> slow/brake -> short horn -> customers smoothly give side!
+    // 3. Three-point smooth reversing maneuver if target is sharply behind the car (|yawErr| > 110 deg)
+    const shouldReverse = Math.abs(yawErr) > 1.92 && distEnd < 7.0;
+    this.turnDir = yawErr > 0.18 ? 1 : yawErr < -0.18 ? -1 : 0;
+
+    // 4. Detect pedestrians ahead FIRST -> slow/brake -> short horn -> pedestrians step aside & cross safely!
     const ped = visitorSystem?.detectAndReactToVan
-      ? visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, this.speed, this.hornActive, dt)
+      ? visitorSystem.detectAndReactToVan(this.vanX, this.vanZ, this.vanYaw, this.speed, this.hornActive, dt, true)
       : { blocked: false, caution: false, pedestrianCount: 0, closestFwd: 999 };
-    this.isBlockedByPedestrian = ped.blocked;
+    this.isBlockedByPedestrian = !shouldReverse && ped.blocked;
 
-    // 2. Respect closed railroad crossing boom gates
-    const fwdX = this.vanX + Math.sin(this.vanYaw) * 2.9;
-    const fwdZ = this.vanZ + Math.cos(this.vanYaw) * 2.9;
+    // 5. Respect closed railroad crossing boom gates
+    const lookSign = shouldReverse ? -1 : 1;
+    const fwdX = this.vanX + Math.sin(this.vanYaw) * 2.8 * lookSign;
+    const fwdZ = this.vanZ + Math.cos(this.vanYaw) * 2.8 * lookSign;
     this.isBlockedByCrossing = Boolean(trainSystem?.checkCrossingBlock?.(this.vanX, this.vanZ, fwdX, fwdZ, 1.35));
 
-    // 3. Smooth cruise & braking speed control
-    const maxCruise = Math.abs(yawErr) > 0.55 ? 2.8 : 6.4;
-    let desiredSpeed = maxCruise;
-    if (this.isBlockedByCrossing || ped.blocked) {
+    // 6. Compute realistic target velocity
+    let desiredSpeed = shouldReverse ? -1.85 : (Math.abs(yawErr) > 0.6 ? 2.8 : 6.0);
+    if (this.isBlockedByCrossing || (!shouldReverse && ped.blocked)) {
       desiredSpeed = 0;
-    } else if (ped.caution) {
-      desiredSpeed = Math.min(desiredSpeed, 2.3);
+    } else if (!shouldReverse && ped.caution) {
+      desiredSpeed = Math.min(desiredSpeed, 2.2);
     }
-    if (this.waypointIdx === this.waypoints.length - 1 && dist < 4.5) {
-      desiredSpeed = Math.min(desiredSpeed, Math.max(1.2, dist * 0.85));
+    if (!shouldReverse && this.waypointIdx === this.waypoints.length - 1 && distEnd < 4.5) {
+      desiredSpeed = Math.min(desiredSpeed, Math.max(1.1, distEnd * 0.85));
     }
 
-    // 4. Realistic SHORT dual-tone horn ONLY when actually blocked by customers
+    // 7. Realistic SHORT dual-tone horn ONLY when blocked by pedestrians
     if (this.hornTimer > 0) this.hornTimer = Math.max(0, this.hornTimer - dt);
-    if (ped.blocked && !this.isBlockedByCrossing) {
+    if (this.isBlockedByPedestrian && !this.isBlockedByCrossing) {
       this.hornActive = true;
       if (this.hornTimer <= 0) {
         const played = audio?.playVanHorn?.(mgrDist);
@@ -1540,28 +1612,51 @@ export class DeliveryVanSystem {
       this.hornActive = false;
     }
 
-    // 5. Realistic acceleration / braking & chassis suspension dive/squat
+    // 8. Smooth acceleration / gradual braking & chassis suspension dive/squat
     const prevSpeed = this.speed;
-    const accel = desiredSpeed > this.speed ? 3.8 : 7.0;
-    if (this.speed < desiredSpeed) this.speed = Math.min(desiredSpeed, this.speed + accel * dt);
-    else this.speed = Math.max(desiredSpeed, this.speed - accel * dt);
+    const rate = Math.abs(desiredSpeed) < Math.abs(this.speed) ? 6.8 : 3.4;
+    if (this.speed < desiredSpeed) this.speed = Math.min(desiredSpeed, this.speed + rate * dt);
+    else this.speed = Math.max(desiredSpeed, this.speed - rate * dt);
+    this.reversing = this.speed < -0.15;
 
-    const braking = this.speed < prevSpeed - 0.04 || (desiredSpeed === 0 && prevSpeed > 0.25);
+    const braking = (desiredSpeed === 0 && Math.abs(prevSpeed) > 0.25) || (Math.abs(this.speed) < Math.abs(prevSpeed) - 0.04);
     this.brakeGlow = THREE.MathUtils.lerp(this.brakeGlow, braking ? 1 : 0, Math.min(1, dt * 10));
-    if (braking && !this.wasBraking && prevSpeed > 2.2) audio?.playVanBrake?.(mgrDist);
+    if (braking && !this.wasBraking && Math.abs(prevSpeed) > 2.2) audio?.playVanBrake?.(mgrDist);
     this.wasBraking = braking;
 
-    const turnRate = (this.speed > 0.25 ? 3.2 : 1.5) * Math.min(1, this.speed / 1.4 + 0.4);
-    this.vanYaw = dampAngle(this.vanYaw, targetYaw, turnRate, dt);
-    this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, THREE.MathUtils.clamp(yawErr, -0.52, 0.52), Math.min(1, dt * 8));
+    // 9. Realistic steering kinematics (tight turn radius inside curved road, no wobbling when stopped!)
+    if (Math.abs(this.speed) > 0.08) {
+      const steerSign = yawErr >= 0 ? 1 : -1;
+      const steerMag = Math.min(1, Math.abs(yawErr) / 0.85);
+      const turnRate = (this.reversing ? 2.6 : 3.6) * (0.45 + 0.55 * Math.min(1, Math.abs(this.speed) / 2.2));
+      if (this.reversing) {
+        this.vanYaw = normalizeAngle(this.vanYaw + steerSign * steerMag * turnRate * dt);
+      } else {
+        this.vanYaw = dampAngle(this.vanYaw, targetYaw, turnRate, dt);
+      }
+      this.steerAngle = THREE.MathUtils.lerp(
+        this.steerAngle,
+        THREE.MathUtils.clamp(yawErr * (this.reversing ? -1 : 1), -0.58, 0.58),
+        Math.min(1, dt * 8)
+      );
+    } else {
+      this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, Math.min(1, dt * 6));
+    }
 
     const moveDist = this.speed * dt;
-    this.vanX += Math.sin(this.vanYaw) * moveDist;
-    this.vanZ += Math.cos(this.vanYaw) * moveDist;
+    let nx = this.vanX + Math.sin(this.vanYaw) * moveDist;
+    let nz = this.vanZ + Math.cos(this.vanYaw) * moveDist;
+    if (this.collisionWorld) {
+      const safe = this.collisionWorld.resolveStatic(nx, nz, 0.95, { skipQueueBars: true, ignoreQueueRails: true });
+      nx = safe.x;
+      nz = safe.z;
+    }
+    this.vanX = nx;
+    this.vanZ = nz;
     this.wheelSpin += moveDist / 0.37;
 
-    const targetPitch = braking ? 0.024 : this.speed > prevSpeed + 0.02 ? -0.016 : 0;
-    const targetRoll = THREE.MathUtils.clamp(-yawErr * 0.048 * Math.min(1, this.speed / 4), -0.036, 0.036);
+    const targetPitch = braking ? 0.022 : this.speed > prevSpeed + 0.02 ? -0.015 : 0;
+    const targetRoll = THREE.MathUtils.clamp(-yawErr * 0.044 * Math.min(1, Math.abs(this.speed) / 4), -0.032, 0.032);
     this.suspPitch = THREE.MathUtils.lerp(this.suspPitch, targetPitch, Math.min(1, dt * 6));
     this.suspRoll = THREE.MathUtils.lerp(this.suspRoll, targetRoll, Math.min(1, dt * 6));
     return false;
@@ -1624,11 +1719,14 @@ export class DeliveryVanSystem {
       assignedVan: dv.assignedVan,
       hireCost: DELIVERY_MAN_COST,
       salary: DELIVERY_MAN_SALARY,
-      status: STATUS_LABELS[this.state] || 'Ready at Car Shop',
+      status: STATUS_LABELS[this.state] || 'Waiting',
       rawState: this.state,
       carFull: (dv.inTransitCash || 0) >= CAR_MAX_CAPACITY,
       maxCapacity: CAR_MAX_CAPACITY,
       location: this.currentLocation,
+      currentCounter: this.activeStop?.label || 'None',
+      countersVisited: dv.countersVisited || 0,
+      totalCollected: dv.totalCollected || 0,
       task: this.currentTaskLabel,
       inTransitCash: dv.inTransitCash,
       storedDeliveredCash: dv.storedDeliveredCash,

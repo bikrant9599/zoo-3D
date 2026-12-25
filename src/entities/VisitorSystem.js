@@ -115,6 +115,7 @@ export class VisitorSystem {
     this.onAngryEvent = null;       // Optional callback({ type: 'angry'|'left', visitor, counterName })
     this._angryMats = null;
     this._waitMat = null;
+    this.vanObstacle = null; // Updated each frame by Money Car so walking visitors steer smoothly around stationary/moving vehicle!
 
     this.seedInitialVisitors();
   }
@@ -262,10 +263,10 @@ export class VisitorSystem {
     return n;
   }
 
-  // Pedestrian Safety & Horn Reaction for the Money Delivery Van:
-  // Detects visitors ahead of the van, triggers braking FIRST, and smoothly walks blocking pedestrians
-  // sideways off the road centerline (ZERO disappearing, ZERO teleporting, ZERO collisions!).
-  detectAndReactToVan(vanX, vanZ, vanYaw, vanSpeed, honkActive, dt = 0.016) {
+  // Pedestrian Safety, Horn Yield & Stationary-Vehicle Gap Crossing:
+  // Works BOTH while moving AND when stopped so pedestrians never deadlock or walk through the vehicle!
+  detectAndReactToVan(vanX, vanZ, vanYaw, vanSpeed, honkActive, dt = 0.016, isActive = true) {
+    this.vanObstacle = isActive ? { x: vanX, z: vanZ, yaw: vanYaw, speed: vanSpeed } : null;
     const fx = Math.sin(vanYaw);
     const fz = Math.cos(vanYaw);
     const rx = Math.cos(vanYaw);
@@ -276,7 +277,24 @@ export class VisitorSystem {
     let pedestrianCount = 0;
     let closestFwd = Infinity;
 
-    const sideSpeed = Math.min(2.6, 1.85 + (honkActive ? 0.55 : 0));
+    const sideSpeed = Math.min(2.6, 1.9 + (honkActive ? 0.55 : 0));
+
+    // Helper: pick whichever side gap (left or right) is wider, on-road, and clear of fences/walls!
+    const pickSafeSideStep = (v, stepAmt, preferDir) => {
+      const candidates = [];
+      for (const dir of [preferDir, -preferDir]) {
+        const nx = v.x + rx * dir * stepAmt;
+        const nz = v.z + rz * dir * stepAmt;
+        const grassOut = distToPavedWalkways(nx, nz);
+        const res = this.collisionWorld
+          ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
+          : { x: nx, z: nz };
+        const wallBlocked = Math.hypot(res.x - nx, res.z - nz) > stepAmt * 0.45;
+        candidates.push({ dir, x: res.x, z: res.z, grassOut, wallBlocked, score: (wallBlocked ? 100 : 0) + Math.max(0, grassOut) * 20 });
+      }
+      candidates.sort((a, b) => a.score - b.score);
+      return candidates[0];
+    };
 
     for (let i = 0; i < this.visitors.length; i++) {
       const v = this.visitors[i];
@@ -284,25 +302,32 @@ export class VisitorSystem {
 
       const dx = v.x - vanX;
       const dz = v.z - vanZ;
-      if (dx * dx + dz * dz > 169) continue; // > 13m away fast skip
+      if (dx * dx + dz * dz > 169) continue;
 
       const fwd = dx * fx + dz * fz;
       const lat = dx * rx + dz * rz;
       const absLat = Math.abs(lat);
 
-      // Hard physical body separation so NO customer ever touches the car doors, mirrors or bumper
-      if (fwd > -2.85 && fwd < 3.05 && absLat < 1.82) {
-        const pushDir = lat >= 0 ? 1 : -1;
-        const targetLat = pushDir * 1.98;
-        const shift = (targetLat - lat);
-        const nx = v.x + rx * shift;
-        const nz = v.z + rz * shift;
-        const res = this.collisionWorld
-          ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
-          : { x: nx, z: nz };
-        v.x = res.x;
-        v.z = res.z;
-        v.yaw = Math.atan2(rx * pushDir, rz * pushDir);
+      // 1. Hard physical envelope separation around vehicle body so customers NEVER walk through/clip the vehicle!
+      if (fwd > -2.75 && fwd < 2.9 && absLat < 1.52) {
+        const preferDir = lat >= 0 ? 1 : -1;
+        // Try open side gap without pushing into fence; if tight sideways, route slightly past front/rear bumper cleanly!
+        const needed = Math.max(0.25, 1.66 - absLat);
+        const best = pickSafeSideStep(v, needed, preferDir);
+        if (!best.wallBlocked && best.grassOut <= 0.12) {
+          v.x = best.x;
+          v.z = best.z;
+          v.yaw = Math.atan2(rx * best.dir, rz * best.dir);
+        } else {
+          const endDir = fwd >= 0 ? 1 : -1;
+          const nx = v.x + fx * endDir * 0.4;
+          const nz = v.z + fz * endDir * 0.4;
+          const res = this.collisionWorld
+            ? this.collisionWorld.resolveStatic(nx, nz, v.colliderRadius || 0.36, { skipQueueBars: true })
+            : { x: nx, z: nz };
+          v.x = res.x;
+          v.z = res.z;
+        }
         blocked = true;
         caution = true;
         pedestrianCount++;
@@ -310,43 +335,25 @@ export class VisitorSystem {
         continue;
       }
 
-      // Forward braking / stopping safety corridor
-      if (fwd >= 2.0 && fwd <= 12.2 && absLat < 2.25) {
+      // 2. Forward braking / crossing safety corridor (keeps nudging smoothly even when stopped -> NO DEADLOCKS!)
+      if (fwd >= 2.0 && fwd <= 12.2 && absLat < 2.2) {
         caution = true;
         if (fwd < closestFwd) closestFwd = fwd;
 
-        if (fwd <= 8.2 && absLat < 1.8) {
+        if (fwd <= 7.8 && absLat < 1.72) {
           blocked = true;
           pedestrianCount++;
         }
 
-        // Smooth natural lane-step staying STRICTLY on paved roads (NEVER shove guests onto grass/flowers or freeze in clumps!)
-        if ((honkActive || fwd < 7.5) && absLat < 2.1 && Math.abs(vanSpeed) >= 0.05) {
+        if ((honkActive || fwd < 8.4 || Math.abs(vanSpeed) < 0.2) && absLat < 2.1) {
           const preferDir = lat >= 0 ? 1 : -1;
-          let chosenDir = preferDir;
-          const step = Math.min(2.1 * dt, Math.max(0.0, 2.2 - absLat));
+          const step = Math.min(sideSpeed * dt, Math.max(0.0, 2.25 - absLat));
           if (step > 0.001) {
-            const tryMove = (dir) => {
-              const nx = v.x + rx * dir * step;
-              const nz = v.z + rz * dir * step;
-              return { nx, nz, grassOut: distToPavedWalkways(nx, nz) };
-            };
-            let cand = tryMove(preferDir);
-            if (cand.grassOut > 0.05) {
-              const alt = tryMove(-preferDir);
-              if (alt.grassOut <= cand.grassOut) {
-                cand = alt;
-                chosenDir = -preferDir;
-              }
-            }
-            // Only apply lateral nudge when it stays on the paved stone road!
-            if (cand.grassOut <= 0.08) {
-              const res = this.collisionWorld
-                ? this.collisionWorld.resolveStatic(cand.nx, cand.nz, v.colliderRadius || 0.36, { skipQueueBars: true })
-                : { x: cand.nx, z: cand.nz };
-              v.x = res.x;
-              v.z = res.z;
-              v.lookYaw = -chosenDir * 0.55;
+            const best = pickSafeSideStep(v, step, preferDir);
+            if (!best.wallBlocked && best.grassOut <= 0.1) {
+              v.x = best.x;
+              v.z = best.z;
+              v.lookYaw = -best.dir * 0.55;
               v.lookTimer = 0.65;
             }
           }
@@ -1787,6 +1794,24 @@ export class VisitorSystem {
               vx += (ox / d) * push;
               vz += (oz / d) * push;
             }
+          }
+        }
+      }
+      // Proactive natural steering around the Money Collector Vehicle (uses open gaps behind/front/sides!)
+      if (this.vanObstacle) {
+        const vo = this.vanObstacle;
+        const vdx = v.x - vo.x;
+        const vdz = v.z - vo.z;
+        if (vdx * vdx + vdz * vdz < 28) {
+          const fx = Math.sin(vo.yaw), fz = Math.cos(vo.yaw);
+          const rx = Math.cos(vo.yaw), rz = -Math.sin(vo.yaw);
+          const fwd = vdx * fx + vdz * fz;
+          const lat = vdx * rx + vdz * rz;
+          if (fwd > -3.4 && fwd < 3.6 && Math.abs(lat) < 2.2) {
+            const sideDir = lat >= 0 ? 1 : -1;
+            const push = (2.2 - Math.abs(lat)) * 1.4;
+            vx += rx * sideDir * push;
+            vz += rz * sideDir * push;
           }
         }
       }

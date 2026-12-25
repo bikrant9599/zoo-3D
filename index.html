@@ -159,10 +159,13 @@
       </div>
     </header>
 
-    <!-- Top-Up Notification Bar when Money Car is FULL (Organizer clicks Collect -> car drives to you!) -->
+    <!-- Top-Up Notification Bar when Money Collector reaches ₹2,00,000 ("MONEY COLLECTOR FULL!") -->
     <div id="car-full-banner" class="hidden" role="status">
-      <span id="car-full-text">🚗 Car Full (₹5,000) • Collect Money</span>
-      <button id="btn-car-full-collect" class="car-full-btn" type="button">Collect</button>
+      <div class="car-full-info">
+        <span id="car-full-text">🚗 MONEY COLLECTOR FULL! (₹2,00,000 / ₹2,00,000)</span>
+        <small id="car-full-sub">Current Location: Car Shop Bay</small>
+      </div>
+      <button id="btn-car-full-collect" class="car-full-btn" type="button">CALL VEHICLE</button>
     </div>
 
     <!-- Contextual Proximity Interaction Prompt (visible ONLY when near an interactive object!) -->

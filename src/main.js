@@ -607,37 +607,49 @@ class ZooTycoonApp {
         </div>`).join('')
       : `<div class="ledger-item-meta">No completed deliveries yet. Dispatch the van above!</div>`;
 
+    // Vehicle Dashboard & "MONEY COLLECTOR FULL!" stats
+    const maxCap = snap.maxCapacity || 200000;
+    const inCar = Math.round(snap.inTransitCash || 0);
+    const pct = Math.min(100, Math.round((inCar / maxCap) * 100));
+
     listEl.innerHTML = `
       <div class="dlv-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <div>
             <div class="ledger-item-title">🚚 ${snap.workerName}</div>
-            <div class="ledger-item-meta">Employed • ${snap.assignedVan}</div>
+            <div class="ledger-item-meta">${snap.assignedVan}</div>
           </div>
           <span class="ledger-badge ${busy ? 'lock' : 'open'}">${snap.status}</span>
         </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px;">
+            <span>Cargo Load</span>
+            <b style="color:${snap.carFull ? '#fbbf24' : '#34d399'};">${formatINR(inCar)} / ${formatINR(maxCap)} (${pct}%)</b>
+          </div>
+          <div class="dlv-progress-track"><div class="dlv-progress-fill" style="width:${pct}%"></div></div>
+        </div>
         <div class="dlv-grid">
-          <div class="dlv-stat">Location<b>${snap.location}</b></div>
-          <div class="dlv-stat">Salary<b>${formatINR(snap.salary)}/day</b></div>
-          <div class="dlv-stat">In Transit<b class="gold">${formatINR(snap.inTransitCash)}</b></div>
-          <div class="dlv-stat">Storage Pile<b class="green">${formatINR(snap.storedDeliveredCash)}</b></div>
-          <div class="dlv-stat">Completed<b>${snap.completedDeliveries}</b></div>
-          <div class="dlv-stat">Total Delivered<b class="green">${formatINR(snap.totalDelivered)}</b></div>
+          <div class="dlv-stat">Current Location<b>${snap.location}</b></div>
+          <div class="dlv-stat">Current Counter<b>${snap.currentCounter || 'None'}</b></div>
+          <div class="dlv-stat">Counters Visited<b>${snap.countersVisited || 0}</b></div>
+          <div class="dlv-stat">Total Collected<b class="gold">${formatINR(snap.totalCollected || 0)}</b></div>
+          <div class="dlv-stat">Delivered to Storage<b class="green">${formatINR(snap.storedDeliveredCash || 0)}</b></div>
+          <div class="dlv-stat">Completed Trips<b>${snap.completedDeliveries}</b></div>
         </div>
         <div class="ledger-item-meta">Task: <b>${snap.task}</b>${snap.blockedByPedestrian ? ' • ⚠️ Waiting for visitors (horn)' : ''}</div>
       </div>
 
       <div class="dlv-card">
-        <div class="dlv-section-title">Assign Delivery Task</div>
+        <div class="dlv-section-title">Assign Vehicle Task</div>
         <div class="dlv-row">
           <select id="dlv-single-select" class="dlv-select">${singleOpts}</select>
-          <button id="dlv-btn-single" class="dlv-btn" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect One</button>
+          <button id="dlv-btn-single" class="dlv-btn" ${busy || snap.carFull || eligible.length === 0 ? 'disabled' : ''}>Collect One</button>
         </div>
         <div class="dlv-check-list">${multiHtml}</div>
         <div class="dlv-row">
-          <button id="dlv-btn-multi" class="dlv-btn" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect Selected</button>
-          <button id="dlv-btn-all" class="dlv-btn gold" ${busy || eligible.length === 0 ? 'disabled' : ''}>Collect All Eligible</button>
-          <button id="dlv-btn-return" class="dlv-btn" ${!busy && snap.inTransitCash <= 0 ? 'disabled' : ''}>Bring Cash to Me</button>
+          <button id="dlv-btn-multi" class="dlv-btn" ${busy || snap.carFull || eligible.length === 0 ? 'disabled' : ''}>Collect Selected</button>
+          <button id="dlv-btn-all" class="dlv-btn gold" ${busy || snap.carFull || eligible.length === 0 ? 'disabled' : ''}>Collect All Eligible</button>
+          <button id="dlv-btn-return" class="dlv-btn ${snap.carFull ? 'gold' : ''}" ${inCar <= 0 ? 'disabled' : ''}>CALL VEHICLE</button>
         </div>
       </div>
 
@@ -775,15 +787,15 @@ class ZooTycoonApp {
     const rabbitCount = this.animalSystem.getRabbits().length;
     const care = this.worldState.rabbitCare;
 
-    // 0A. Collect Money directly from the Money Car when it arrives & honks near Organizer!
+    // 0A. Collect Money physically directly from the Money Collector Vehicle!
     if (this.deliverySystem?.canOrganizerCollectFromCar(mx, mz)) {
       const carCash = Math.round(this.worldState.delivery.inTransitCash || 0);
       return {
         key: `car_collect_${carCash}`,
-        meta: `<b>Money Car</b> • Honking for collection`,
+        meta: `<b>COLLECT MONEY FROM VEHICLE</b> • ${formatINR(carCash)} / ₹2,00,000`,
         buttons: [
           {
-            label: `Collect Money (${formatINR(carCash)})`,
+            label: `COLLECT MONEY FROM VEHICLE (${formatINR(carCash)})`,
             key: 'E',
             cls: '',
             fn: () => {
@@ -1495,25 +1507,31 @@ class ZooTycoonApp {
     const totalAnimals = this.animalSystem.animals.length + this.aquariumSystem.getTotalCount();
     const carBanner = document.getElementById('car-full-banner');
     const carBannerText = document.getElementById('car-full-text');
+    const carBannerSub = document.getElementById('car-full-sub');
     const carBannerBtn = document.getElementById('btn-car-full-collect');
-    if (carBanner && carBannerText && carBannerBtn && this.deliverySystem) {
+    if (carBanner && carBannerText && carBannerSub && carBannerBtn && this.deliverySystem) {
       const dvState = this.deliverySystem.state;
       const inCar = Math.round(this.worldState.delivery?.inTransitCash || 0);
-      const bKey = `${dvState}_${inCar}`;
+      const totCol = Math.round(this.worldState.delivery?.totalCollected || inCar);
+      const loc = this.deliverySystem.currentLocation || 'Car Shop Bay';
+      const bKey = `${dvState}_${inCar}_${loc}`;
       if (c.carBanner !== bKey) {
         c.carBanner = bKey;
         if (dvState === 'car_full_waiting' && inCar > 0) {
           carBanner.classList.remove('hidden');
           carBannerBtn.classList.remove('hidden');
-          carBannerText.textContent = `🚗 Car Full (${formatINR(inCar)}) • Collect Money`;
+          carBannerText.textContent = `🚗 MONEY COLLECTOR FULL! (${formatINR(inCar)} / ₹2,00,000)`;
+          carBannerSub.textContent = `Collected ${formatINR(totCol)} • Location: ${loc}`;
         } else if (dvState === 'driving_to_organizer' && inCar > 0) {
           carBanner.classList.remove('hidden');
           carBannerBtn.classList.add('hidden');
-          carBannerText.textContent = `🚗 Bringing ${formatINR(inCar)} to you...`;
+          carBannerText.textContent = `🚗 Returning to Organizer (${formatINR(inCar)} / ₹2,00,000)`;
+          carBannerSub.textContent = `Location: ${loc}`;
         } else if (dvState === 'waiting_at_organizer' && inCar > 0) {
           carBanner.classList.remove('hidden');
           carBannerBtn.classList.add('hidden');
-          carBannerText.textContent = `🚗📯 Car Here! Walk close & press E to collect ${formatINR(inCar)}`;
+          carBannerText.textContent = `🚗📯 COLLECT MONEY FROM VEHICLE (${formatINR(inCar)})`;
+          carBannerSub.textContent = `Walk near the vehicle & press E to transfer to Money Storage`;
         } else {
           carBanner.classList.add('hidden');
         }

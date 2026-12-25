@@ -15,6 +15,7 @@ import {
 
 export const DELIVERY_MAN_COST = 500000; // ₹5,00,000 one-time price for the single Money Car & Driver
 export const DELIVERY_MAN_SALARY = 12000; // ₹12,000/day displayed driver salary
+export const CAR_MAX_CAPACITY = 200000; // ₹2,00,000 (2 Lakh) maximum vehicle money capacity
 export const DELIVERY_STAFF_ROSTER = [
   'Rajesh Kumar',
   'Vikram Singh',
@@ -100,9 +101,12 @@ export class WorldState {
       assignedVan: DEFAULT_DELIVERY_VAN,
       salary: DELIVERY_MAN_SALARY,
       completedDeliveries: 0,
+      countersVisited: 0,
+      totalCollected: 0,
       totalDelivered: 0,
       inTransitCash: 0,
       storedDeliveredCash: 0,
+      vehiclePose: null,
       activeTask: null,
       history: [],
       processedTxIds: []
@@ -516,39 +520,55 @@ export class WorldState {
     return 0;
   }
 
-  // Atomic counter pickup -> deducts exact counter cash & moves into inTransitCash
-  pickupCounterCashForDelivery(key, label = key, txId = null) {
+  // Atomic counter pickup -> caps at remaining vehicle capacity (₹2,00,000), leaving excess safely at counter!
+  pickupCounterCashForDelivery(key, label = key, txId = null, maxCapacity = CAR_MAX_CAPACITY) {
     if (!key) return { ok: false, reason: 'invalid', amount: 0 };
     const cleanTx = txId || this.generateDeliveryTxId('pk');
     if (this.delivery.processedTxIds.includes(cleanTx)) {
       return { ok: false, reason: 'duplicate_tx', amount: 0 };
     }
-    let amt = 0;
+    const remainingCap = Math.max(0, Math.round(maxCapacity - (this.delivery.inTransitCash || 0)));
+    if (remainingCap <= 0) {
+      return { ok: false, reason: 'car_full', amount: 0 };
+    }
+
+    let take = 0;
+    let leftover = 0;
     if (key === 'main_entry') {
-      amt = this.ticketCounterCash;
-      if (amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
-      this.ticketCounterCash = 0;
+      const avail = Math.max(0, Math.round(this.ticketCounterCash || 0));
+      if (avail <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      take = Math.min(avail, remainingCap);
+      this.ticketCounterCash = Math.max(0, avail - take);
+      leftover = this.ticketCounterCash;
     } else if (key.startsWith('vc_')) {
       const c = this.enclosureCounters[key.slice(3)];
-      amt = c ? c.cash : 0;
-      if (!c || amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
-      c.cash = 0;
+      const avail = c ? Math.max(0, Math.round(c.cash || 0)) : 0;
+      if (!c || avail <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      take = Math.min(avail, remainingCap);
+      c.cash = Math.max(0, avail - take);
+      leftover = c.cash;
     } else if (key.startsWith('shop_')) {
       const s = this.shopCounters[key.slice(5)];
-      amt = s ? s.cash : 0;
-      if (!s || amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
-      s.cash = 0;
+      const avail = s ? Math.max(0, Math.round(s.cash || 0)) : 0;
+      if (!s || avail <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      take = Math.min(avail, remainingCap);
+      s.cash = Math.max(0, avail - take);
+      leftover = s.cash;
     } else if (key.startsWith('train_')) {
       const tc = this.trainCounters[key.slice(6)];
-      amt = tc ? tc.cash : 0;
-      if (!tc || amt <= 0) return { ok: false, reason: 'empty', amount: 0 };
-      tc.cash = 0;
+      const avail = tc ? Math.max(0, Math.round(tc.cash || 0)) : 0;
+      if (!tc || avail <= 0) return { ok: false, reason: 'empty', amount: 0 };
+      take = Math.min(avail, remainingCap);
+      tc.cash = Math.max(0, avail - take);
+      leftover = tc.cash;
     } else {
       return { ok: false, reason: 'unknown_counter', amount: 0 };
     }
 
-    amt = Math.round(amt);
-    this.delivery.inTransitCash += amt;
+    take = Math.round(take);
+    this.delivery.inTransitCash += take;
+    this.delivery.totalCollected = (this.delivery.totalCollected || 0) + take;
+    this.delivery.countersVisited = (this.delivery.countersVisited || 0) + 1;
     if (!this.delivery.activeTask) {
       this.delivery.activeTask = {
         txId: this.generateDeliveryTxId('trip'),
@@ -558,14 +578,20 @@ export class WorldState {
         startedTime: this.timeOfDay
       };
     }
-    this.delivery.activeTask.items.push({ key, label, amount: amt, txId: cleanTx });
+    this.delivery.activeTask.items.push({ key, label, amount: take, txId: cleanTx });
     this.delivery.processedTxIds.push(cleanTx);
     if (this.delivery.processedTxIds.length > 120) {
       this.delivery.processedTxIds.splice(0, this.delivery.processedTxIds.length - 120);
     }
-    this.emit('deliveryPickup', { key, label, amount: amt, inTransitCash: this.delivery.inTransitCash });
+    this.emit('deliveryPickup', {
+      key,
+      label,
+      amount: take,
+      leftover,
+      inTransitCash: this.delivery.inTransitCash
+    });
     this.save();
-    return { ok: true, amount: amt, txId: cleanTx, inTransitCash: this.delivery.inTransitCash };
+    return { ok: true, amount: take, leftover, txId: cleanTx, inTransitCash: this.delivery.inTransitCash };
   }
 
   // Atomic Money Storage unload -> credits exact inTransitCash to balance & growing storage pile
@@ -789,9 +815,12 @@ export class WorldState {
         assignedVan: this.delivery.assignedVan || DEFAULT_DELIVERY_VAN,
         salary: DELIVERY_MAN_SALARY,
         completedDeliveries: Math.max(0, Math.round(this.delivery.completedDeliveries || 0)),
+        countersVisited: Math.max(0, Math.round(this.delivery.countersVisited || 0)),
+        totalCollected: Math.max(0, Math.round(this.delivery.totalCollected || 0)),
         totalDelivered: Math.max(0, Math.round(this.delivery.totalDelivered || 0)),
         inTransitCash: Math.max(0, Math.round(this.delivery.inTransitCash || 0)),
         storedDeliveredCash: Math.max(0, Math.round(this.delivery.storedDeliveredCash || 0)),
+        vehiclePose: this.delivery.vehiclePose || null,
         activeTask: this.delivery.activeTask || null,
         history: Array.isArray(this.delivery.history) ? this.delivery.history.slice(0, 40) : [],
         processedTxIds: Array.isArray(this.delivery.processedTxIds) ? this.delivery.processedTxIds.slice(-120) : []
@@ -862,9 +891,12 @@ export class WorldState {
           assignedVan: dv.assignedVan || DEFAULT_DELIVERY_VAN,
           salary: DELIVERY_MAN_SALARY,
           completedDeliveries: Math.max(0, Math.round(Number(dv.completedDeliveries) || 0)),
+          countersVisited: Math.max(0, Math.round(Number(dv.countersVisited) || 0)),
+          totalCollected: Math.max(0, Math.round(Number(dv.totalCollected) || Number(dv.totalDelivered) || 0)),
           totalDelivered: Math.max(0, Math.round(Number(dv.totalDelivered) || 0)),
           inTransitCash: Math.max(0, Math.round(Number(dv.inTransitCash) || 0)),
           storedDeliveredCash: Math.max(0, Math.round(Number(dv.storedDeliveredCash) || 0)),
+          vehiclePose: dv.vehiclePose && typeof dv.vehiclePose === 'object' ? dv.vehiclePose : null,
           activeTask: dv.activeTask && typeof dv.activeTask === 'object' ? dv.activeTask : null,
           history: Array.isArray(dv.history) ? dv.history.slice(0, 40) : [],
           processedTxIds: Array.isArray(dv.processedTxIds) ? dv.processedTxIds.slice(-120) : []
