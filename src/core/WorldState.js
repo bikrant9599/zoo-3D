@@ -797,6 +797,7 @@ export class WorldState {
       version: 1,
       initialBalance: this.initialBalance || STARTING_BALANCE,
       initial150kApplied: true,
+      setExact150kApplied: true,
       cash: Math.max(0, Math.round(this.cash)),
       totalEarned: Math.max(0, Math.round(this.totalEarned)),
       totalSpent: Math.max(0, Math.round(this.totalSpent)),
@@ -866,9 +867,13 @@ export class WorldState {
       const d = JSON.parse(raw);
       if (!d || d.version !== 1) return false;
 
-      // Preserve exact saved player balance & progress — NEVER grant initial ₹1,50,000 again on restart!
-      this.initialBalance = Math.max(0, Math.round(Number(d.initialBalance) || STARTING_BALANCE));
-      this.cash = Math.max(0, Math.round(Number(d.cash) || 0));
+      // Set EVERY player (fresh & existing pre-migration saves) to exact ₹1,50,000 ONCE;
+      // future earnings & spending after this migration persist normally across reloads!
+      this.initialBalance = STARTING_BALANCE;
+      const needsExact150kMigration = !d.setExact150kApplied;
+      this.cash = needsExact150kMigration
+        ? STARTING_BALANCE
+        : Math.max(0, Math.round(Number(d.cash) || 0));
       this.purchasePrices = d.purchasePrices && typeof d.purchasePrices === 'object' ? { ...d.purchasePrices } : {};
       this.totalEarned = Math.max(0, Math.round(Number(d.totalEarned) || 0));
       this.totalSpent = Math.max(0, Math.round(Number(d.totalSpent) || 0));
@@ -920,6 +925,9 @@ export class WorldState {
         };
       }
       this.transactions = Array.isArray(d.transactions) ? d.transactions.slice(0, 200) : [];
+      if (needsExact150kMigration) {
+        this.save();
+      }
       return true;
     } catch {
       return false;
