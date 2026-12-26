@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS } from '../zoo/ZooLayout.js';
+import { ENCLOSURE_SPECS, ZOO_WALL_BOUNDS } from '../zoo/ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
 import { TRAIN_STATIONS } from '../zoo/TrainLayout.js';
 import { TIER_1_FENCE_Z } from '../data/ProgressionConfig.js';
@@ -121,11 +121,19 @@ uniform vec4 uRevealDiscs[${MAX_REVEAL_DISCS}];
 uniform vec4 uNorthBays[${NORTH_SECTION_BAYS.length}];
 uniform float uTier1Done;
 float _zooColorFactor(vec2 _zp) {
-  // 1. Tight Starter Core: Entrance + Parking + Exit Gate + connecting plaza strip
+  // 1. Everything OUTSIDE the 4-sided zoo perimeter wall (parking, entrance/exit, outer grass, trees, hills & mountains)
+  //    renders in FULL natural color — stopping crisp at the wall exterior with ZERO leak inside the locked zoo!
+  float _outNorth = 1.0 - smoothstep(${(ZOO_WALL_BOUNDS.minZ - 1.2).toFixed(2)}, ${(ZOO_WALL_BOUNDS.minZ - 0.1).toFixed(2)}, _zp.y);
+  float _outWest  = 1.0 - smoothstep(${(ZOO_WALL_BOUNDS.minX - 1.2).toFixed(2)}, ${(ZOO_WALL_BOUNDS.minX - 0.1).toFixed(2)}, _zp.x);
+  float _outEast  = smoothstep(${(ZOO_WALL_BOUNDS.maxX + 0.1).toFixed(2)}, ${(ZOO_WALL_BOUNDS.maxX + 1.2).toFixed(2)}, _zp.x);
+  float _outSouth = smoothstep(${(ZOO_WALL_BOUNDS.maxZ + 0.1).toFixed(2)}, ${(ZOO_WALL_BOUNDS.maxZ + 1.2).toFixed(2)}, _zp.y);
+  float _outsideZoo = max(max(_outNorth, _outWest), max(_outEast, _outSouth));
+
+  // 1B. Tight Starter Core inside the gate: Entrance + Exit + connecting Rabbit/Gift Shop strip
   float _inEntry = smoothstep(-35.0, -31.0, _zp.x) * (1.0 - smoothstep(31.0, 35.0, _zp.x)) * (1.0 - smoothstep(-71.5, -67.5, _zp.y));
   float _inExit = smoothstep(36.5, 39.5, _zp.x) * (1.0 - smoothstep(52.0, 55.0, _zp.x)) * smoothstep(-97.0, -94.0, _zp.y) * (1.0 - smoothstep(-71.5, -68.5, _zp.y));
   float _inStrip = smoothstep(-5.5, -2.5, _zp.x) * (1.0 - smoothstep(46.0, 49.0, _zp.x)) * smoothstep(-74.0, -71.0, _zp.y) * (1.0 - smoothstep(-51.5, -48.5, _zp.y));
-  float _cf = max(max(_inEntry, _inExit), _inStrip);
+  float _cf = max(max(_outsideZoo, _inEntry), max(_inExit, _inStrip));
 
   // 2. Full North-Tier Section Bays — when ALL enclosures/shops in a bay are unlocked (e.g. Kangaroo + Fox!),
   //    the ENTIRE bay (corners, trees, wall edge, tracks, avenue) turns full realistic color!
