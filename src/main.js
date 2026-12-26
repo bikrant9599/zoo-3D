@@ -25,6 +25,7 @@ import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
 import { ExpansionBoundarySystem, EXPANSION_GATES } from './zoo/ExpansionBoundarySystem.js';
 import { updateZoneColorTransitions } from './core/WorldZoneShader.js';
 import {
+  STARTING_BALANCE,
   TRAIN_PROGRESSION,
   ZONE_PROGRESSION,
   formatINR,
@@ -49,6 +50,7 @@ class ZooTycoonApp {
     this.markerRings = [];
     this.encRings = new Map();
     this.shopRings = new Map();
+    this.trainRings = new Map();
     this._hudCache = {};
     this._frameCount = 0;
     this.deviceProfile = detectMobileProfile();
@@ -262,6 +264,9 @@ class ZooTycoonApp {
     updateZoneColorTransitions(0, this.worldState, true);
     this.expansionBounds?.syncZoneStates(true);
     this.trainSystem?.syncTrainLockStates();
+    for (const [trainId, ring] of this.trainRings.entries()) {
+      ring.material = this.worldState.isTrainUnlocked(trainId) ? this.ringMatGold : this.ringMatGray;
+    }
   }
 
   buildWorldInteractionRings() {
@@ -294,7 +299,9 @@ class ZooTycoonApp {
       this.shopRings.set(shop.spec.id, r);
     }
     for (const st of this.trainSystem.stations) {
-      addRing(st.managerCollectPos.x, st.managerCollectPos.z, this.ringMatGold);
+      const trainId = st.id === 'east_station' ? 'train_2' : 'train_1';
+      const r = addRing(st.managerCollectPos.x, st.managerCollectPos.z, this.worldState.isTrainUnlocked(trainId) ? this.ringMatGold : this.ringMatGray);
+      this.trainRings.set(trainId, r);
     }
   }
 
@@ -461,19 +468,21 @@ class ZooTycoonApp {
       const nextItems = [tierItem];
       if (nextShop) {
         const uPrice = getShopUnlockPrice(nextShop.id);
+        const canAff = this.worldState.cash >= uPrice;
         const hint = this.directionHint(nextShop.collectSpot?.x ?? nextShop.center.x, nextShop.collectSpot?.z ?? nextShop.center.z);
         nextItems.push(`<div class="ledger-item locked">
           <div>
             <div class="ledger-item-title">⭐ Next Shop: ${nextShop.name}</div>
             <div class="ledger-item-meta">${nextShop.type} • Unlock ${formatINR(uPrice)} • ${hint}</div>
           </div>
-          <span class="ledger-badge lock">NEXT</span>
+          <button type="button" class="ledger-unlock-btn ${canAff ? '' : 'cant-afford'}" data-unlock-shop="${nextShop.id}">UNLOCK</button>
         </div>`);
       }
       const trainItems = Object.values(TRAIN_PROGRESSION).map((t) => {
         const unlocked = this.worldState.isTrainUnlocked(t.id);
         const st = this.trainSystem.stations.find((s) => s.id === t.stationId);
         const cash = this.worldState.trainCounters[t.stationId]?.cash || 0;
+        const canAff = this.worldState.cash >= t.unlockPrice;
         const hint = st ? this.directionHint(st.boothPos.x, st.boothPos.z) : '';
         return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
           <div>
@@ -482,13 +491,16 @@ class ZooTycoonApp {
               ? `Active • Ticket ₹60 • Cash ${formatINR(cash)} • ${hint}`
               : `Unlock ${formatINR(t.unlockPrice)} • Station ${hint}`}</div>
           </div>
-          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'RUNNING' : 'LOCKED'}</span>
+          ${unlocked
+            ? '<span class="ledger-badge open">RUNNING</span>'
+            : `<button type="button" class="ledger-unlock-btn ${canAff ? '' : 'cant-afford'}" data-unlock-train="${t.id}">UNLOCK</button>`}
         </div>`;
       });
       listEl.innerHTML = [...nextItems, ...trainItems].join('');
     } else if (this._ledgerTab === 'delivery') {
       this.renderDeliveryTab(listEl);
     } else if (this._ledgerTab === 'enclosures') {
+      const tier1Done = this.worldState.isTier1Complete();
       const items = [...ENCLOSURE_SPECS].sort((a, b) => {
         const ua = this.worldState.isEnclosureUnlocked(a.id) ? 0 : 1;
         const ub = this.worldState.isEnclosureUnlocked(b.id) ? 0 : 1;
@@ -501,18 +513,23 @@ class ZooTycoonApp {
         const vPrice = getEnclosureViewingPrice(enc.id);
         const cState = this.worldState.enclosureCounters[enc.id];
         const waiting = cState?.cash || 0;
+        const behindFence = !tier1Done && !isPointNorthOfTier1Fence(enc.center.x, enc.center.z);
+        const canAff = this.worldState.cash >= uPrice && !behindFence;
         const hint = enc.viewingCounter ? this.directionHint(enc.viewingCounter.managerCollectPos.x, enc.viewingCounter.managerCollectPos.z) : '';
         return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
           <div>
             <div class="ledger-item-title">${enc.shortName || enc.name}</div>
             <div class="ledger-item-meta">${unlocked
               ? `Ticket ${formatINR(vPrice)} • Cash ${formatINR(waiting)} • ${hint}`
-              : `Unlock ${formatINR(uPrice)} • Ticket ${formatINR(vPrice)} • ${hint}`}</div>
+              : `Unlock ${formatINR(uPrice)} • Ticket ${formatINR(vPrice)}${behindFence ? ' • Section 2' : ''} • ${hint}`}</div>
           </div>
-          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'UNLOCKED' : 'LOCKED'}</span>
+          ${unlocked
+            ? '<span class="ledger-badge open">UNLOCKED</span>'
+            : `<button type="button" class="ledger-unlock-btn ${canAff ? '' : 'cant-afford'}" data-unlock-enc="${enc.id}">${behindFence ? 'SEC 2' : 'UNLOCK'}</button>`}
         </div>`;
       }).join('');
     } else if (this._ledgerTab === 'shops') {
+      const tier1Done = this.worldState.isTier1Complete();
       const items = [...this.shopSystem.shops].sort((a, b) => {
         const ua = this.worldState.isShopUnlocked(a.spec.id) ? 0 : 1;
         const ub = this.worldState.isShopUnlocked(b.spec.id) ? 0 : 1;
@@ -524,15 +541,19 @@ class ZooTycoonApp {
         const uPrice = getShopUnlockPrice(shop.spec.id);
         const sState = this.worldState.shopCounters[shop.spec.id];
         const waiting = sState?.cash || 0;
+        const behindFence = !tier1Done && !isPointNorthOfTier1Fence(shop.spec.center.x, shop.spec.center.z);
+        const canAff = this.worldState.cash >= uPrice && !behindFence;
         const hint = this.directionHint(shop.collectSpot.x, shop.collectSpot.z);
         return `<div class="ledger-item ${unlocked ? '' : 'locked'}">
           <div>
             <div class="ledger-item-title">${shop.spec.name}</div>
             <div class="ledger-item-meta">${unlocked
               ? `${shop.spec.type} • ${formatINR(shop.spec.itemPrice)} • Cash ${formatINR(waiting)} • ${hint}`
-              : `Unlock ${formatINR(uPrice)} • ${shop.spec.type} • ${hint}`}</div>
+              : `Unlock ${formatINR(uPrice)} • ${shop.spec.type}${behindFence ? ' • Section 2' : ''} • ${hint}`}</div>
           </div>
-          <span class="ledger-badge ${unlocked ? 'open' : 'lock'}">${unlocked ? 'UNLOCKED' : 'LOCKED'}</span>
+          ${unlocked
+            ? '<span class="ledger-badge open">UNLOCKED</span>'
+            : `<button type="button" class="ledger-unlock-btn ${canAff ? '' : 'cant-afford'}" data-unlock-shop="${shop.spec.id}">${behindFence ? 'SEC 2' : 'UNLOCK'}</button>`}
         </div>`;
       }).join('');
     } else {
@@ -552,6 +573,30 @@ class ZooTycoonApp {
         }).join('');
       }
     }
+
+    // Bind clickable UNLOCK buttons inside Ledger tabs (works identically on PC & mobile!)
+    listEl.querySelectorAll('[data-unlock-enc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-unlock-enc');
+        const enc = ENCLOSURE_SPECS.find((e) => e.id === id);
+        if (enc) this.openUnlockEnclosureModal(enc);
+      });
+    });
+    listEl.querySelectorAll('[data-unlock-shop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-unlock-shop');
+        const shop = this.shopSystem.shops.find((s) => s.spec.id === id);
+        if (shop) this.openUnlockShopModal(shop);
+      });
+    });
+    listEl.querySelectorAll('[data-unlock-train]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tid = btn.getAttribute('data-unlock-train');
+        const tInfo = TRAIN_PROGRESSION[tid];
+        const st = tInfo ? this.trainSystem.stations.find((s) => s.id === tInfo.stationId) : null;
+        if (tInfo && st) this.openUnlockTrainModal(tid, st);
+      });
+    });
   }
 
   renderDeliveryTab(listEl) {
@@ -768,7 +813,7 @@ class ZooTycoonApp {
       rows: [
         { label: 'Reset Enclosures', value: 'Only Rabbit unlocked' },
         { label: 'Reset Shops', value: 'Only Gift Shop unlocked' },
-        { label: 'Starting Balance', value: formatINR(5000), cls: 'gold' }
+        { label: 'Starting Balance', value: formatINR(STARTING_BALANCE), cls: 'gold' }
       ],
       warning: 'This permanently clears your saved progress and reloads the game.',
       okLabel: 'Reset & Restart',
@@ -1230,6 +1275,8 @@ class ZooTycoonApp {
         const res = this.worldState.unlockTrain(trainId, tInfo.name);
         if (!res.ok) return;
         this.trainSystem.syncTrainLockStates();
+        const tRing = this.trainRings.get(trainId);
+        if (tRing) tRing.material = this.ringMatGold;
         this.visitorSystem.refreshTargetPopulation();
         this.audio.playActionChime('unlock');
         this.lastPromptKey = '';
@@ -1258,7 +1305,7 @@ class ZooTycoonApp {
         { label: 'Available Balance', value: formatINR(bal) },
         { label: 'Balance After Purchase', value: canAfford ? formatINR(bal - price) : 'Insufficient Funds', cls: canAfford ? 'green' : 'red' }
       ],
-      warning: canAfford ? '' : `Need ${formatINR(price - bal)} more! Collect cash from unlocked counters first.`,
+      warning: canAfford ? '' : `Need ${formatINR(price - bal)} more! Collect cash from unlocked counters & vehicle first (uncollected cash cannot be spent).`,
       okLabel: canAfford ? `Confirm Unlock (${formatINR(price)})` : 'Insufficient Balance',
       disabled: !canAfford,
       onConfirm: () => {

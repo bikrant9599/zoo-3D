@@ -559,7 +559,7 @@ export class ViewingCounterSystem {
   updateVisuals() {
     const t = performance.now() * 0.002;
     for (const [id, vis] of this.counters.entries()) {
-      const hired = this.worldState.hasCounterMan(vis.staffId);
+      const hired = this.worldState.hasCounterMan(vis.staffId) && this.worldState.isEnclosureUnlocked(id);
       if (vis.counterMan) {
         vis.counterMan.visible = hired;
         if (hired) vis.counterMan.rotation.y = Math.sin(t + vis.spec.center.x) * 0.22;

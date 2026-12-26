@@ -368,7 +368,7 @@ export class ShopSystem {
     }
 
     for (const shop of this.shops) {
-      const hired = this.worldState.hasCounterMan(shop.staffId);
+      const hired = this.worldState.hasCounterMan(shop.staffId) && this.worldState.isShopUnlocked(shop.spec.id);
       if (shop.counterMan) {
         shop.counterMan.visible = hired;
         if (hired) shop.counterMan.rotation.y = Math.sin(t + shop.spec.center.x) * 0.22;

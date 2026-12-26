@@ -47,8 +47,10 @@ export class WorldState {
 
   resetDefaults() {
     this.cash = STARTING_BALANCE;
+    this.initialBalance = STARTING_BALANCE;
     this.totalEarned = 0; // Total money collected into available balance
     this.totalSpent = 0;  // Total money spent on unlocking attractions & hiring counter men
+    this.purchasePrices = {}; // Exact unlocking price paid per purchased item
     this.hiredCounterMen = new Set(); // Counter IDs ('main_entry', 'vc_<id>', 'shop_<id>', 'train_<id>') hired for ₹40,000!
 
     // 1. Main Entrance Counter Cash (Entry Fees only)
@@ -208,6 +210,7 @@ export class WorldState {
     this.cash -= price;
     this.totalSpent += price;
     this.unlockedZones.add(zoneId);
+    this.purchasePrices[`zone:${zoneId}`] = price;
     this._logTx('unlock_zone', zoneId, `Expanded ${displayName}`, -price);
     this.emit('zoneUnlocked', { zoneId, price, balanceAfter: this.cash });
     this.save();
@@ -224,6 +227,7 @@ export class WorldState {
     this.cash -= price;
     this.totalSpent += price;
     this.unlockedTrains.add(trainId);
+    this.purchasePrices[`train:${trainId}`] = price;
     this._logTx('unlock_train', trainId, `Unlocked ${displayName}`, -price);
     this.emit('trainUnlocked', { trainId, price, balanceAfter: this.cash });
     this.save();
@@ -244,6 +248,7 @@ export class WorldState {
     this.totalSpent += price;
     this.unlockedEnclosures.add(enclosureId);
     this.unlockedSpecies.add(enclosureId);
+    this.purchasePrices[`enc:${enclosureId}`] = price;
     this._logTx('unlock_enclosure', enclosureId, `Unlocked ${displayName}`, -price);
     this.emit('enclosureUnlocked', { enclosureId, price, balanceAfter: this.cash });
     this.save();
@@ -262,6 +267,7 @@ export class WorldState {
     this.cash -= price;
     this.totalSpent += price;
     this.unlockedShops.add(shopId);
+    this.purchasePrices[`shop:${shopId}`] = price;
     this._logTx('unlock_shop', shopId, `Unlocked ${displayName}`, -price);
     this.emit('shopUnlocked', { shopId, price, balanceAfter: this.cash });
     this.save();
@@ -789,10 +795,12 @@ export class WorldState {
     }
     return {
       version: 1,
+      initialBalance: this.initialBalance || STARTING_BALANCE,
+      initial150kApplied: true,
       cash: Math.max(0, Math.round(this.cash)),
       totalEarned: Math.max(0, Math.round(this.totalEarned)),
       totalSpent: Math.max(0, Math.round(this.totalSpent)),
-      initial20kApplied: true,
+      purchasePrices: { ...(this.purchasePrices || {}) },
       hiredCounterMen: Array.from(this.hiredCounterMen),
       ticketCounterCash: Math.max(0, Math.round(this.ticketCounterCash)),
       totalTicketsSold: Math.max(0, Math.round(this.totalTicketsSold)),
@@ -804,6 +812,15 @@ export class WorldState {
       unlockedEnclosures: Array.from(this.unlockedEnclosures),
       unlockedShops: Array.from(this.unlockedShops),
       unlockedTrains: Array.from(this.unlockedTrains),
+      colorStates: {
+        tier1Complete: this.isTier1Complete(),
+        unlockedEnclosures: Array.from(this.unlockedEnclosures),
+        unlockedShops: Array.from(this.unlockedShops),
+        unlockedTrains: Array.from(this.unlockedTrains)
+      },
+      customerAccess: {
+        tier1Open: this.isTier1Complete()
+      },
       enclosureCounters: encData,
       shopCounters: shopData,
       trainCounters: trainData,
@@ -849,10 +866,10 @@ export class WorldState {
       const d = JSON.parse(raw);
       if (!d || d.version !== 1) return false;
 
+      // Preserve exact saved player balance & progress — NEVER grant initial ₹1,50,000 again on restart!
+      this.initialBalance = Math.max(0, Math.round(Number(d.initialBalance) || STARTING_BALANCE));
       this.cash = Math.max(0, Math.round(Number(d.cash) || 0));
-      if (!d.initial20kApplied && d.grant1mApplied) {
-        this.cash = STARTING_BALANCE;
-      }
+      this.purchasePrices = d.purchasePrices && typeof d.purchasePrices === 'object' ? { ...d.purchasePrices } : {};
       this.totalEarned = Math.max(0, Math.round(Number(d.totalEarned) || 0));
       this.totalSpent = Math.max(0, Math.round(Number(d.totalSpent) || 0));
       this.hiredCounterMen = new Set(Array.isArray(d.hiredCounterMen) ? d.hiredCounterMen : []);

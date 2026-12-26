@@ -296,15 +296,40 @@ export class ExpansionBoundarySystem {
     }
   }
 
-  // Hard physical fence enforcement! Blocks crossing south past the red-line fence until Section 1 is 15/15 unlocked!
+  // Hard physical fence enforcement! Blocks crossing south past the red-line fence until Section 1 is 15/15 unlocked,
+  // AND keeps locked shop interiors cordoned off while leaving every unlocked shop/enclosure 100% open!
   isBlockedTransition(currX, currZ, nextX, nextZ) {
-    if (this.worldState.isTier1Complete()) return false;
-    const fenceZ = getTier1FenceZAtX(nextX);
-    if (nextZ > fenceZ - 0.55) {
-      // Allow walking north if somehow south of fence, never deeper south!
-      const currFenceZ = getTier1FenceZAtX(currX);
-      if (currZ > currFenceZ - 0.55 && nextZ < currZ) return false;
-      return true;
+    if (!this.worldState.isTier1Complete()) {
+      const fenceZ = getTier1FenceZAtX(nextX);
+      if (nextZ > fenceZ - 0.55) {
+        // Allow walking north if somehow south of fence, never deeper south!
+        const currFenceZ = getTier1FenceZAtX(currX);
+        if (!(currZ > currFenceZ - 0.55 && nextZ < currZ)) return true;
+      }
+    }
+
+    // Block stepping INSIDE locked shops across their yellow cordon rail (unlock prompt remains reachable outside!)
+    for (let i = 0; i < SHOP_SPECS.length; i++) {
+      const sp = SHOP_SPECS[i];
+      if (this.worldState.isShopUnlocked(sp.id)) continue;
+      const dx = nextX - sp.center.x;
+      const dz = nextZ - sp.center.z;
+      const maxSpan = Math.max(sp.w, sp.d) + 2.5;
+      if (Math.abs(dx) > maxSpan || Math.abs(dz) > maxSpan) continue;
+      const cos = Math.cos(sp.rotY || 0);
+      const sin = Math.sin(sp.rotY || 0);
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      const hw = sp.w * 0.5 + 0.3;
+      const hd = sp.d * 0.5;
+      if (Math.abs(lx) < hw && lz > -hd && lz < hd + 0.92) {
+        const cdx = currX - sp.center.x;
+        const cdz = currZ - sp.center.z;
+        const clz = cdx * sin + cdz * cos;
+        // Allow backing out if already inside
+        if (clz < hd + 0.92 && lz > clz) continue;
+        return true;
+      }
     }
     return false;
   }

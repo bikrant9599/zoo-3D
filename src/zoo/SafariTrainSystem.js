@@ -272,12 +272,23 @@ export class SafariTrainSystem {
     this.buildRailwayTrack();
     this.buildLevelCrossings();
     this.buildStations();
-    // Apply world-position zone grayscale shader across tracks & crossings
+    // Apply world-position zone grayscale shader across ALL tracks, crossings, boom gates, crossbucks & signals!
     const seenRailMats = new Set();
+    let railTag = 0;
+    this.staticRoot.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!seenRailMats.has(m)) {
+          seenRailMats.add(m);
+          applyWorldZoneGrayscale(m, `rail_${railTag++}`);
+        }
+      }
+    });
     this.scene.traverse((obj) => {
       if (obj.name === 'train_ballast' && obj.material && !seenRailMats.has(obj.material)) {
         seenRailMats.add(obj.material);
-        applyWorldZoneGrayscale(obj.material, 'rail');
+        applyWorldZoneGrayscale(obj.material, 'rail_ballast');
       }
     });
     batchStaticMeshes(this.staticRoot);
