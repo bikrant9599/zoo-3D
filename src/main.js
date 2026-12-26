@@ -349,8 +349,9 @@ class ZooTycoonApp {
       audioBtn.textContent = muted ? '🔇' : '🔊';
     });
 
-    // Business Ledger Drawer toggle (L)
-    document.getElementById('btn-ledger-toggle').addEventListener('click', () => this.toggleLedger());
+    // Business Ledger Drawer close (still accessible via L key)
+    const ledgerBtn = document.getElementById('btn-ledger-toggle');
+    if (ledgerBtn) ledgerBtn.addEventListener('click', () => this.toggleLedger());
     document.getElementById('btn-ledger-close').addEventListener('click', () => this.toggleLedger(false));
     for (const tab of document.querySelectorAll('.ledger-tab')) {
       tab.addEventListener('click', () => {
@@ -1519,19 +1520,6 @@ class ZooTycoonApp {
       document.getElementById('ui-cash').textContent = cashStr;
     }
 
-    const statsHtml = `${formatINR(this.worldState.totalEarned)} <small>/ ${formatINR(this.worldState.totalSpent)}</small>`;
-    if (c.stats !== statsHtml) {
-      c.stats = statsHtml;
-      document.getElementById('ui-stats').innerHTML = statsHtml;
-    }
-
-    const p1 = this.worldState.getTier1Progress();
-    const unlockedHtml = `${p1.complete ? 'Sec2 OPEN' : `N ${p1.unlocked}/${p1.total}`} • E ${this.worldState.getUnlockedEnclosureCount()}/${ANIMAL_SPECS.length} • S ${this.worldState.getUnlockedShopCount()}/${this.shopSystem.shops.length} • T ${this.worldState.getUnlockedTrainCount()}/2`;
-    if (c.unlocked !== unlockedHtml) {
-      c.unlocked = unlockedHtml;
-      document.getElementById('ui-unlocked').innerHTML = unlockedHtml;
-    }
-
     const entryCash = this.worldState.ticketCounterCash;
     const viewCash = this.worldState.getTotalViewingCash();
     const shopCash = this.worldState.getTotalShopCash();
@@ -1589,24 +1577,6 @@ class ZooTycoonApp {
     if (c.animals !== animalsStr) {
       c.animals = animalsStr;
       document.getElementById('ui-animals').textContent = animalsStr;
-    }
-
-    const t = this.worldState.timeOfDay;
-    const h24 = Math.floor(t) % 24;
-    const mins = Math.floor((t - Math.floor(t)) * 60);
-    const ampm = h24 >= 12 ? 'PM' : 'AM';
-    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-    const pad = mins < 10 ? `0${mins}` : mins;
-    const timeStr = `${h12}:${pad} ${ampm}`;
-    if (c.time !== timeStr) {
-      c.time = timeStr;
-      document.getElementById('ui-time-label').textContent = timeStr;
-    }
-    const dayStr = `Day ${this.worldState.day}`;
-    if (c.day !== dayStr) {
-      c.day = dayStr;
-      document.getElementById('ui-day-label').textContent = dayStr;
-      document.getElementById('ui-time-icon').textContent = '☀️';
     }
   }
 
