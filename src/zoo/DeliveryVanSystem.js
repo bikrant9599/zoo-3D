@@ -4,7 +4,8 @@ import {
   PATH_ROUTES,
   PEDESTRIAN_ONLY_ROUTES,
   ROAD_DIVIDER_OFFSET,
-  getTerrainHeight
+  getTerrainHeight,
+  getWalkableSurfaceY
 } from './ZooLayout.js';
 import { isPointNorthOfTier1Fence } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
@@ -1773,7 +1774,7 @@ export class DeliveryVanSystem {
 
   _syncWorkerVisuals() {
     if (!this.workerGroup) return;
-    const gy = Math.max(0.05, getTerrainHeight(this.workerX, this.workerZ));
+    const gy = getWalkableSurfaceY(this.workerX, this.workerZ);
     this.workerGroup.position.set(this.workerX, gy, this.workerZ);
     this.workerGroup.rotation.y = this.workerYaw;
 

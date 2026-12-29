@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ellipseDist, getTerrainHeight } from '../zoo/ZooLayout.js';
+import { ellipseDist, getWalkableSurfaceY } from '../zoo/ZooLayout.js';
 import { getTrainStationSurfaceY } from '../zoo/TrainLayout.js';
 
 function damp(a, b, lambda, dt) {
@@ -242,7 +242,7 @@ export class ManagerCharacter {
     this.runBlend = damp(this.runBlend, isMoving && this.isRunning ? 1 : 0, 10, dt);
 
     const surfY = getTrainStationSurfaceY(this.x, this.z);
-    const groundY = surfY !== null ? surfY : Math.max(0.05, getTerrainHeight(this.x, this.z));
+    const groundY = surfY !== null ? surfY : getWalkableSurfaceY(this.x, this.z);
     r.root.position.set(this.x, groundY, this.z);
     r.root.rotation.y = this.yaw;
 

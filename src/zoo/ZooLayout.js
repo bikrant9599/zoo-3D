@@ -1070,7 +1070,9 @@ function getCurvedRoadSegments() {
   if (_cachedRoadSegments) return _cachedRoadSegments;
   _cachedRoadSegments = [];
   _roadCellGrid = new Map();
-  for (const r of PATH_ROUTES) {
+  for (let routeIdx = 0; routeIdx < PATH_ROUTES.length; routeIdx++) {
+    const r = PATH_ROUTES[routeIdx];
+    const roadY = 0.060 + routeIdx * 0.0016;
     const vecs = r.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
     const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.35);
     const n = Math.max(16, Math.ceil(curve.getLength() * 1.2));
@@ -1087,6 +1089,7 @@ function getCurvedRoadSegments() {
       const segLen = Math.hypot(dx, dz) || 1;
       const seg = {
         routeId: r.id,
+        roadY,
         isVehicleRoad: !PEDESTRIAN_ONLY_ROUTES.has(r.id),
         ax,
         az,
@@ -1108,6 +1111,51 @@ function getCurvedRoadSegments() {
     }
   }
   return _cachedRoadSegments;
+}
+
+// Exact top surface elevation for human/vehicle feet across plazas, parking lot, curved roads & grass!
+export function getWalkableSurfaceY(x, z) {
+  let y = Math.max(0.05, getTerrainHeight(x, z));
+
+  // Circular stone plazas physically sit at 0.122 + idx * 0.0004 (highest road-layer surface!)
+  for (let i = 0; i < PLAZA_SPOTS.length; i++) {
+    const p = PLAZA_SPOTS[i];
+    const dx = x - p.x;
+    const dz = z - p.z;
+    if (dx * dx + dz * dz <= p.r * p.r) {
+      const py = 0.122 + i * 0.0004;
+      if (py > y) y = py;
+    }
+  }
+
+  // Parking lot asphalt top (0.04 center + 0.07 half-height = 0.11)
+  if (Math.abs(x) <= 33.0 && z >= -139.0 && z <= -105.0 && y < 0.11) {
+    y = 0.11;
+  }
+
+  // Entrance forecourt & Exit Gate stone pads
+  if (Math.abs(x) <= 11.5 && z >= -104.0 && z <= -69.5 && y < 0.09) y = 0.09;
+  if (x >= 37.3 && x <= 53.7 && z >= -93.8 && z <= -71.5 && y < 0.085) y = 0.085;
+
+  // Curved road ribbons (match ZooArchitecture roadY = 0.060 + routeIdx * 0.0016 exactly!)
+  if (y < 0.12) {
+    getCurvedRoadSegments();
+    const cellSegs = _roadCellGrid.get(cellKey(Math.floor(x / ROAD_GRID_CELL), Math.floor(z / ROAD_GRID_CELL)));
+    if (cellSegs) {
+      for (let i = 0; i < cellSegs.length; i++) {
+        const s = cellSegs[i];
+        if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+        const t = Math.max(0, Math.min(1, ((x - s.ax) * s.dx + (z - s.az) * s.dz) * s.invL2));
+        const px = s.ax + s.dx * t;
+        const pz = s.az + s.dz * t;
+        if ((x - px) * (x - px) + (z - pz) * (z - pz) <= s.hw * s.hw) {
+          if (s.roadY > y) y = s.roadY;
+        }
+      }
+    }
+  }
+
+  return y;
 }
 
 // Exact signed clearance distance from (x, z) to EVERY curved road edge, curb & circular plaza

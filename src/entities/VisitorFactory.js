@@ -380,8 +380,8 @@ export class VisitorFactory {
     root.add(contactShadow);
 
     const pelvisPivot = new THREE.Group();
-    // Leg length = thigh(0.41) + shin(0.39) + ankle/shoe(0.09) = 0.89m at scale 1.0 -> exact floor contact!
-    const hipHeight = 0.89;
+    // Leg length = thigh(0.41) + shin(0.39) + ankle/shoe/sole(0.095) -> hipHeight 0.905 keeps soles crisp ON TOP of pavement!
+    const hipHeight = 0.905;
     pelvisPivot.position.y = hipHeight;
     root.add(pelvisPivot);
 

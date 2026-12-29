@@ -10,6 +10,7 @@ import {
   ellipseDist,
   getRoadLaneInfo,
   getTerrainHeight,
+  getWalkableSurfaceY,
   nearestRoadPoint
 } from '../zoo/ZooLayout.js';
 import { VisitorFactory } from './VisitorFactory.js';
@@ -1938,12 +1939,12 @@ export class VisitorSystem {
       if (!isRiding && d2 > 7225 && ((this._frameTick + i) & 3) !== 0) {
         // >85m away: update world root position smoothly every frame, skip heavy 30-joint trig
         const surfY = getTrainStationSurfaceY(v.x, v.z);
-        v.rig.root.position.set(v.x, surfY !== null ? surfY : Math.max(0.05, getTerrainHeight(v.x, v.z)), v.z);
+        v.rig.root.position.set(v.x, surfY !== null ? surfY : getWalkableSurfaceY(v.x, v.z), v.z);
         v.rig.root.rotation.y = v.yaw;
       } else if (!isRiding && d2 > 1764 && ((this._frameTick + i) & 1) !== 0) {
         // 42m–85m away: update root every frame, animate joints at 30 Hz
         const surfY = getTrainStationSurfaceY(v.x, v.z);
-        v.rig.root.position.set(v.x, surfY !== null ? surfY : Math.max(0.05, getTerrainHeight(v.x, v.z)), v.z);
+        v.rig.root.position.set(v.x, surfY !== null ? surfY : getWalkableSurfaceY(v.x, v.z), v.z);
         v.rig.root.rotation.y = v.yaw;
       } else {
         this.animateHuman(v, dt, frameNow);
@@ -2313,7 +2314,7 @@ export class VisitorSystem {
       ? v.rideY
       : surfY !== null
         ? surfY
-        : Math.max(0.05, getTerrainHeight(v.x, v.z));
+        : getWalkableSurfaceY(v.x, v.z);
     r.root.position.set(v.x, groundY, v.z);
     r.root.rotation.y = v.yaw;
 
