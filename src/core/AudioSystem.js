@@ -1340,4 +1340,76 @@ export class AudioSystem {
     osc.start(now);
     osc.stop(now + 0.17);
   }
+
+  // Distance-attenuated natural procedural wild bird calls (peaceful outdoor ambience!)
+  playWildBirdCall(species = 'sparrow', dist = 20) {
+    if (!this.initialized || this.muted || !this.ctx || !this.masterGain) return;
+    const atten = Math.max(0, 1 - dist / 76);
+    if (atten <= 0.04) return;
+    const vol = atten * atten * 0.065;
+    const now = this.ctx.currentTime;
+
+    if (species === 'crow') {
+      // Occasional raspy filtered "caw... caw"
+      for (const off of [0, 0.42]) {
+        const osc = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(540 + Math.random() * 60, now + off);
+        osc.frequency.exponentialRampToValueAtTime(360, now + off + 0.28);
+        flt.type = 'bandpass';
+        flt.frequency.value = 920;
+        flt.Q.value = 2.4;
+        g.gain.setValueAtTime(0.0001, now + off);
+        g.gain.linearRampToValueAtTime(vol * 0.72, now + off + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.3);
+        osc.connect(flt);
+        flt.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now + off);
+        osc.stop(now + off + 0.32);
+      }
+      return;
+    }
+
+    if (species === 'pigeon' || species === 'dove') {
+      // Soft descending coo
+      for (const off of [0, 0.48]) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        const base = species === 'dove' ? 460 : 390;
+        osc.frequency.setValueAtTime(base, now + off);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.82, now + off + 0.36);
+        g.gain.setValueAtTime(0.0001, now + off);
+        g.gain.linearRampToValueAtTime(vol * 0.9, now + off + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + off + 0.4);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now + off);
+        osc.stop(now + off + 0.42);
+      }
+      return;
+    }
+
+    // Crisp melodic chirps for sparrow, parakeet, myna, songbird
+    const notes = species === 'parakeet' ? [0, 0.13, 0.28] : [0, 0.14];
+    const baseF = species === 'parakeet' ? 2450 : species === 'myna' ? 1480 : 3100;
+    for (let i = 0; i < notes.length; i++) {
+      const t0 = now + notes[i];
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseF + i * 260 + Math.random() * 240, t0);
+      osc.frequency.exponentialRampToValueAtTime(baseF * (species === 'parakeet' ? 1.32 : 0.86), t0 + 0.09);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+    }
+  }
 }

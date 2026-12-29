@@ -6,6 +6,7 @@ import { CollisionWorld } from './core/CollisionWorld.js';
 import { createTextureLibrary } from './core/Textures.js';
 import { EnvironmentSystem } from './environment/TerrainAndSky.js';
 import { VegetationSystem } from './environment/Vegetation.js';
+import { WildBirdSystem } from './environment/WildBirdSystem.js';
 import { ZooArchitecture } from './zoo/ZooArchitecture.js';
 import { EnclosureSystem } from './zoo/Enclosures.js';
 import { ViewingCounterSystem } from './zoo/ViewingCounters.js';
@@ -131,6 +132,7 @@ class ZooTycoonApp {
     this.trainSystem = new SafariTrainSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.archSystem.attachEntryDoor(this.collisionWorld);
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
+    this.wildBirdSystem = new WildBirdSystem(this.scene, { isLowEnd: this.deviceProfile.isLowEnd });
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
     this.expansionBounds = new ExpansionBoundarySystem(this.scene, this.worldState);
     this.buildWorldInteractionRings();
@@ -1591,6 +1593,7 @@ class ZooTycoonApp {
     this.worldState.advanceTime(rawDt, rabbitCount);
     this.envSystem.update(rawDt, this.worldState.timeOfDay);
     this.vegSystem.update(rawDt);
+    this.wildBirdSystem?.update(rawDt, this.manager, this.audio);
     updateZoneColorTransitions(rawDt, this.worldState, false);
     this.expansionBounds?.update(rawDt);
 
