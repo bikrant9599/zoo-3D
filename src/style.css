@@ -1294,6 +1294,10 @@ body.is-portal .creator-inline {
   pointer-events: none;
 }
 
+#webgl-error.hidden {
+  display: none;
+}
+
 .loader-card {
   width: min(420px, 100%);
   padding: 28px 26px;
@@ -1386,6 +1390,14 @@ body.is-portal .creator-inline {
 
 body.is-touch #tutorial-card {
   bottom: max(142px, calc(env(safe-area-inset-bottom) + 132px));
+}
+
+#tutorial-card.hidden {
+  display: none;
+}
+
+.hidden {
+  display: none !important;
 }
 
 .tut-head {
