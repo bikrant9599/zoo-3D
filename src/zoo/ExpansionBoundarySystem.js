@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS, distToCurvedRoads, getTerrainHeight } from './ZooLayout.js';
+import { BENCH_SPOTS, ENCLOSURE_SPECS, ZOO_WALL_BOUNDS, distToCurvedRoads, getTerrainHeight } from './ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
-import { TIER_1_FENCE_POINTS, TIER_2_FENCE_POINTS, getTier1FenceZAtX, getTier2FenceZAtX } from '../data/ProgressionConfig.js';
+import { TIER_1_FENCE_POINTS, TIER_2_FENCE_POINTS, VERTICAL_FENCE_XS, getTier1FenceZAtX, getTier2FenceZAtX } from '../data/ProgressionConfig.js';
 import { distToTrainTrack } from '../zoo/TrainLayout.js';
 
 // Ordered Progression Sequence for Shops (when player unlocks one shop, the active
@@ -85,7 +85,12 @@ export class ExpansionBoundarySystem {
     this.root.add(this.tier2FenceGroup);
 
     this.buildTier1RedLineFence();
+    this.verticalFencesGroup = new THREE.Group();
+    this.verticalFencesGroup.name = 'vertical_red_line_fences';
+    this.root.add(this.verticalFencesGroup);
+
     this.buildTier2RedLineFence();
+    this.buildVerticalFenceLines();
     this.buildShopCordons();
     this.buildEnclosureCordons();
     this.buildNextShopBeacon();
@@ -226,6 +231,62 @@ export class ExpansionBoundarySystem {
       this.tier2Signs.push({ x: sx, z: zLine, mesh: placard });
     }
     this.lastTier2Key = `${prog2.unlocked}/${prog2.total}`;
+  }
+
+  // Two dead-straight VERTICAL (North-South) red-line divider fences spanning North wall (-75.5) to South wall (202).
+  // Clean curb-stopped openings keep every crossing road, railway track, bench & booth 100% clear!
+  buildVerticalFenceLines() {
+    const zStart = ZOO_WALL_BOUNDS.minZ;
+    const zEnd = ZOO_WALL_BOUNDS.maxZ;
+    const totalLen = zEnd - zStart;
+    const step = 4.0;
+    const count = Math.round(totalLen / step);
+
+    const isGap = (fx, fz) => {
+      if (distToCurvedRoads(fx, fz) < 0.35) return true;
+      if (distToTrainTrack(fx, fz) < 1.6) return true;
+      for (let b = 0; b < BENCH_SPOTS.length; b++) {
+        if (Math.hypot(fx - BENCH_SPOTS[b].x, fz - BENCH_SPOTS[b].z) < 1.35) return true;
+      }
+      return false;
+    };
+
+    for (const fx of VERTICAL_FENCE_XS) {
+      for (let i = 0; i < count; i++) {
+        const pz = zStart + (i / count) * totalLen;
+        const mz = pz + step * 0.5;
+        const py = getTerrainHeight(fx, pz);
+        const my = getTerrainHeight(fx, mz);
+
+        if (!isGap(fx, pz)) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 0.16), this.mats.post);
+          post.position.set(fx, py + 0.775, pz);
+          post.castShadow = true;
+          this.verticalFencesGroup.add(post);
+        }
+
+        if (isGap(fx, pz) || isGap(fx, pz + step) || isGap(fx, mz)) continue;
+
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, step), this.mats.curb);
+        curb.position.set(fx, my + 0.1, mz);
+        curb.receiveShadow = true;
+        this.verticalFencesGroup.add(curb);
+
+        const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, step), this.mats.railDark);
+        midRail.position.set(fx, my + 0.78, mz);
+        this.verticalFencesGroup.add(midRail);
+
+        const redRail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, step), this.mats.railRed);
+        redRail.position.set(fx, my + 1.38, mz);
+        this.verticalFencesGroup.add(redRail);
+      }
+
+      if (!isGap(fx, zEnd)) {
+        const endPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 0.16), this.mats.post);
+        endPost.position.set(fx, getTerrainHeight(fx, zEnd) + 0.775, zEnd);
+        this.verticalFencesGroup.add(endPost);
+      }
+    }
   }
 
   buildShopCordons() {

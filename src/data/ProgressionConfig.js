@@ -70,6 +70,11 @@ export function isPointNorthOfTier2Fence(x, z) {
   return z <= TIER_2_FENCE_Z;
 }
 
+// Two dead-straight VERTICAL (North-South) red-line section divider fences from North wall (-75.5) to South wall (202):
+//  - West Divider (x = -121.5): clears west_mammal_ave (-126) & all West enclosure viewing queues/booths (-120)
+//  - East Divider (x = +93.0): separates Central Zoo from East Reptile & Aquarium Wing (zero overlaps!)
+export const VERTICAL_FENCE_XS = [-121.5, 93.0];
+
 // Exact constant Z coordinate of the dead-straight Section 1 fence
 export function getTier1FenceZAtX() {
   return TIER_1_FENCE_Z;
