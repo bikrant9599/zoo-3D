@@ -142,59 +142,98 @@ export function createTextureLibrary() {
     textures.fenceMesh = tex;
   }
 
-  // 4. Realistic Meadow Grass & Soil Micro-detail Texture + Bump
+  // 4. Realistic Meadow Grass & Soil Micro-detail Texture + Bump (512x512 layered turf!)
   {
-    const [c, ctx] = makeCanvas(256, 256);
-    const [b, bctx] = makeCanvas(256, 256);
-    // Bright neutral-green base so vertex colors remain vibrant and natural
-    ctx.fillStyle = '#c8d6b8';
-    ctx.fillRect(0, 0, 256, 256);
-    bctx.fillStyle = '#707070';
-    bctx.fillRect(0, 0, 256, 256);
+    const [c, ctx] = makeCanvas(512, 512);
+    const [b, bctx] = makeCanvas(512, 512);
+    // Natural muted meadow-green base (avoids overly bright/plastic lawn look!)
+    ctx.fillStyle = '#bac9a8';
+    ctx.fillRect(0, 0, 512, 512);
+    bctx.fillStyle = '#727272';
+    bctx.fillRect(0, 0, 512, 512);
 
-    // Soft organic moss / soil patches
-    for (let i = 0; i < 65; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 256;
-      const r = 8 + Math.random() * 14;
-      const rg = ctx.createRadialGradient(x, y, 1, x, y, r);
-      const isRich = Math.random() > 0.35;
-      rg.addColorStop(0, isRich ? 'rgba(92, 138, 64, 0.24)' : 'rgba(155, 136, 94, 0.16)');
+    let gSeed = 2026;
+    const gRand = () => {
+      gSeed = (gSeed * 1664525 + 1013904223) >>> 0;
+      return gSeed / 4294967296;
+    };
+
+    // Soft organic moss, humus soil & sun-warmed turf mottling
+    for (let i = 0; i < 160; i++) {
+      const x = gRand() * 512;
+      const y = gRand() * 512;
+      const r = 16 + gRand() * 38;
+      const rg = ctx.createRadialGradient(x, y, 2, x, y, r);
+      const roll = gRand();
+      rg.addColorStop(
+        0,
+        roll < 0.42
+          ? 'rgba(76, 120, 52, 0.24)'
+          : roll < 0.72
+            ? 'rgba(138, 122, 82, 0.16)'
+            : 'rgba(128, 158, 86, 0.2)'
+      );
       rg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = rg;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+
+      const bg = bctx.createRadialGradient(x, y, 2, x, y, r);
+      bg.addColorStop(0, roll < 0.5 ? 'rgba(155,155,155,0.18)' : 'rgba(80,80,80,0.18)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      bctx.fillStyle = bg;
+      bctx.beginPath();
+      bctx.arc(x, y, r, 0, Math.PI * 2);
+      bctx.fill();
     }
 
-    // Fine directional grass blades & clover flecks
-    for (let i = 0; i < 9500; i++) {
-      const x = Math.random() * 256;
-      const y = Math.random() * 256;
-      const ang = (Math.random() - 0.5) * 1.4;
-      const len = 2 + Math.random() * 3.5;
-      const r = Math.random();
-      ctx.strokeStyle = r < 0.42
-        ? 'rgba(84, 132, 56, 0.38)'
-        : r < 0.8
-          ? 'rgba(148, 178, 96, 0.34)'
-          : 'rgba(62, 98, 42, 0.36)';
-      ctx.lineWidth = 1.0;
+    // Fine multi-direction turf blades, dry thatch flecks & tiny clover spots
+    for (let i = 0; i < 22000; i++) {
+      const x = gRand() * 512;
+      const y = gRand() * 512;
+      const ang = (gRand() - 0.5) * 1.9;
+      const len = 3 + gRand() * 5.5;
+      const r = gRand();
+      ctx.strokeStyle =
+        r < 0.34
+          ? 'rgba(72, 114, 48, 0.42)'
+          : r < 0.66
+            ? 'rgba(126, 156, 82, 0.36)'
+            : r < 0.88
+              ? 'rgba(56, 88, 38, 0.38)'
+              : 'rgba(164, 146, 98, 0.28)';
+      ctx.lineWidth = r < 0.2 ? 1.5 : 1.05;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x + Math.sin(ang) * len, y + Math.cos(ang) * len);
       ctx.stroke();
 
-      bctx.strokeStyle = r < 0.5 ? 'rgba(205, 205, 205, 0.35)' : 'rgba(55, 55, 55, 0.35)';
-      bctx.lineWidth = 1.0;
-      bctx.beginPath();
-      bctx.moveTo(x, y);
-      bctx.lineTo(x + Math.sin(ang) * len, y + Math.cos(ang) * len);
-      bctx.stroke();
+      if ((i & 1) === 0) {
+        bctx.strokeStyle = r < 0.5 ? 'rgba(218, 218, 218, 0.36)' : 'rgba(48, 48, 48, 0.36)';
+        bctx.lineWidth = 1.05;
+        bctx.beginPath();
+        bctx.moveTo(x, y);
+        bctx.lineTo(x + Math.sin(ang) * len, y + Math.cos(ang) * len);
+        bctx.stroke();
+      }
     }
 
-    textures.terrainDetail = makeTexture(c, 34, 34, true);
-    textures.terrainBump = makeTexture(b, 34, 34, false);
+    // Tiny scattered clover leaflets for up-close botanical realism
+    for (let i = 0; i < 260; i++) {
+      const cx = gRand() * 512;
+      const cy = gRand() * 512;
+      ctx.fillStyle = gRand() > 0.3 ? 'rgba(88, 134, 62, 0.34)' : 'rgba(162, 184, 128, 0.3)';
+      for (let lf = 0; lf < 3; lf++) {
+        const a = (lf / 3) * Math.PI * 2 + cx * 0.05;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * 2.1, cy + Math.sin(a) * 2.1, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    textures.terrainDetail = makeTexture(c, 36, 36, true);
+    textures.terrainBump = makeTexture(b, 36, 36, false);
   }
 
   // 5. Asphalt Parking Lot Texture
