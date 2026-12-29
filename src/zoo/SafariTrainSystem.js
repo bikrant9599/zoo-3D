@@ -1,11 +1,9 @@
 import * as THREE from 'three';
-import {
-  PATH_ROUTES,
+import { PATH_ROUTES,
   ENCLOSURE_SPECS,
   ellipseDist,
   getTerrainHeight,
-  registerPavedApron
-} from './ZooLayout.js';
+  registerPavedApron, distToCurvedRoads } from './ZooLayout.js';
 import {
   TRAIN_GAUGE,
   TRAIN_LENGTH,
@@ -424,10 +422,27 @@ export class SafariTrainSystem {
       const lamps = [];
       const gateArms = [];
       const armLamps = [];
+      // Push each crossing stopper pedestal cleanly onto the grass curb OUTSIDE both sides of the stone road!
+      // (Handles diagonal crossings, widened roads & plazas so NO stopper ever sits inside a road!)
+      const cosY = Math.cos(c.yaw);
+      const sinY = Math.sin(c.yaw);
+      const sideSpans = {};
+      for (const side of [-1, 1]) {
+        let sDist = halfSpan;
+        for (let step = 0; step < 32; step++) {
+          const lx = side * 2.38;
+          const lz = -side * sDist;
+          const wx = c.x + lx * cosY + lz * sinY;
+          const wz = c.z - lx * sinY + lz * cosY;
+          if (distToCurvedRoads(wx, wz) >= 0.65) break;
+          sDist += 0.25;
+        }
+        sideSpans[side] = sDist;
+      }
+
       for (const side of [-1, 1]) {
         const ped = new THREE.Group();
-        // Stand cleanly on green grass just outside each opposite road curb!
-        ped.position.set(side * 2.38, 0, -side * halfSpan);
+        ped.position.set(side * 2.38, 0, -side * sideSpans[side]);
         // Local +Z of pedestal faces directly toward oncoming road traffic (-X for side=-1, +X for side=+1)
         // Local -X of pedestal points directly across the pedestrian road toward opposite curb!
         ped.rotation.y = side * (Math.PI / 2);
@@ -505,8 +520,9 @@ export class SafariTrainSystem {
         armPivot.add(weight);
 
         // Long striped red/white barrier arm rising vertically along +Y when OPEN, swinging to -X across road when CLOSED!
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, armLen, 0.07), stripeMat);
-        arm.position.set(0, armLen * 0.5, 0);
+        const localArmLen = Math.min(11.0, Math.max(armLen, sideSpans[-1] + sideSpans[1] - 0.6));
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, localArmLen, 0.07), stripeMat);
+        arm.position.set(0, localArmLen * 0.5, 0);
         armPivot.add(arm);
 
         // 3 glowing red warning LEDs mounted along the boom arm
@@ -518,7 +534,7 @@ export class SafariTrainSystem {
             roughness: 0.2
           });
           const led = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), ledMat);
-          led.position.set(0, armLen * frac, 0.05);
+          led.position.set(0, localArmLen * frac, 0.05);
           armPivot.add(led);
           armLamps.push({ mat: ledMat, phase: frac * Math.PI * 2 });
         }
