@@ -97,6 +97,33 @@ function buildLocalSlots(usableW, usableD) {
   return slots;
 }
 
+function buildCargoSlots(usableW, usableD, maxHeight = 0.72) {
+  const slots = [];
+  const cols = Math.max(2, Math.min(5, Math.floor(usableW / 0.23)));
+  const rows = Math.max(2, Math.min(10, Math.floor(usableD / 0.17)));
+  const stepY = 0.058;
+  const maxLayers = Math.max(1, Math.min(10, Math.floor((maxHeight - 0.06) / stepY)));
+  const spanX = Math.max(0.0, usableW - 0.24);
+  const spanZ = Math.max(0.0, usableD - 0.16);
+  for (let ly = 0; ly < maxLayers; ly++) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (slots.length >= MAX_BUNDLES) return slots;
+        const fx = cols > 1 ? c / (cols - 1) - 0.5 : 0;
+        const fz = rows > 1 ? r / (rows - 1) - 0.5 : 0;
+        // Pack from the front bulkhead (+Z) neatly back toward rear doors (-Z), bottom layer up
+        slots.push({
+          x: fx * spanX,
+          y: 0.028 + ly * stepY,
+          z: -fz * spanZ,
+          ry: ((c * 17 + r * 31 + ly * 23) % 7 - 3) * 0.025
+        });
+      }
+    }
+  }
+  return slots;
+}
+
 // Unlimited monotonic bundle count (NO ceiling on real amount or volume!)
 export function computeCounterBundleCount(amount = 0, unitPrice = 100) {
   const cleanAmt = Math.max(0, Math.round(amount || 0));
@@ -107,7 +134,7 @@ export function computeCounterBundleCount(amount = 0, unitPrice = 100) {
   return Math.min(MAX_BUNDLES, Math.max(1, Math.min(base, 40) + Math.max(0, large - 10) + Math.floor(Math.sqrt(cleanAmt / 180))));
 }
 
-export function createMoneyTray({ width = 1.0, depth = 0.52 } = {}) {
+export function createMoneyTray({ width = 1.0, depth = 0.52, enclosed = null } = {}) {
   const { mats, geos } = getSharedAssets();
   const root = new THREE.Group();
   root.userData.dynamic = true;
@@ -135,10 +162,13 @@ export function createMoneyTray({ width = 1.0, depth = 0.52 } = {}) {
   label.position.set(0, 0.058, depth * 0.5 + 0.008);
   root.add(label);
 
-  // Single GPU-instanced green Indian ₹500 note pile (zero coins, unlimited volume growth!)
+  // Single GPU-instanced green Indian ₹500 note pile (zero coins!)
+  // Open-air counters grow without limit; enclosed vehicle cargo bay stays strictly inside the roof/walls.
   const usableW = Math.max(0.48, width - 0.12);
   const usableD = Math.max(0.28, depth - 0.12);
-  const slots = buildLocalSlots(usableW, usableD);
+  const slots = enclosed
+    ? buildCargoSlots(usableW, usableD, enclosed.maxHeight || 0.72)
+    : buildLocalSlots(usableW, usableD);
 
   const instancedMesh = new THREE.InstancedMesh(
     geos.bill,
@@ -157,6 +187,7 @@ export function createMoneyTray({ width = 1.0, depth = 0.52 } = {}) {
     pileGroup: instancedMesh,
     instancedMesh,
     slots,
+    enclosed,
     lastAmount: -1
   };
 }
@@ -176,7 +207,15 @@ export function updateMoneyTray(tray, amount = 0, unitPrice = 100) {
   }
 
   mesh.visible = true;
-  const count = computeCounterBundleCount(cleanAmt, unitPrice);
+  const count = tray.enclosed
+    ? Math.min(
+        tray.slots.length,
+        Math.max(
+          1,
+          Math.ceil((Math.min(cleanAmt, tray.enclosed.capacity || 200000) / (tray.enclosed.capacity || 200000)) * tray.slots.length)
+        )
+      )
+    : computeCounterBundleCount(cleanAmt, unitPrice);
   for (let i = 0; i < count; i++) {
     const sl = tray.slots[i];
     _dummy.position.set(sl.x, sl.y, sl.z);
@@ -187,6 +226,12 @@ export function updateMoneyTray(tray, amount = 0, unitPrice = 100) {
   }
   mesh.count = count;
   mesh.instanceMatrix.needsUpdate = true;
+
+  if (tray.enclosed) {
+    // Keep strictly within vehicle cargo vault — never poke through roof or walls!
+    mesh.scale.set(1, 1, 1);
+    return;
+  }
 
   // UNLIMITED continuous volume scaling as money increases (never capped — ₹1L, ₹10L, ₹1Cr+ keep growing!)
   const extraOrder = Math.max(0, Math.log10(1 + cleanAmt / 15000));

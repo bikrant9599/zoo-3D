@@ -568,12 +568,41 @@ export class DeliveryVanSystem {
     goldStrip.position.set(0, 0.98, -0.02);
     bodyPivot.add(goldStrip);
 
-    // Sculpted upper cargo & cabin shell (rear z: -2.20 .. +0.70)
-    const upperCargo = new THREE.Mesh(new THREE.BoxGeometry(1.96, 1.08, 2.9), pearlWhite);
-    upperCargo.position.set(0, 1.52, -0.75);
-    upperCargo.castShadow = true;
-    upperCargo.receiveShadow = true;
-    bodyPivot.add(upperCargo);
+    // Hollow armored cargo vault shell (rear z: -2.20 .. +0.70, interior y: 1.05 .. 2.04, x: -0.88 .. +0.88)
+    const vaultLinerMat = new THREE.MeshStandardMaterial({ color: '#1f2933', roughness: 0.88, metalness: 0.1 });
+    const cargoFloor = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 2.78), vaultLinerMat);
+    cargoFloor.position.set(0, 1.01, -0.81);
+    cargoFloor.receiveShadow = true;
+    bodyPivot.add(cargoFloor);
+
+    for (const sx of [-1, 1]) {
+      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.08, 2.9), pearlWhite);
+      sideWall.position.set(sx * 0.93, 1.52, -0.75);
+      sideWall.castShadow = true;
+      sideWall.receiveShadow = true;
+      bodyPivot.add(sideWall);
+      const innerPanel = new THREE.Mesh(new THREE.PlaneGeometry(2.74, 0.96), vaultLinerMat);
+      innerPanel.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+      innerPanel.position.set(sx * 0.875, 1.54, -0.8);
+      bodyPivot.add(innerPanel);
+    }
+
+    const frontBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.76, 1.08, 0.12), pearlWhite);
+    frontBulkhead.position.set(0, 1.52, 0.64);
+    frontBulkhead.castShadow = true;
+    bodyPivot.add(frontBulkhead);
+    const bulkheadLiner = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 0.96), vaultLinerMat);
+    bulkheadLiner.rotation.y = Math.PI;
+    bulkheadLiner.position.set(0, 1.54, 0.575);
+    bodyPivot.add(bulkheadLiner);
+
+    // Subtle warm dome LED strip on the cargo ceiling so stacked cash is clearly visible when doors open
+    const domeLight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.03, 0.9),
+      new THREE.MeshStandardMaterial({ color: '#fef9e7', emissive: '#fde68a', emissiveIntensity: 0.75, roughness: 0.2 })
+    );
+    domeLight.position.set(0, 2.01, -0.95);
+    bodyPivot.add(domeLight);
 
     // Crowned pearl-white roof + aerodynamic emerald windshield brow + roof rails
     const roofCrown = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.14, 3.76), pearlWhite);
@@ -625,12 +654,13 @@ export class DeliveryVanSystem {
       }
     }
 
-    // Interior cargo bay + live growing green ₹500 cash stack visible when rear doors open!
-    const bayBack = new THREE.Mesh(new THREE.BoxGeometry(1.68, 1.24, 0.14), new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.92 }));
-    bayBack.position.set(0, 1.38, -2.14);
-    bodyPivot.add(bayBack);
-    this.carCashTray = createMoneyTray({ width: 1.35, depth: 0.65 });
-    this.carCashTray.root.position.set(0, 0.98, -1.78);
+    // Interior cargo bay green ₹500 cash tray strictly bounded INSIDE the vault floor & below the roof!
+    this.carCashTray = createMoneyTray({
+      width: 1.48,
+      depth: 2.08,
+      enclosed: { maxHeight: 0.72, capacity: CAR_MAX_CAPACITY }
+    });
+    this.carCashTray.root.position.set(0, 1.05, -0.82);
     bodyPivot.add(this.carCashTray.root);
 
     // Hinged Rear Cargo Doors
