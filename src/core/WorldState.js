@@ -798,6 +798,7 @@ export class WorldState {
       initialBalance: this.initialBalance || STARTING_BALANCE,
       initial150kApplied: true,
       setExact150kApplied: true,
+      resetLocksToStarterApplied: true,
       cash: Math.max(0, Math.round(this.cash)),
       totalEarned: Math.max(0, Math.round(this.totalEarned)),
       totalSpent: Math.max(0, Math.round(this.totalSpent)),
@@ -885,18 +886,52 @@ export class WorldState {
       this.enteredToday = Math.max(0, Math.round(Number(d.enteredToday) || 0));
       this.exitedToday = Math.max(0, Math.round(Number(d.exitedToday) || 0));
 
-      this.unlockedZones = new Set([STARTER_ZONE_ID, ...(Array.isArray(d.unlockedZones) ? d.unlockedZones : [])]);
-      this.unlockedEnclosures = new Set([STARTER_ENCLOSURE_ID, ...(Array.isArray(d.unlockedEnclosures) ? d.unlockedEnclosures : [])]);
-      this.unlockedShops = new Set([STARTER_SHOP_ID, ...(Array.isArray(d.unlockedShops) ? d.unlockedShops : [])]);
-      this.unlockedTrains = new Set(Array.isArray(d.unlockedTrains) ? d.unlockedTrains : []);
-      this.unlockedSpecies = new Set(this.unlockedEnclosures);
+      // One-time relock: lock ALL shops, cages, aquariums, trains & expansion zones except Rabbit + Gift Shop (entrance shop)
+      // New purchases unlocked AFTER this migration persist normally across reloads!
+      const needsRelock = !d.resetLocksToStarterApplied;
+      if (needsRelock) {
+        this.unlockedZones = new Set([STARTER_ZONE_ID]);
+        this.unlockedEnclosures = new Set([STARTER_ENCLOSURE_ID]);
+        this.unlockedShops = new Set([STARTER_SHOP_ID]);
+        this.unlockedTrains = new Set();
+        this.unlockedSpecies = new Set([STARTER_ENCLOSURE_ID]);
+        this.hiredCounterMen = new Set(
+          Array.from(this.hiredCounterMen).filter(
+            (id) => id === 'main_entry' || id === `vc_${STARTER_ENCLOSURE_ID}` || id === `shop_${STARTER_SHOP_ID}`
+          )
+        );
+        const keptPrices = {};
+        for (const [k, v] of Object.entries(this.purchasePrices)) {
+          if (k === `enc:${STARTER_ENCLOSURE_ID}` || k === `shop:${STARTER_SHOP_ID}`) keptPrices[k] = v;
+        }
+        this.purchasePrices = keptPrices;
+      } else {
+        this.unlockedZones = new Set([STARTER_ZONE_ID, ...(Array.isArray(d.unlockedZones) ? d.unlockedZones : [])]);
+        this.unlockedEnclosures = new Set([STARTER_ENCLOSURE_ID, ...(Array.isArray(d.unlockedEnclosures) ? d.unlockedEnclosures : [])]);
+        this.unlockedShops = new Set([STARTER_SHOP_ID, ...(Array.isArray(d.unlockedShops) ? d.unlockedShops : [])]);
+        this.unlockedTrains = new Set(Array.isArray(d.unlockedTrains) ? d.unlockedTrains : []);
+        this.unlockedSpecies = new Set(this.unlockedEnclosures);
+      }
 
       this._pendingLoadedEnc = d.enclosureCounters && typeof d.enclosureCounters === 'object' ? { ...d.enclosureCounters } : {};
       this._pendingLoadedShop = d.shopCounters && typeof d.shopCounters === 'object' ? { ...d.shopCounters } : {};
       this._pendingLoadedTrain = d.trainCounters && typeof d.trainCounters === 'object' ? { ...d.trainCounters } : {};
+      if (needsRelock) {
+        for (const id of Object.keys(this._pendingLoadedEnc)) {
+          if (id !== STARTER_ENCLOSURE_ID) delete this._pendingLoadedEnc[id];
+        }
+        for (const id of Object.keys(this._pendingLoadedShop)) {
+          if (id !== STARTER_SHOP_ID) delete this._pendingLoadedShop[id];
+        }
+        this._pendingLoadedTrain = {};
+      }
 
       if (d.speciesGenderCounts && typeof d.speciesGenderCounts === 'object') {
-        this.speciesGenderCounts = { ...d.speciesGenderCounts };
+        const src = d.speciesGenderCounts;
+        this.speciesGenderCounts = needsRelock
+          ? { [STARTER_ENCLOSURE_ID]: src[STARTER_ENCLOSURE_ID] || { M: 2, F: 2 } }
+          : { ...src };
+        this.speciesCounts = {};
         for (const [sp, gc] of Object.entries(this.speciesGenderCounts)) {
           this.speciesCounts[sp] = (gc?.M || 0) + (gc?.F || 0);
         }
@@ -925,7 +960,7 @@ export class WorldState {
         };
       }
       this.transactions = Array.isArray(d.transactions) ? d.transactions.slice(0, 200) : [];
-      if (needsExact150kMigration) {
+      if (needsExact150kMigration || needsRelock) {
         this.save();
       }
       return true;

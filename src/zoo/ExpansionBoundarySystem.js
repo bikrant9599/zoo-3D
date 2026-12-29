@@ -106,9 +106,7 @@ export class ExpansionBoundarySystem {
       post.castShadow = true;
       this.tier1FenceGroup.add(post);
 
-      // Leave only narrow physical cutout where outer N-S rails pass at x=-168.5 / x=+168.5
-      if (distToTrainTrack(mx, zLine) < 1.25 && (mx < -160 || mx > 160)) continue;
-
+      // Continuous dead-straight red-line barrier wall-to-wall (-176 .. +176) matching the uploaded screenshot!
       const curb = new THREE.Mesh(new THREE.BoxGeometry(step, 0.2, 0.22), this.mats.curb);
       curb.position.set(mx, my + 0.1, zLine);
       curb.receiveShadow = true;
@@ -161,25 +159,31 @@ export class ExpansionBoundarySystem {
       const frontZ = spec.d * 0.5 + 0.92;
       const halfW = spanW * 0.5;
 
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.14, 0.18), this.mats.curb);
+      curb.position.set(0, 0.07, frontZ);
+      grp.add(curb);
       for (const px of [-halfW, 0, halfW]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.96, 0.11), this.mats.post);
-        post.position.set(px, 0.48, frontZ);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.28, 0.13), this.mats.post);
+        post.position.set(px, 0.64, frontZ);
         post.castShadow = true;
         grp.add(post);
       }
-      const railTop = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.08, 0.07), this.mats.railYellow);
-      railTop.position.set(0, 0.86, frontZ);
+      const railTop = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.1, 0.08), this.mats.railRed);
+      railTop.position.set(0, 1.16, frontZ);
       railTop.userData.isBarrierTop = true;
       grp.add(railTop);
 
-      const railLow = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.06, 0.06), this.mats.railDark);
-      railLow.position.set(0, 0.44, frontZ);
+      const railLow = new THREE.Mesh(new THREE.BoxGeometry(spanW, 0.07, 0.06), this.mats.railDark);
+      railLow.position.set(0, 0.62, frontZ);
       grp.add(railLow);
 
       for (const sx of [-halfW, halfW]) {
-        const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 1.05), this.mats.railDark);
-        sideRail.position.set(sx, 0.86, frontZ - 0.52);
+        const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 1.05), this.mats.railRed);
+        sideRail.position.set(sx, 1.16, frontZ - 0.52);
         grp.add(sideRail);
+        const sideLow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.05), this.mats.railDark);
+        sideLow.position.set(sx, 0.62, frontZ - 0.52);
+        grp.add(sideLow);
       }
 
       this.root.add(grp);
@@ -203,14 +207,37 @@ export class ExpansionBoundarySystem {
       grp.position.set(cx, y0, cz);
       if (!isHorizontal) grp.rotation.y = Math.PI / 2;
 
-      for (const px of [-span * 0.5, span * 0.5]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), this.mats.post);
-        post.position.set(px, 0.45, 0);
+      // Wrap locked viewing deck on front + both sides matching the red-line perimeter fence style!
+      const railSpan = isHorizontal ? dk.w : dk.d;
+      const sideDepth = Math.min(2.1, (isHorizontal ? dk.d : dk.w) * 0.9);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(span, 0.16, 0.18), this.mats.curb);
+      curb.position.set(0, 0.08, 0);
+      grp.add(curb);
+      for (const px of [-span * 0.5, 0, span * 0.5]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.32, 0.13), this.mats.post);
+        post.position.set(px, 0.66, 0);
+        post.castShadow = true;
         grp.add(post);
       }
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.08, 0.06), this.mats.railYellow);
-      rail.position.set(0, 0.82, 0);
-      grp.add(rail);
+      const midRail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.07, 0.06), this.mats.railDark);
+      midRail.position.set(0, 0.64, 0);
+      grp.add(midRail);
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.1, 0.08), this.mats.railRed);
+      topRail.position.set(0, 1.18, 0);
+      grp.add(topRail);
+
+      const towardEnc = isHorizontal ? -Math.sign(awayZ || 1) : -Math.sign(awayX || 1);
+      for (const sx of [-railSpan * 0.5 + 0.1, railSpan * 0.5 - 0.1]) {
+        const endPost = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.32, 0.12), this.mats.post);
+        endPost.position.set(sx, 0.66, towardEnc * sideDepth);
+        grp.add(endPost);
+        const sideTop = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, sideDepth), this.mats.railRed);
+        sideTop.position.set(sx, 1.18, towardEnc * sideDepth * 0.5);
+        grp.add(sideTop);
+        const sideMid = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, sideDepth), this.mats.railDark);
+        sideMid.position.set(sx, 0.64, towardEnc * sideDepth * 0.5);
+        grp.add(sideMid);
+      }
 
       this.root.add(grp);
       this.enclosureCordons.set(enc.id, grp);
@@ -265,7 +292,7 @@ export class ExpansionBoundarySystem {
         const isNext = id === this.nextShopId;
         grp.traverse((ch) => {
           if (ch.userData?.isBarrierTop) {
-            ch.material = isNext ? this.mats.railNext : this.mats.railYellow;
+            ch.material = isNext ? this.mats.railNext : this.mats.railRed;
           }
         });
       }
