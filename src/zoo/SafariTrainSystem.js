@@ -20,7 +20,7 @@ import { applyWorldZoneGrayscale } from '../core/WorldZoneShader.js';
 import { formatINR, getTrainUnlockPrice } from '../data/ProgressionConfig.js';
 import { addStaticWallOBB } from '../core/CollisionWorld.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
-import { createCounterManNPC } from './CounterStaffHelper.js';
+import { createCounterManNPC, animateCounterMan } from './CounterStaffHelper.js';
 
 function makeCanvasSign(title, subtitle, bg = '#163829', border = '#d9a441', w = 512, h = 148) {
   const c = document.createElement('canvas');
@@ -228,16 +228,17 @@ export class SafariTrainSystem {
     this._tmpFront = {};
     this._tmpRear = {};
 
-    // Shared high-craft railway livery materials
+    // Shared high-craft railway livery materials (polished metallic finish for realistic daylight reflections!)
     this.mats = {
-      emerald: new THREE.MeshStandardMaterial({ color: '#1b4b36', roughness: 0.42, metalness: 0.18 }),
-      emeraldDark: new THREE.MeshStandardMaterial({ color: '#113022', roughness: 0.48, metalness: 0.25 }),
-      cream: new THREE.MeshStandardMaterial({ color: '#efe5cd', roughness: 0.56, metalness: 0.05 }),
-      mahogany: new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b3e24', roughness: 0.72 }),
-      brass: new THREE.MeshStandardMaterial({ color: '#d4a23e', roughness: 0.28, metalness: 0.85 }),
-      iron: new THREE.MeshStandardMaterial({ color: '#22262b', roughness: 0.55, metalness: 0.7 }),
-      wheelRim: new THREE.MeshStandardMaterial({ color: '#c4cdd4', roughness: 0.25, metalness: 0.9 }),
-      hubRed: new THREE.MeshStandardMaterial({ color: '#9c2c24', roughness: 0.45, metalness: 0.3 }),
+      emerald: new THREE.MeshStandardMaterial({ color: '#1b4b36', roughness: 0.34, metalness: 0.36 }),
+      emeraldDark: new THREE.MeshStandardMaterial({ color: '#113022', roughness: 0.4, metalness: 0.42 }),
+      cream: new THREE.MeshStandardMaterial({ color: '#efe5cd', roughness: 0.46, metalness: 0.08 }),
+      mahogany: new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b3e24', roughness: 0.68 }),
+      brass: new THREE.MeshStandardMaterial({ color: '#d4a23e', roughness: 0.24, metalness: 0.88 }),
+      iron: new THREE.MeshStandardMaterial({ color: '#22262b', roughness: 0.48, metalness: 0.78 }),
+      wheelRim: new THREE.MeshStandardMaterial({ color: '#c4cdd4', roughness: 0.22, metalness: 0.92 }),
+      hubRed: new THREE.MeshStandardMaterial({ color: '#9c2c24', roughness: 0.4, metalness: 0.35 }),
+      tailLight: new THREE.MeshStandardMaterial({ color: '#991b1b', emissive: '#ef4444', emissiveIntensity: 1.35, roughness: 0.2 }),
       glass: new THREE.MeshStandardMaterial({
         color: '#a8d5e5',
         transparent: true,
@@ -1013,13 +1014,28 @@ export class SafariTrainSystem {
     bell.position.set(0, 2.52, 1.82);
     grp.add(bell);
 
-    // Headlamp housing + bright lens
+    // Headlamp housing + bright lens + brass front buffer beam & slotted cowcatcher bars
     const lampBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.34), this.mats.brass);
     lampBody.position.set(0, 2.38, 2.86);
     grp.add(lampBody);
     const lampLens = new THREE.Mesh(new THREE.CircleGeometry(0.15, 14), this.mats.headlight);
     lampLens.position.set(0, 2.38, 3.04);
     grp.add(lampLens);
+    const bufferBeam = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.24, 0.22), this.mats.hubRed);
+    bufferBeam.position.set(0, 0.66, 2.74);
+    grp.add(bufferBeam);
+    for (const bx of [-0.62, 0.62]) {
+      const buf = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.22, 10), this.mats.iron);
+      buf.rotation.x = Math.PI / 2;
+      buf.position.set(bx, 0.66, 2.9);
+      grp.add(buf);
+    }
+    for (let cb = -3; cb <= 3; cb++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.42, 0.06), this.mats.iron);
+      bar.position.set(cb * 0.22, 0.42, 2.88 - Math.abs(cb) * 0.045);
+      bar.rotation.x = -0.58;
+      grp.add(bar);
+    }
 
     // Running boards & brass handrails on both sides
     for (const side of [-1, 1]) {
@@ -1143,11 +1159,19 @@ export class SafariTrainSystem {
     floor.receiveShadow = true;
     grp.add(floor);
 
-    // Front & rear rubber accordion gangways + drawbar couplers
+    // Front & rear rubber accordion gangways + drawbar couplers + rear crimson marker taillights on last coach!
     for (const endZ of [-coachLen * 0.5 - 0.24, coachLen * 0.5 + 0.24]) {
       const gangway = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.55, 0.44), this.mats.rubber);
       gangway.position.set(0, 1.55, endZ);
       grp.add(gangway);
+    }
+    if (carIdx === 2) {
+      for (const tx of [-0.74, 0.74]) {
+        const tl = new THREE.Mesh(new THREE.CircleGeometry(0.11, 12), this.mats.tailLight);
+        tl.rotation.y = Math.PI;
+        tl.position.set(tx, 1.18, -coachLen * 0.5 - 0.015);
+        grp.add(tl);
+      }
     }
 
     // Solid waist-high lower body panels (front/rear + sides leaving wide center doorway opening!)
@@ -1318,19 +1342,25 @@ export class SafariTrainSystem {
         coaches.push(coach);
       }
 
+      const saved = this.worldState.trainState?.[cfg.id];
+      const hasSaved = saved && Number.isFinite(saved.s);
+      const restoredStation = hasSaved && saved.currentStationId
+        ? this.stations.find((st) => st.id === saved.currentStationId) || cfg.startStation
+        : cfg.startStation;
+
       const train = {
         id: cfg.id,
         name: cfg.name,
         num: cfg.num,
-        s: cfg.startS,
+        s: hasSaved ? wrapTrackS(saved.s) : cfg.startS,
         speed: 0,
         cruiseSpeed: 9.2,      // Relaxed ~33 km/h wildlife sightseeing pace
-        state: 'boarding',     // 'moving' | 'braking' | 'boarding' | 'doors_closing'
-        currentStation: cfg.startStation,
+        state: hasSaved && saved.state && saved.state !== 'locked' ? saved.state : 'boarding',
+        currentStation: restoredStation,
         approachStation: null,
-        lastStoppedStationId: cfg.startStation.id,
-        dwellTimer: 7.5 + (cfg.num === 2 ? 1.5 : 0),
-        doorOpen: 1.0,
+        lastStoppedStationId: hasSaved ? (saved.lastStoppedStationId || cfg.startStation.id) : cfg.startStation.id,
+        dwellTimer: hasSaved && Number.isFinite(saved.dwellTimer) ? saved.dwellTimer : (7.5 + (cfg.num === 2 ? 1.5 : 0)),
+        doorOpen: hasSaved && saved.state === 'boarding' ? 1.0 : 1.0,
         wheelAngle: 0,
         loco,
         coaches,
@@ -1602,6 +1632,15 @@ export class SafariTrainSystem {
 
       this.applyTrainTransform(t, dt);
       this.updateSteamPuffs(t, dt);
+      if (this.worldState.trainState) {
+        this.worldState.trainState[t.id] = {
+          s: +t.s.toFixed(2),
+          state: t.state,
+          currentStationId: t.currentStation?.id || null,
+          lastStoppedStationId: t.lastStoppedStationId || null,
+          dwellTimer: +Math.max(0, t.dwellTimer || 0).toFixed(2)
+        };
+      }
     }
 
     // Update all level crossing boom barrier gates, alternating crimson signals, arm LEDs & crossing bell!
@@ -1780,13 +1819,15 @@ export class SafariTrainSystem {
       if (!state) continue;
       const tId = id === 'east_station' ? 'train_2' : 'train_1';
       const unlocked = this.worldState.isTrainUnlocked(tId);
+      const hired = this.worldState.hasCounterMan(vis.staffId);
+      if (vis.counterMan) {
+        vis.counterMan.visible = hired && unlocked;
+        if (hired && unlocked) animateCounterMan(vis.counterMan, this.simTime, id === 'east_station' ? 1.4 : 0.2);
+      }
       const cash = state.cash;
       if (cash === vis.lastCash && vis.lastUnlocked === unlocked) continue;
       vis.lastCash = cash;
       vis.lastUnlocked = unlocked;
-
-      const hired = this.worldState.hasCounterMan(vis.staffId);
-      if (vis.counterMan) vis.counterMan.visible = hired;
       updateMoneyTray(vis.moneyTray, unlocked ? cash : 0, state.ticketPrice || 60);
 
       const ctx = vis.signCtx;

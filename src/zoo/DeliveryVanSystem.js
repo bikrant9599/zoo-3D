@@ -316,6 +316,7 @@ export class DeliveryVanSystem {
     this.turnDir = 0;
     this.hazardLights = false;
     this.blinkPhase = 0;
+    this.simTime = 0;
     this.suspPitch = 0;
     this.suspRoll = 0;
     this.hornTimer = 0;
@@ -664,6 +665,37 @@ export class DeliveryVanSystem {
     this.carCashTray.root.position.set(0, 1.05, -0.82);
     bodyPivot.add(this.carCashTray.root);
 
+    // Side running-board step bars & windshield wipers for grounded armored-van realism
+    for (const sx of [-1.01, 1.01]) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 2.2), darkTrim);
+      step.position.set(sx, 0.36, 0.28);
+      bodyPivot.add(step);
+    }
+    for (const wx of [-0.42, 0.38]) {
+      const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.025, 0.025), darkTrim);
+      wiper.position.set(wx, 1.38, 1.81);
+      wiper.rotation.z = 0.14;
+      bodyPivot.add(wiper);
+    }
+
+    // Secure canvas cash duffel bags neatly strapped inside front-left & front-right corners of vault
+    const bagMat = new THREE.MeshStandardMaterial({ color: '#1b5e38', roughness: 0.78 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.38 });
+    this.cargoBags = [];
+    for (const [bx, bz] of [[-0.58, 0.36], [0.58, 0.36]]) {
+      const dg = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.26), bagMat);
+      body.position.y = 0.12;
+      dg.add(body);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.04, 0.28), strapMat);
+      band.position.y = 0.18;
+      dg.add(band);
+      dg.position.set(bx, 1.05, bz);
+      dg.visible = false;
+      bodyPivot.add(dg);
+      this.cargoBags.push(dg);
+    }
+
     // Hinged Rear Cargo Doors
     const rearSignTex = makeSignTexture('MONEY CAR', 'KEEP CLEAR', '#064e3b', '#f8fafc', '#f5b942', 256, 256);
     const rearPanelMat = rearSignTex ? new THREE.MeshBasicMaterial({ map: rearSignTex }) : pearlWhite;
@@ -991,8 +1023,13 @@ export class DeliveryVanSystem {
   }
 
   updateCashVisuals() {
+    const inCar = this.worldState.delivery?.inTransitCash || 0;
     if (this.carCashTray) {
-      updateMoneyTray(this.carCashTray, this.worldState.delivery?.inTransitCash || 0, 500);
+      updateMoneyTray(this.carCashTray, inCar, 500);
+    }
+    if (this.cargoBags) {
+      if (this.cargoBags[0]) this.cargoBags[0].visible = inCar >= 15000;
+      if (this.cargoBags[1]) this.cargoBags[1].visible = inCar >= 85000;
     }
     if (this.storageTray) {
       updateMoneyTray(this.storageTray, this.worldState.delivery?.storedDeliveredCash || 0, 500);
@@ -1298,6 +1335,7 @@ export class DeliveryVanSystem {
   update(dt, manager = null, visitorSystem = null, trainSystem = null, audio = null) {
     this.syncVisibility();
     this.updateCashVisuals();
+    this.simTime += dt;
     this.blinkPhase += dt * 5.2;
 
     if (!this.owned) {
@@ -1700,19 +1738,20 @@ export class DeliveryVanSystem {
     if (braking && !this.wasBraking && Math.abs(prevSpeed) > 2.2) audio?.playVanBrake?.(mgrDist);
     this.wasBraking = braking;
 
-    // 9. Realistic steering kinematics (tight turn radius inside curved road, no wobbling when stopped!)
+    // 9. Realistic steering kinematics (accurate rear steering during 3-point reverse maneuvers!)
     if (Math.abs(this.speed) > 0.08) {
-      const steerSign = yawErr >= 0 ? 1 : -1;
-      const steerMag = Math.min(1, Math.abs(yawErr) / 0.85);
+      const steerTargetErr = this.reversing ? normalizeAngle(targetYaw + Math.PI - this.vanYaw) : yawErr;
+      const steerMag = Math.min(1, Math.abs(steerTargetErr) / 0.85);
       const turnRate = (this.reversing ? 2.6 : 3.6) * (0.45 + 0.55 * Math.min(1, Math.abs(this.speed) / 2.2));
       if (this.reversing) {
-        this.vanYaw = normalizeAngle(this.vanYaw + steerSign * steerMag * turnRate * dt);
+        const revSign = steerTargetErr >= 0 ? 1 : -1;
+        this.vanYaw = normalizeAngle(this.vanYaw + revSign * steerMag * turnRate * dt);
       } else {
         this.vanYaw = dampAngle(this.vanYaw, targetYaw, turnRate, dt);
       }
       this.steerAngle = THREE.MathUtils.lerp(
         this.steerAngle,
-        THREE.MathUtils.clamp(yawErr * (this.reversing ? -1 : 1), -0.58, 0.58),
+        THREE.MathUtils.clamp(steerTargetErr, -0.58, 0.58),
         Math.min(1, dt * 8)
       );
     } else {
@@ -1740,12 +1779,12 @@ export class DeliveryVanSystem {
 
   _syncVanVisuals(dt) {
     if (!this.vanGroup) return;
-    const gy = Math.max(0.05, getTerrainHeight(this.vanX, this.vanZ));
+    const gy = getWalkableSurfaceY(this.vanX, this.vanZ);
     this.vanGroup.position.set(this.vanX, gy, this.vanZ);
     this.vanGroup.rotation.y = this.vanYaw;
 
     if (this.vanBodyPivot) {
-      const roadVib = this.engineRunning ? Math.sin(performance.now() * 0.03) * 0.004 : 0;
+      const roadVib = this.engineRunning ? Math.sin(this.simTime * 34.0) * 0.004 : 0;
       this.vanBodyPivot.position.y = roadVib;
       this.vanBodyPivot.rotation.x = this.suspPitch;
       this.vanBodyPivot.rotation.z = this.suspRoll;

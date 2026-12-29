@@ -66,6 +66,7 @@ export class WorldState {
 
     // 4. Separate Sightseeing Train Station Ticket Counters
     this.trainCounters = {};
+    this.trainState = {}; // Persisted { [trainId]: { s, state, currentStationId, lastStoppedStationId, dwellTimer } }
 
     // 5. Strict Business Progression: ONLY starter_zone, Rabbit enclosure & Gift Shop unlocked!
     // Both Sightseeing Trains (train_1, train_2) start LOCKED & grayscale!
@@ -847,6 +848,7 @@ export class WorldState {
       enclosureCounters: encData,
       shopCounters: shopData,
       trainCounters: trainData,
+      trainState: { ...(this.trainState || {}) },
       speciesGenderCounts: this.speciesGenderCounts,
       enclosureCare: this.enclosureCare,
       delivery: {
@@ -937,6 +939,7 @@ export class WorldState {
       this._pendingLoadedEnc = d.enclosureCounters && typeof d.enclosureCounters === 'object' ? { ...d.enclosureCounters } : {};
       this._pendingLoadedShop = d.shopCounters && typeof d.shopCounters === 'object' ? { ...d.shopCounters } : {};
       this._pendingLoadedTrain = d.trainCounters && typeof d.trainCounters === 'object' ? { ...d.trainCounters } : {};
+      this.trainState = d.trainState && typeof d.trainState === 'object' ? { ...d.trainState } : {};
       if (needsRelock) {
         for (const id of Object.keys(this._pendingLoadedEnc)) {
           if (id !== STARTER_ENCLOSURE_ID) delete this._pendingLoadedEnc[id];
