@@ -422,27 +422,48 @@ export class SafariTrainSystem {
       const lamps = [];
       const gateArms = [];
       const armLamps = [];
-      // Push each crossing stopper pedestal cleanly onto the grass curb OUTSIDE both sides of the stone road!
-      // (Handles diagonal crossings, widened roads & plazas so NO stopper ever sits inside a road!)
+      // Find exact closest grass spot OUTSIDE both the road curb (>=0.72m) AND train track (>=1.95m) on each side!
       const cosY = Math.cos(c.yaw);
       const sinY = Math.sin(c.yaw);
+      const sideCoords = {};
       const sideSpans = {};
       for (const side of [-1, 1]) {
-        let sDist = halfSpan;
-        for (let step = 0; step < 32; step++) {
-          const lx = side * 2.38;
-          const lz = -side * sDist;
-          const wx = c.x + lx * cosY + lz * sinY;
-          const wz = c.z - lx * sinY + lz * cosY;
-          if (distToCurvedRoads(wx, wz) >= 0.65) break;
-          sDist += 0.25;
+        const lx0 = side * 2.38;
+        const lz0 = -side * halfSpan;
+        let best = { lx: lx0, lz: lz0, score: Infinity };
+        for (let dlx = 0; dlx <= 4.5; dlx += 0.35) {
+          const lx = side * (2.15 + dlx);
+          for (let lz = lz0 - 4.0; lz <= lz0 + 4.0; lz += 0.35) {
+            const wx = c.x + lx * cosY + lz * sinY;
+            const wz = c.z - lx * sinY + lz * cosY;
+            const rd = distToCurvedRoads(wx, wz);
+            if (rd < 0.72) continue;
+            const td = distToTrainTrack(wx, wz);
+            if (td < 1.95) continue;
+            const score = Math.hypot(lx - lx0, lz - lz0);
+            if (score < best.score) best = { lx, lz, score };
+          }
         }
-        sideSpans[side] = sDist;
+        // Fallback: widen search slightly if crossing sits inside a dense road plaza
+        if (!Number.isFinite(best.score)) {
+          for (let dlx = 0; dlx <= 8.5; dlx += 0.45) {
+            const lx = side * (2.05 + dlx);
+            for (let lz = -10.5; lz <= 10.5; lz += 0.45) {
+              const wx = c.x + lx * cosY + lz * sinY;
+              const wz = c.z - lx * sinY + lz * cosY;
+              if (distToCurvedRoads(wx, wz) < 0.65 || distToTrainTrack(wx, wz) < 1.9) continue;
+              const score = Math.hypot(lx - lx0, lz - lz0);
+              if (score < best.score) best = { lx, lz, score };
+            }
+          }
+        }
+        sideCoords[side] = { x: best.lx, z: best.lz };
+        sideSpans[side] = Math.abs(best.lz);
       }
 
       for (const side of [-1, 1]) {
         const ped = new THREE.Group();
-        ped.position.set(side * 2.38, 0, -side * sideSpans[side]);
+        ped.position.set(sideCoords[side].x, 0, sideCoords[side].z);
         // Local +Z of pedestal faces directly toward oncoming road traffic (-X for side=-1, +X for side=+1)
         // Local -X of pedestal points directly across the pedestrian road toward opposite curb!
         ped.rotation.y = side * (Math.PI / 2);
