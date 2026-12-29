@@ -9,6 +9,7 @@ export class AudioSystem {
     this.leafGain = null;
     this.crowdGain = null;
     this.muted = false;
+    this.forceMuted = false;
     this.initialized = false;
 
     this.chirpTimer = 1.8;
@@ -301,15 +302,46 @@ export class AudioSystem {
   }
 
   resume() {
+    if (this.forceMuted) return;
     if (!this.initialized) this.init();
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
   }
 
+  // Used by ad SDK pause/resume hooks so background audio stops completely during ads
+  // without overwriting the player's own mute preference.
+  setForceMuted(force) {
+    this.forceMuted = Boolean(force);
+    const effectiveMuted = this.muted || this.forceMuted;
+    if (effectiveMuted) {
+      this.stopActiveCashSound();
+      this.stopActiveTigerSound();
+      this.stopActiveLionSound();
+      this.stopActiveElephantSound();
+      this.stopActiveGiraffeSound();
+      if (this.vanEngineGain && this.ctx) {
+        this.vanEngineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      }
+    }
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(effectiveMuted ? 0 : 0.44, this.ctx.currentTime, 0.04);
+    }
+    if (this.ctx) {
+      try {
+        if (this.forceMuted && this.ctx.state === 'running') {
+          this.ctx.suspend();
+        } else if (!this.forceMuted && !this.muted && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      } catch {}
+    }
+  }
+
   toggleMute() {
     this.muted = !this.muted;
-    if (this.muted) {
+    const effectiveMuted = this.muted || this.forceMuted;
+    if (effectiveMuted) {
       this.stopActiveCashSound();
       this.stopActiveTigerSound();
       this.stopActiveLionSound();
@@ -320,14 +352,14 @@ export class AudioSystem {
       }
     }
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.44, this.ctx.currentTime, 0.08);
+      this.masterGain.gain.setTargetAtTime(effectiveMuted ? 0 : 0.44, this.ctx.currentTime, 0.08);
     }
     return this.muted;
   }
 
   // Spatial environmental update using Manager's 3D position & nearby entities
   update(dt, context = {}) {
-    if (!this.initialized || this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.initialized || this.muted || this.forceMuted || !this.ctx || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
     const nearbyVisitors = context.nearbyVisitors || 0;

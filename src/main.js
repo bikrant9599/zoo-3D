@@ -66,6 +66,8 @@ class ZooTycoonApp {
     this._shadowInterval = this.qualityMgr.shadowInterval;
     this._pageHidden = false;
     this._contextLost = false;
+    this._adPaused = false;
+    this._rewardCheckTimer = 0;
     this._fpsAccum = 0;
     this._fpsFrames = 0;
     this._autoSaveTimer = 0;
@@ -110,8 +112,45 @@ class ZooTycoonApp {
   async _boot() {
     try {
       this._setLoadProgress(6, 'Connecting platform services…');
+      platformSDK.setAdLifecycleCallbacks({
+        onPause: () => {
+          this._adPaused = true;
+          this.worldState.save();
+          this.audio.setForceMuted(true);
+        },
+        onResume: () => {
+          this._adPaused = false;
+          this.audio.setForceMuted(false);
+          this.clock.getDelta();
+          this._syncRewardedAdButton();
+        },
+        onReady: () => {
+          this._syncRewardedAdButton();
+        },
+        onRewardGranted: () => {
+          const res = this.worldState.grantAdReward(25000, 'Rewarded Ad Bonus');
+          if (res.ok) {
+            this.audio.playActionChime('unlock');
+            this.showToast(`🎁 Thanks for watching! +${formatINR(res.amount)} added to your balance.`);
+            this.updateHUD();
+            if (this._ledgerOpen) this.renderLedger();
+          }
+          this._syncRewardedAdButton();
+        },
+        onRewardSkipped: (reason) => {
+          if (reason === 'skipped') {
+            this.showToast('Ad closed early — watch the full ad to earn ₹25,000.');
+          } else if (reason === 'limit') {
+            this.showToast('Hourly rewarded ad limit reached. Please try again later.');
+          } else if (reason === 'no_ad' || reason === 'timeout') {
+            this.showToast('No rewarded ad available right now. Please try again shortly.');
+          }
+          this._syncRewardedAdButton();
+        }
+      });
       await platformSDK.init();
       platformSDK.gameLoadingStart();
+      this._syncRewardedAdButton();
 
       this._setLoadProgress(12, 'Initializing WebGL renderer…');
       this.initRendererAndScene();
@@ -508,6 +547,24 @@ class ZooTycoonApp {
       const muted = this.audio.toggleMute();
       audioBtn.textContent = muted ? '🔇' : '🔊';
     });
+
+    // Optional GameMonetize Rewarded Ad button (shown ONLY when sdk.rewardedReady() is true)
+    const rewardBtn = document.getElementById('btn-rewarded-ad');
+    if (rewardBtn) {
+      rewardBtn.addEventListener('click', async () => {
+        if (!platformSDK.isRewardedReady()) {
+          this._syncRewardedAdButton();
+          return;
+        }
+        rewardBtn.disabled = true;
+        try {
+          await platformSDK.showRewarded();
+        } finally {
+          rewardBtn.disabled = false;
+          this._syncRewardedAdButton();
+        }
+      });
+    }
 
     // Business Ledger Drawer toggle (L key on PC/laptop + touch-only MENU button on phones/tablets)
     const ledgerBtn = document.getElementById('btn-ledger-toggle');
@@ -1379,6 +1436,7 @@ class ZooTycoonApp {
         } else {
           this.showToast(`🎉 Unlocked ${enc.name}! Animals added & Viewing Counter open (${formatINR(vPrice)}/guest). Balance: ${formatINR(this.worldState.cash)}`);
         }
+        platformSDK.requestCommercialBreak();
       }
     });
   }
@@ -1411,6 +1469,7 @@ class ZooTycoonApp {
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🗺️ ${zInfo.name} opened! Gate sliding open & colors restoring...`);
+        platformSDK.requestCommercialBreak();
       }
     });
   }
@@ -1445,6 +1504,7 @@ class ZooTycoonApp {
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🚂 ${tInfo.name} is now running & accepting ₹60 tickets!`);
+        platformSDK.requestCommercialBreak();
       }
     });
   }
@@ -1493,6 +1553,7 @@ class ZooTycoonApp {
           const nextS = this.expansionBounds?.getNextLockedShop();
           this.showToast(`🏪 Unlocked ${shop.spec.name}!${nextS ? ` Next cordon moved to ${nextS.name}.` : ''} Balance: ${formatINR(this.worldState.cash)}`);
         }
+        platformSDK.requestCommercialBreak();
       }
     });
   }
@@ -1742,11 +1803,22 @@ class ZooTycoonApp {
     }
   }
 
+  _syncRewardedAdButton() {
+    const btn = document.getElementById('btn-rewarded-ad');
+    if (!btn) return;
+    btn.classList.toggle('hidden', !platformSDK.isRewardedReady());
+  }
+
   animate() {
     requestAnimationFrame(() => this.animate());
-    if (this._pageHidden || this._contextLost) return; // Pause simulation & rendering while backgrounded or WebGL context paused
+    if (this._pageHidden || this._contextLost || this._adPaused) return; // Pause simulation & rendering while backgrounded, ad-paused, or WebGL context paused
 
     const rawDt = Math.min(0.05, this.clock.getDelta());
+    this._rewardCheckTimer += rawDt;
+    if (this._rewardCheckTimer >= 2.5) {
+      this._rewardCheckTimer = 0;
+      this._syncRewardedAdButton();
+    }
     const simDt = rawDt * this.worldState.simSpeed;
     const rabbitCount = this.animalSystem.getRabbits().length;
 

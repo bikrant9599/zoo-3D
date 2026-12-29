@@ -111,6 +111,41 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/src/style.css" />
+  <!-- GameMonetize.com HTML5 SDK -->
+  <script type="text/javascript">
+    window.__wpGMEvents = [];
+    window.SDK_OPTIONS = {
+      gameId: "your_game_id_here",
+      onEvent: function (a) {
+        if (typeof window.__wpGameMonetizeEvent === 'function') {
+          window.__wpGameMonetizeEvent(a);
+        } else {
+          window.__wpGMEvents.push(a);
+        }
+        switch (a.name) {
+          case "SDK_GAME_PAUSE":
+            // handled via PlatformSDK -> pauses game logic & force-mutes audio
+            break;
+          case "SDK_GAME_START":
+            // handled via PlatformSDK -> resumes game logic & restores audio
+            break;
+          case "SDK_READY":
+            // handled via PlatformSDK -> updates rewarded ad button visibility
+            break;
+          case "SDK_REWARDED_GRANTED":
+            // handled via PlatformSDK -> grants ₹25,000 bonus once
+            break;
+          case "SDK_REWARDED_SKIPPED":
+            // handled via PlatformSDK -> notifies no reward granted
+            break;
+        }
+      }
+    };
+    (function (a, b, c) {
+      var d = a.getElementsByTagName(b)[0];
+      a.getElementById(c) || (a = a.createElement(b), a.id = c, a.src = "https://api.gamemonetize.com/sdk.js", d.parentNode.insertBefore(a, d));
+    })(document, "script", "gamemonetize-sdk");
+  </script>
 </head>
 <body>
   <div id="app">
@@ -138,6 +173,7 @@
       </div>
 
       <div class="hud-right">
+        <button id="btn-rewarded-ad" class="icon-btn reward-ad-btn hidden" type="button" title="Watch an ad for ₹25,000" aria-label="Watch an ad for ₹25,000">🎁 +₹25K</button>
         <button id="btn-ledger-mobile" class="icon-btn touch-only-btn" title="Open Zoo Menu">MENU</button>
         <button id="btn-quality-toggle" class="icon-btn quality-btn" title="Graphics Quality (High / Medium / Low)">HD</button>
         <button id="btn-view-toggle" class="icon-btn" title="Switch Third-Person / Aerial View (V)">🎥</button>

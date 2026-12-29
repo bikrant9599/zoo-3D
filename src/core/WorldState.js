@@ -147,6 +147,17 @@ export class WorldState {
     }
   }
 
+  grantAdReward(amount = 25000, label = 'Rewarded Ad Bonus') {
+    const amt = Math.max(0, Math.round(Number(amount) || 0));
+    if (amt <= 0) return { ok: false, amount: 0 };
+    this.cash += amt;
+    this.totalEarned += amt;
+    this._logTx('ad_reward', 'gamemonetize_rewarded', label, amt);
+    this.emit('adRewardGranted', { amount: amt, cash: this.cash });
+    this.save();
+    return { ok: true, amount: amt, cash: this.cash };
+  }
+
   // === Progression Queries ===
   isZoneUnlocked(zoneId) {
     return zoneId === STARTER_ZONE_ID || this.unlockedZones.has(zoneId);

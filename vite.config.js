@@ -4,7 +4,8 @@ import { resolve } from 'path';
 const PORTAL_SDK_SCRIPTS = {
   poki: '<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>',
   crazygames: '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>',
-  itch: ''
+  itch: '',
+  gamemonetize: ''
 };
 
 function portalHtmlPlugin(platform) {
@@ -23,7 +24,11 @@ function portalHtmlPlugin(platform) {
       // 2. Strip social/SEO og/twitter meta references to external Vercel URLs
       out = out.replace(/<meta[^>]+property="og:(?:url|image)"[^>]*>\s*/gi, '');
       out = out.replace(/<meta[^>]+name="twitter:image"[^>]*>\s*/gi, '');
-      // 3. Inject official portal SDK script in <head> when required
+      // 3. Keep GameMonetize SDK only in 'web' and 'gamemonetize' builds (never inside Poki / CrazyGames / itch)
+      if (platform !== 'gamemonetize') {
+        out = out.replace(/<!--\s*GameMonetize\.com HTML5 SDK\s*-->\s*<script[^>]*>[\s\S]*?<\/script>\s*/gi, '');
+      }
+      // 4. Inject official portal SDK script in <head> when required
       const sdkTag = PORTAL_SDK_SCRIPTS[platform] || '';
       if (sdkTag) {
         out = out.replace('</head>', `  ${sdkTag}\n</head>`);
@@ -35,7 +40,7 @@ function portalHtmlPlugin(platform) {
 
 export default defineConfig(() => {
   const raw = process.env.VITE_PLATFORM || 'web';
-  const platform = ['poki', 'crazygames', 'itch'].includes(raw) ? raw : 'web';
+  const platform = ['poki', 'crazygames', 'itch', 'gamemonetize'].includes(raw) ? raw : 'web';
   const isPortal = platform !== 'web';
 
   return {

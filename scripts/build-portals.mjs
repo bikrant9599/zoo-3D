@@ -127,10 +127,11 @@ function buildOne(platform) {
   return { platform, files: files.map((f) => f.rel), rawTotal, zipSize, zipPath };
 }
 
+const ALL_TARGETS = ['poki', 'crazygames', 'itch', 'gamemonetize'];
 const arg = (process.argv[2] || 'all').toLowerCase();
-const targets = arg === 'all' ? ['poki', 'crazygames', 'itch'] : [arg];
+const targets = arg === 'all' ? ALL_TARGETS : [arg];
 for (const t of targets) {
-  if (!['poki', 'crazygames', 'itch'].includes(t)) {
+  if (!ALL_TARGETS.includes(t)) {
     throw new Error(`Unknown portal target: ${t}`);
   }
   buildOne(t);
