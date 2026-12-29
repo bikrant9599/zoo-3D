@@ -21,6 +21,9 @@ import { VisitorSystem } from './entities/VisitorSystem.js';
 import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
 import { TouchControls, detectMobileProfile } from './core/TouchControls.js';
+import { SafeStorage } from './core/SafeStorage.js';
+import { platformSDK } from './core/PlatformSDK.js';
+import { GraphicsQualityManager } from './core/GraphicsQuality.js';
 import { ANIMAL_SPECS } from './data/AnimalCatalog.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
 import { ExpansionBoundarySystem, EXPANSION_GATES } from './zoo/ExpansionBoundarySystem.js';
@@ -56,17 +59,13 @@ class ZooTycoonApp {
     this._frameCount = 0;
     this.deviceProfile = detectMobileProfile();
     this._isMobile = this.deviceProfile.isMobile;
-    const nativeDpr = window.devicePixelRatio || 1;
-    // Render crisp Retina resolution on phones (iPhone DPR=3 -> 2.0 MSAA instead of blurry 0.75!)
-    this._maxDpr = this._isMobile
-      ? Math.min(nativeDpr, this.deviceProfile.isLowEnd ? 1.25 : 2.0)
-      : Math.min(nativeDpr, 1.75);
-    this._minDpr = this._isMobile
-      ? Math.min(this._maxDpr, this.deviceProfile.isLowEnd ? 1.0 : 1.35)
-      : Math.min(this._maxDpr, 1.0);
-    this._dpr = this._maxDpr;
-    this._shadowInterval = this._isMobile ? 4 : 3;
+    this.qualityMgr = new GraphicsQualityManager(this.deviceProfile);
+    this._maxDpr = this.qualityMgr.maxDpr;
+    this._minDpr = this.qualityMgr.minDpr;
+    this._dpr = this.qualityMgr.dpr;
+    this._shadowInterval = this.qualityMgr.shadowInterval;
     this._pageHidden = false;
+    this._contextLost = false;
     this._fpsAccum = 0;
     this._fpsFrames = 0;
     this._autoSaveTimer = 0;
@@ -75,42 +74,117 @@ class ZooTycoonApp {
     this._confirmAction = null;
     this._ledgerTab = 'zones';
     this._ledgerOpen = false;
+    this._tutorialStep = 0;
 
-    this.initRendererAndScene();
-    this.buildWorld();
-    this.bindUI();
-    window.addEventListener('beforeunload', () => this.worldState.save());
-    window.addEventListener('pagehide', () => this.worldState.save());
-    document.addEventListener('visibilitychange', () => {
-      this._pageHidden = Boolean(document.hidden);
-      if (this._pageHidden) {
-        this.worldState.save();
+    this._boot();
+  }
+
+  _setLoadProgress(pct, label) {
+    const fill = document.getElementById('loader-fill');
+    const txt = document.getElementById('loader-status');
+    const pctEl = document.getElementById('loader-pct');
+    const p = Math.max(0, Math.min(100, Math.round(pct)));
+    if (fill) fill.style.width = `${p}%`;
+    if (txt && label) txt.textContent = label;
+    if (pctEl) pctEl.textContent = `${p}%`;
+  }
+
+  _showWebGLError(title, message) {
+    const loader = document.getElementById('loading-screen');
+    if (loader) loader.classList.add('fade-out');
+    const err = document.getElementById('webgl-error');
+    const tEl = document.getElementById('webgl-error-title');
+    const mEl = document.getElementById('webgl-error-text');
+    if (tEl && title) tEl.textContent = title;
+    if (mEl && message) mEl.textContent = message;
+    if (err) err.classList.remove('hidden');
+    document.getElementById('btn-webgl-retry')?.addEventListener('click', () => {
+      window.location.reload();
+    }, { once: true });
+  }
+
+  _yieldFrame() {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  }
+
+  async _boot() {
+    try {
+      this._setLoadProgress(6, 'Connecting platform services…');
+      await platformSDK.init();
+      platformSDK.gameLoadingStart();
+
+      this._setLoadProgress(12, 'Initializing WebGL renderer…');
+      this.initRendererAndScene();
+      await this._yieldFrame();
+
+      await this.buildWorld();
+      this.bindUI();
+      this._initTutorial();
+
+      window.addEventListener('beforeunload', () => this.worldState.save());
+      window.addEventListener('pagehide', () => this.worldState.save());
+      document.addEventListener('visibilitychange', () => {
+        this._pageHidden = Boolean(document.hidden);
+        if (this._pageHidden) {
+          this.worldState.save();
+          platformSDK.gameplayStop();
+        } else {
+          this.clock.getDelta(); // Drop background elapsed delta so sim never jumps on mobile resume
+          platformSDK.gameplayStart();
+        }
+      });
+
+      this._setLoadProgress(100, 'Welcome to WildPark Tycoon!');
+      await this._yieldFrame();
+      const loader = document.getElementById('loading-screen');
+      if (loader) loader.classList.add('fade-out');
+      platformSDK.gameLoadingFinished();
+      platformSDK.gameplayStart();
+
+      if (this.worldState.hasSavedProgress) {
+        this.showToast(`💾 Loaded saved zoo! ${this.worldState.getUnlockedEnclosureCount()}/45 Enclosures • ${this.worldState.getUnlockedShopCount()}/10 Shops unlocked.`);
       } else {
-        this.clock.getDelta(); // Drop background elapsed delta so sim never jumps on mobile resume
+        this.showToast('🐰 Start small: Rabbit Meadow (₹300/guest) & Gift Shop are open! Collect cash to unlock more enclosures & shops.');
       }
-    });
-    if (this.worldState.hasSavedProgress) {
-      this.showToast(`💾 Loaded saved zoo! ${this.worldState.getUnlockedEnclosureCount()}/45 Enclosures • ${this.worldState.getUnlockedShopCount()}/10 Shops unlocked.`);
-    } else {
-      this.showToast('🐰 Start small: Rabbit Meadow (₹300/guest) & Gift Shop are open! Collect cash to unlock more enclosures & shops.');
+      this.animate();
+    } catch (err) {
+      console.error('WildPark Tycoon boot error:', err);
+      this._showWebGLError(
+        'WebGL Could Not Start',
+        err?.message?.includes('WebGL')
+          ? 'Your browser or device does not support WebGL 3D rendering. Please enable hardware acceleration or try a newer browser.'
+          : 'Something interrupted loading the 3D zoo. Tap Reload Game to try again.'
+      );
     }
-    this.animate();
   }
 
   initRendererAndScene() {
+    if (!this.canvas) throw new Error('WebGL canvas missing');
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true, // Always enable MSAA so thin rails, limbs & signs stay razor-sharp on iPhone/Android/PC!
+      antialias: !this.deviceProfile.isLowEnd,
       powerPreference: 'high-performance'
+    });
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this._contextLost = true;
+      platformSDK.gameplayStop();
+      this._showWebGLError('Graphics Context Paused', 'WebGL was interrupted by your device. Tap Reload Game if it does not resume automatically.');
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this._contextLost = false;
+      document.getElementById('webgl-error')?.classList.add('hidden');
+      this.renderer.shadowMap.needsUpdate = true;
+      this.clock.getDelta();
+      platformSDK.gameplayStart();
     });
     const vw = window.visualViewport?.width || window.innerWidth;
     const vh = window.visualViewport?.height || window.innerHeight;
     this.renderer.setSize(vw, vh);
-    this.renderer.setPixelRatio(this._dpr);
+    this.qualityMgr.applyToRenderer(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false; // Update smoothly every 3-4 frames for huge GPU win!
+    this.renderer.shadowMap.autoUpdate = false; // Update smoothly every 3-8 frames for huge GPU win!
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -119,20 +193,36 @@ class ZooTycoonApp {
     this.camera = new THREE.PerspectiveCamera(46, vw / vh, 0.65, 900);
   }
 
-  buildWorld() {
+  async buildWorld() {
+    this._setLoadProgress(20, 'Generating textures & terrain…');
     this.textures = createTextureLibrary();
+    await this._yieldFrame();
+
+    this._setLoadProgress(32, 'Building daylight sky & park grounds…');
     this.envSystem = new EnvironmentSystem(this.scene, this.textures, {
-      shadowSize: this.deviceProfile.isLowEnd ? 1024 : 1536
+      shadowSize: this.qualityMgr.getPreset().shadowSize
     });
+    await this._yieldFrame();
+
+    this._setLoadProgress(46, 'Constructing roads, gates & enclosures…');
     this.archSystem = new ZooArchitecture(this.scene, this.textures, this.envSystem, this.worldState);
     this.enclosureSystem = new EnclosureSystem(this.scene, this.textures);
     this.viewingCounters = new ViewingCounterSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
+    await this._yieldFrame();
+
+    this._setLoadProgress(60, 'Stocking aquariums, shops & safari trains…');
     this.aquariumSystem = new AquariumSystem(this.scene, this.textures, this.collisionWorld);
     this.shopSystem = new ShopSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.trainSystem = new SafariTrainSystem(this.scene, this.textures, this.worldState, this.collisionWorld);
     this.archSystem.attachEntryDoor(this.collisionWorld);
+    await this._yieldFrame();
+
+    this._setLoadProgress(74, 'Planting trees, grass, flowers & wild birds…');
     this.vegSystem = new VegetationSystem(this.scene, this.textures);
     this.wildBirdSystem = new WildBirdSystem(this.scene, { isLowEnd: this.deviceProfile.isLowEnd });
+    await this._yieldFrame();
+
+    this._setLoadProgress(86, 'Welcoming animals, visitors & Money Car…');
     this.animalSystem = new AnimalSystem(this.scene, this.textures, this.enclosureSystem, this.collisionWorld);
     this.expansionBounds = new ExpansionBoundarySystem(this.scene, this.worldState);
     this.buildWorldInteractionRings();
@@ -163,7 +253,59 @@ class ZooTycoonApp {
     };
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
     this.touchControls = new TouchControls(this.manager, this.camCtrl, this.audio);
+    this._setLoadProgress(95, 'Optimizing shaders & shadows…');
     this.applySharpAnisotropy();
+    await this._yieldFrame();
+  }
+
+  _initTutorial() {
+    const tutCard = document.getElementById('tutorial-card');
+    if (!tutCard) return;
+    const done = SafeStorage.getItem('wildpark_tutorial_done_v1') === '1';
+    if (done || this.worldState.hasSavedProgress) {
+      tutCard.classList.add('hidden');
+      return;
+    }
+    const steps = this._isMobile
+      ? [
+          { title: 'Walk & Look', text: 'Drag the bottom-left joystick to move and swipe the screen to rotate the camera.' },
+          { title: 'Serve & Collect Cash', text: 'Walk inside the open right side of Rabbit Meadow or Gift Shop to serve guests and collect green ₹500 bundles.' },
+          { title: 'Unlock More Zoo', text: 'Earn ₹75,000+ and visit locked enclosures or press L for the Business Ledger to expand.' },
+          { title: 'Money Car (₹5L)', text: 'Buy the Money Car at the Entry Car Shop to collect cash from every unlocked counter automatically!' }
+        ]
+      : [
+          { title: 'Walk & Look', text: 'Use WASD / Arrow keys (Shift to run) to walk, drag to rotate, and scroll to zoom.' },
+          { title: 'Serve & Collect Cash', text: 'Walk inside the open right side of Rabbit Meadow or Gift Shop, then press E to collect cash.' },
+          { title: 'Unlock More Zoo', text: 'Approach any locked enclosure or shop to unlock it, or press L to open the Business Ledger.' },
+          { title: 'Money Car (₹5L)', text: 'Visit the Car Shop near the entrance to buy the Money Car for automatic cash collection!' }
+        ];
+
+    const renderStep = () => {
+      const s = steps[this._tutorialStep];
+      const stepEl = document.getElementById('tut-step-label');
+      const titleEl = document.getElementById('tut-title');
+      const textEl = document.getElementById('tut-text');
+      const nextBtn = document.getElementById('btn-tut-next');
+      if (stepEl) stepEl.textContent = `STEP ${this._tutorialStep + 1} / ${steps.length}`;
+      if (titleEl) titleEl.textContent = s.title;
+      if (textEl) textEl.textContent = s.text;
+      if (nextBtn) nextBtn.textContent = this._tutorialStep === steps.length - 1 ? 'Start Playing' : 'Next';
+    };
+    const finish = () => {
+      SafeStorage.setItem('wildpark_tutorial_done_v1', '1');
+      tutCard.classList.add('hidden');
+      platformSDK.happyTime(0.4);
+    };
+    document.getElementById('btn-tut-skip')?.addEventListener('click', finish);
+    document.getElementById('btn-tut-next')?.addEventListener('click', () => {
+      if (this._tutorialStep >= steps.length - 1) finish();
+      else {
+        this._tutorialStep++;
+        renderStep();
+      }
+    });
+    tutCard.classList.remove('hidden');
+    renderStep();
   }
 
   // Upgrade all scene map textures (signboards, roads, grass, wood, shops) to sharp anisotropic filtering!
@@ -326,6 +468,22 @@ class ZooTycoonApp {
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', () => setTimeout(handleResize, 160));
     window.visualViewport?.addEventListener('resize', handleResize);
+
+    // Graphics quality toggle (HD / MED / LOW)
+    const qualityBtn = document.getElementById('btn-quality-toggle');
+    if (qualityBtn) {
+      const labelFor = (m) => (m === 'high' ? 'HD' : m === 'medium' ? 'MED' : 'LOW');
+      qualityBtn.textContent = labelFor(this.qualityMgr.mode);
+      qualityBtn.addEventListener('click', () => {
+        const preset = this.qualityMgr.cyclePreset(this.renderer);
+        this._dpr = this.qualityMgr.dpr;
+        this._maxDpr = this.qualityMgr.maxDpr;
+        this._minDpr = this.qualityMgr.minDpr;
+        this._shadowInterval = this.qualityMgr.shadowInterval;
+        qualityBtn.textContent = labelFor(preset.id);
+        this.showToast(`🎮 Graphics quality set to ${preset.label}`);
+      });
+    }
 
     // Camera view toggle (Third-Person <-> Aerial)
     document.getElementById('btn-view-toggle').addEventListener('click', () => {
@@ -1584,7 +1742,7 @@ class ZooTycoonApp {
 
   animate() {
     requestAnimationFrame(() => this.animate());
-    if (this._pageHidden) return; // Pause simulation & rendering while backgrounded to save mobile battery & heat
+    if (this._pageHidden || this._contextLost) return; // Pause simulation & rendering while backgrounded or WebGL context paused
 
     const rawDt = Math.min(0.05, this.clock.getDelta());
     const simDt = rawDt * this.worldState.simSpeed;
@@ -1713,23 +1871,12 @@ class ZooTycoonApp {
       this.worldState.save();
     }
 
-    // Smooth shadow-map refresh every 3rd frame (4th on mobile) + adaptive DPR for rock-solid smooth frame pacing
+    // Smooth shadow-map refresh every Nth frame + adaptive DPR via GraphicsQualityManager
     if (this._frameCount % this._shadowInterval === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    this._fpsAccum += rawDt;
-    this._fpsFrames++;
-    if (this._fpsFrames >= 45) {
-      const avgMs = (this._fpsAccum / this._fpsFrames) * 1000;
-      this._fpsAccum = 0;
-      this._fpsFrames = 0;
-      if (avgMs > 34 && this._dpr > this._minDpr) {
-        this._dpr = Math.max(this._minDpr, +(this._dpr - 0.15).toFixed(2));
-        this.renderer.setPixelRatio(this._dpr);
-      } else if (avgMs < 19 && this._dpr < this._maxDpr) {
-        this._dpr = Math.min(this._maxDpr, +(this._dpr + 0.1).toFixed(2));
-        this.renderer.setPixelRatio(this._dpr);
-      }
+    if (this.qualityMgr.tick(rawDt, this.renderer)) {
+      this._dpr = this.qualityMgr.dpr;
     }
 
     this.renderer.render(this.scene, this.camera);

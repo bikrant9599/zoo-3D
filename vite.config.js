@@ -1,21 +1,67 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
 
-export default defineConfig({
-  base: './',
-  server: {
-    port: 5173,
-    open: false
-  },
-  build: {
-    target: 'esnext',
-    chunkSizeWarningLimit: 2000,
-    rollupOptions: {
-      input: {
-        main: resolve(__dirname, 'index.html'),
-        about: resolve(__dirname, 'about.html'),
-        projects: resolve(__dirname, 'projects.html')
+const PORTAL_SDK_SCRIPTS = {
+  poki: '<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>',
+  crazygames: '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>',
+  itch: ''
+};
+
+function portalHtmlPlugin(platform) {
+  return {
+    name: 'wildpark-portal-html',
+    transformIndexHtml(html) {
+      if (platform === 'web') return html;
+      let out = html;
+      // 1. Remove unnecessary outbound/SEO/secondary links & external Google Fonts preconnects inside portal builds
+      out = out.replace(/<link[^>]+rel="(?:canonical|preconnect)"[^>]*>\s*/gi, '');
+      out = out.replace(/<link[^>]+href="https:\/\/fonts\.googleapis\.com[^"]*"[^>]*>\s*/gi, '');
+      out = out.replace(/<script\s+type="application\/ld\+json">[\s\S]*?<\/script>\s*/gi, '');
+      out = out.replace(/<div class="creator-inline">[\s\S]*?<\/div>\s*/gi, '');
+      out = out.replace(/<span>\s*<a href="\.\/about\.html" class="credit-link">[\s\S]*?<\/a>\s*<\/span>\s*/gi, '');
+      out = out.replace(/<noscript>[\s\S]*?<\/noscript>\s*/gi, '');
+      // 2. Strip social/SEO og/twitter meta references to external Vercel URLs
+      out = out.replace(/<meta[^>]+property="og:(?:url|image)"[^>]*>\s*/gi, '');
+      out = out.replace(/<meta[^>]+name="twitter:image"[^>]*>\s*/gi, '');
+      // 3. Inject official portal SDK script in <head> when required
+      const sdkTag = PORTAL_SDK_SCRIPTS[platform] || '';
+      if (sdkTag) {
+        out = out.replace('</head>', `  ${sdkTag}\n</head>`);
+      }
+      return out;
+    }
+  };
+}
+
+export default defineConfig(() => {
+  const raw = process.env.VITE_PLATFORM || 'web';
+  const platform = ['poki', 'crazygames', 'itch'].includes(raw) ? raw : 'web';
+  const isPortal = platform !== 'web';
+
+  return {
+    base: './',
+    define: {
+      'import.meta.env.VITE_PLATFORM': JSON.stringify(platform)
+    },
+    plugins: [portalHtmlPlugin(platform)],
+    server: {
+      port: 5173,
+      open: false
+    },
+    build: {
+      outDir: isPortal ? `dist-portal/${platform}` : 'dist',
+      emptyOutDir: true,
+      target: isPortal ? 'es2020' : 'esnext',
+      chunkSizeWarningLimit: 2000,
+      rollupOptions: {
+        input: isPortal
+          ? { main: resolve(__dirname, 'index.html') }
+          : {
+              main: resolve(__dirname, 'index.html'),
+              about: resolve(__dirname, 'about.html'),
+              projects: resolve(__dirname, 'projects.html')
+            }
       }
     }
-  }
+  };
 });

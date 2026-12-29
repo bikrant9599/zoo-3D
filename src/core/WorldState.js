@@ -26,12 +26,10 @@ export const DELIVERY_STAFF_ROSTER = [
 ];
 export const DEFAULT_DELIVERY_VAN = 'Money Car #1 (DL-01-ZD-500)';
 
+import { SafeStorage } from './SafeStorage.js';
+
 function getStorage() {
-  try {
-    return typeof globalThis !== 'undefined' && globalThis.localStorage ? globalThis.localStorage : null;
-  } catch {
-    return null;
-  }
+  return SafeStorage;
 }
 
 export class WorldState {

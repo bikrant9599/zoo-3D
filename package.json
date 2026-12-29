@@ -6,6 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:web": "vite build",
+    "build:poki": "node scripts/build-portals.mjs poki",
+    "build:crazygames": "node scripts/build-portals.mjs crazygames",
+    "build:itch": "node scripts/build-portals.mjs itch",
+    "build:portals": "node scripts/build-portals.mjs all",
     "preview": "vite preview"
   },
   "dependencies": {

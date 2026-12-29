@@ -138,6 +138,7 @@
       </div>
 
       <div class="hud-right">
+        <button id="btn-quality-toggle" class="icon-btn quality-btn" title="Graphics Quality (High / Medium / Low)">HD</button>
         <button id="btn-view-toggle" class="icon-btn" title="Switch Third-Person / Aerial View (V)">🎥</button>
         <button id="btn-audio-toggle" class="icon-btn" title="Mute / Unmute Sounds">🔊</button>
       </div>
@@ -230,6 +231,42 @@
 
     <!-- Floating Action Feedback Toasts -->
     <div id="toast-container"></div>
+
+    <!-- Compact Non-Blocking Beginner Tutorial (4 quick steps, skippable, persisted safely) -->
+    <div id="tutorial-card" class="hidden" role="region" aria-label="Beginner guide">
+      <div class="tut-head">
+        <span class="tut-step" id="tut-step-label">STEP 1 / 4</span>
+        <button id="btn-tut-skip" class="tut-skip" type="button">Skip</button>
+      </div>
+      <div class="tut-title" id="tut-title">Walk &amp; Explore</div>
+      <div class="tut-text" id="tut-text">Use WASD or the joystick to walk around. Drag to rotate the camera.</div>
+      <div class="tut-actions">
+        <button id="btn-tut-next" class="act-btn tut-next" type="button">Next</button>
+      </div>
+    </div>
+
+    <!-- Smooth Loading Screen with Real Progress Bar -->
+    <div id="loading-screen" role="status" aria-live="polite">
+      <div class="loader-card">
+        <div class="loader-badge">3D ZOO SIMULATOR</div>
+        <h1 class="loader-title">WildPark Tycoon</h1>
+        <p class="loader-status" id="loader-status">Initializing WebGL renderer…</p>
+        <div class="loader-track">
+          <div class="loader-fill" id="loader-fill" style="width: 4%"></div>
+        </div>
+        <div class="loader-pct" id="loader-pct">4%</div>
+      </div>
+    </div>
+
+    <!-- WebGL Error / Context Lost Fallback Overlay -->
+    <div id="webgl-error" class="hidden" role="alert">
+      <div class="loader-card">
+        <div class="loader-badge error-badge">GRAPHICS UNAVAILABLE</div>
+        <h2 class="loader-title" id="webgl-error-title">WebGL Required</h2>
+        <p class="loader-status" id="webgl-error-text">Your browser or device could not start 3D WebGL rendering. Enable hardware acceleration or try a modern browser.</p>
+        <button id="btn-webgl-retry" class="act-btn" type="button">Reload Game</button>
+      </div>
+    </div>
   </div>
 
   <noscript>
