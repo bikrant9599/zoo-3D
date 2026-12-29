@@ -12,12 +12,18 @@ export function detectMobileProfile() {
   const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
   const isAppleMobile = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && hasTouch);
   const smallScreen = Math.min(window.innerWidth, window.innerHeight) <= 920;
-  const isMobile = uaMobile || (hasTouch && smallScreen);
-  // iOS Safari intentionally caps hardwareConcurrency & omits deviceMemory — never downgrade Apple Silicon phones!
+  const maxSide = Math.max(window.innerWidth, window.innerHeight);
+  const isTablet = hasTouch && (
+    /iPad|Tablet/i.test(ua) ||
+    (/Macintosh/i.test(ua) && hasTouch) ||
+    (Math.min(window.innerWidth, window.innerHeight) >= 600 && maxSide >= 820 && maxSide <= 1380)
+  );
+  const isMobile = (uaMobile && !isTablet) || (hasTouch && smallScreen && !isTablet);
+  // iOS Safari intentionally caps hardwareConcurrency & omits deviceMemory — never downgrade Apple Silicon phones/iPads!
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory;
   const isLowEnd = isMobile && !isAppleMobile && typeof mem === 'number' && mem <= 2 && cores <= 2;
-  return { isTouch: hasTouch, isMobile, isLowEnd, isAppleMobile };
+  return { isTouch: hasTouch, isMobile, isTablet, isLowEnd, isAppleMobile };
 }
 
 export class TouchControls {
@@ -48,6 +54,7 @@ export class TouchControls {
     const showTouch = this.profile.isTouch || window.matchMedia?.('(pointer: coarse)').matches;
     document.body.classList.toggle('is-touch', Boolean(showTouch));
     document.body.classList.toggle('is-mobile', Boolean(this.profile.isMobile));
+    document.body.classList.toggle('is-tablet', Boolean(this.profile.isTablet));
 
     if (this.root) {
       this.root.classList.toggle('hidden', !showTouch);

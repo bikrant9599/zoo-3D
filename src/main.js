@@ -509,9 +509,11 @@ class ZooTycoonApp {
       audioBtn.textContent = muted ? '🔇' : '🔊';
     });
 
-    // Business Ledger Drawer close (still accessible via L key)
+    // Business Ledger Drawer toggle (L key on PC/laptop + touch-only MENU button on phones/tablets)
     const ledgerBtn = document.getElementById('btn-ledger-toggle');
     if (ledgerBtn) ledgerBtn.addEventListener('click', () => this.toggleLedger());
+    const ledgerMobileBtn = document.getElementById('btn-ledger-mobile');
+    if (ledgerMobileBtn) ledgerMobileBtn.addEventListener('click', () => this.toggleLedger());
     document.getElementById('btn-ledger-close').addEventListener('click', () => this.toggleLedger(false));
     for (const tab of document.querySelectorAll('.ledger-tab')) {
       tab.addEventListener('click', () => {
