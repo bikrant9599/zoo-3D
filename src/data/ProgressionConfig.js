@@ -40,6 +40,36 @@ export const TIER_1_SHOP_IDS = [
   'coffee_shop'
 ];
 
+// Exact DEAD-STRAIGHT horizontal Section 2 -> Section 3 divider fence from West wall (-176) to East wall (+176)!
+// Clears EVERY enclosure, viewing booth, deck, queue, bench & plaza (bird_boulevard north, eagle..shark south).
+// Clean curb-stopped openings leave east_wing_ave (x=128) & perpendicular tracks (x=84, 168.5) 100% clear!
+export const TIER_2_FENCE_Z = 143.0;
+
+export const TIER_2_FENCE_POINTS = [
+  [-176.0, TIER_2_FENCE_Z],
+  [176.0, TIER_2_FENCE_Z]
+];
+
+export const TIER_2_ENCLOSURE_IDS = [
+  'elephant', 'deer', 'giraffe', 'penguin', 'rhino', 'bear', 'panda', 'wolf',
+  'camel', 'horse', 'cheetah', 'peacock', 'parrot', 'flamingo', 'ostrich',
+  'turtle', 'python', 'cobra', 'goldfish', 'koifish', 'clownfish', 'bluetang',
+  'seahorse', 'jellyfish'
+];
+
+export const TIER_2_SHOP_IDS = [
+  'ice_cream_shop', 'souvenir_shop', 'merch_shop', 'snack_shop',
+  'food_shop', 'juice_shop', 'restaurant', 'toy_shop'
+];
+
+export function getTier2FenceZAtX() {
+  return TIER_2_FENCE_Z;
+}
+
+export function isPointNorthOfTier2Fence(x, z) {
+  return z <= TIER_2_FENCE_Z;
+}
+
 // Exact constant Z coordinate of the dead-straight Section 1 fence
 export function getTier1FenceZAtX() {
   return TIER_1_FENCE_Z;

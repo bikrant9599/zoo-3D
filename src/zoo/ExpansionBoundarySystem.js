@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ENCLOSURE_SPECS, getTerrainHeight } from './ZooLayout.js';
+import { ENCLOSURE_SPECS, distToCurvedRoads, getTerrainHeight } from './ZooLayout.js';
 import { SHOP_SPECS } from '../data/AnimalCatalog.js';
-import { TIER_1_FENCE_POINTS, getTier1FenceZAtX } from '../data/ProgressionConfig.js';
+import { TIER_1_FENCE_POINTS, TIER_2_FENCE_POINTS, getTier1FenceZAtX, getTier2FenceZAtX } from '../data/ProgressionConfig.js';
 import { distToTrainTrack } from '../zoo/TrainLayout.js';
 
 // Ordered Progression Sequence for Shops (when player unlocks one shop, the active
@@ -22,7 +22,7 @@ export const SHOP_UNLOCK_ORDER = [
 export const EXPANSION_FENCE_SEGMENTS = [];
 export const EXPANSION_GATES = [];
 
-function makeFenceProgressTexture(unlocked, total) {
+function makeFenceProgressTexture(unlocked, total, title = 'SECTION 2 LOCKED', subtitlePrefix = 'UNLOCK NORTH SECTION') {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 144;
@@ -35,10 +35,10 @@ function makeFenceProgressTexture(unlocked, total) {
   ctx.fillStyle = '#fef2f2';
   ctx.font = 'bold 34px Outfit, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('SECTION 2 LOCKED', 256, 62);
+  ctx.fillText(title, 256, 62);
   ctx.fillStyle = '#fca5a5';
   ctx.font = 'bold 26px Inter, sans-serif';
-  ctx.fillText(`UNLOCK NORTH SECTION: ${unlocked} / ${total}`, 256, 110);
+  ctx.fillText(`${subtitlePrefix}: ${unlocked} / ${total}`, 256, 110);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -58,6 +58,8 @@ export class ExpansionBoundarySystem {
     this.enclosureCordons = new Map();
     this.tier1Signs = [];
     this.lastTier1Key = '';
+    this.tier2Signs = [];
+    this.lastTier2Key = '';
     this.nextShopId = null;
     this.gates = [];
 
@@ -78,7 +80,12 @@ export class ExpansionBoundarySystem {
     this.tier1FenceGroup.name = 'tier1_red_line_fence';
     this.root.add(this.tier1FenceGroup);
 
+    this.tier2FenceGroup = new THREE.Group();
+    this.tier2FenceGroup.name = 'tier2_red_line_fence';
+    this.root.add(this.tier2FenceGroup);
+
     this.buildTier1RedLineFence();
+    this.buildTier2RedLineFence();
     this.buildShopCordons();
     this.buildEnclosureCordons();
     this.buildNextShopBeacon();
@@ -147,6 +154,78 @@ export class ExpansionBoundarySystem {
       this.tier1Signs.push({ x: sx, z: zLine, mesh: placard });
     }
     this.lastTier1Key = `${prog.unlocked}/${prog.total}`;
+  }
+
+  // Second dead-straight red-line divider fence (z = 143.0) separating Section 2 from Section 3 (Eagle..Shark)!
+  // Zero posts, curbs, or rails ever cover or block any road (east_wing_ave) or railway track!
+  buildTier2RedLineFence() {
+    const pts = TIER_2_FENCE_POINTS;
+    const zLine = pts[0][1];
+    const xStart = pts[0][0];
+    const xEnd = pts[pts.length - 1][0];
+    const totalLen = xEnd - xStart;
+    const step = 4.0;
+    const count = Math.round(totalLen / step);
+
+    const isGap = (x) => distToCurvedRoads(x, zLine) < 0.35 || distToTrainTrack(x, zLine) < 1.6;
+
+    for (let i = 0; i < count; i++) {
+      const px = xStart + (i / count) * totalLen;
+      const mx = px + step * 0.5;
+      const py = getTerrainHeight(px, zLine);
+      const my = getTerrainHeight(mx, zLine);
+
+      if (!isGap(px)) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 0.16), this.mats.post);
+        post.position.set(px, py + 0.775, zLine);
+        post.castShadow = true;
+        this.tier2FenceGroup.add(post);
+      }
+
+      if (isGap(px) || isGap(px + step) || isGap(mx)) continue;
+
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(step, 0.2, 0.22), this.mats.curb);
+      curb.position.set(mx, my + 0.1, zLine);
+      curb.receiveShadow = true;
+      this.tier2FenceGroup.add(curb);
+
+      const midRail = new THREE.Mesh(new THREE.BoxGeometry(step, 0.08, 0.07), this.mats.railDark);
+      midRail.position.set(mx, my + 0.78, zLine);
+      this.tier2FenceGroup.add(midRail);
+
+      const redRail = new THREE.Mesh(new THREE.BoxGeometry(step, 0.11, 0.09), this.mats.railRed);
+      redRail.position.set(mx, my + 1.38, zLine);
+      this.tier2FenceGroup.add(redRail);
+    }
+
+    if (!isGap(xEnd)) {
+      const endPost = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 0.16), this.mats.post);
+      endPost.position.set(xEnd, getTerrainHeight(xEnd, zLine) + 0.775, zLine);
+      this.tier2FenceGroup.add(endPost);
+    }
+
+    const signXs = [-118.0, -42.0, 46.0, 108.0];
+    const prog2 = this.worldState.getTier2Progress ? this.worldState.getTier2Progress() : { unlocked: 0, total: 32 };
+    const initTex2 = makeFenceProgressTexture(prog2.unlocked, prog2.total, 'SECTION 3 LOCKED', 'UNLOCK SECTION 2');
+    const signMat2 = new THREE.MeshBasicMaterial({ map: initTex2 });
+    this.tier2SignMat = signMat2;
+
+    for (const sx of signXs) {
+      if (isGap(sx)) continue;
+      const sy = getTerrainHeight(sx, zLine);
+      const placard = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.88, 0.12), [
+        this.mats.post, this.mats.post, this.mats.post, this.mats.post, signMat2, signMat2
+      ]);
+      placard.position.set(sx, sy + 2.02, zLine);
+      this.tier2FenceGroup.add(placard);
+      for (const ox of [-1.2, 1.2]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.75, 0.1), this.mats.post);
+        leg.position.set(sx + ox, sy + 1.55, zLine);
+        this.tier2FenceGroup.add(leg);
+      }
+      this.tier2Signs.push({ x: sx, z: zLine, mesh: placard });
+    }
+    this.lastTier2Key = `${prog2.unlocked}/${prog2.total}`;
   }
 
   buildShopCordons() {
@@ -282,6 +361,17 @@ export class ExpansionBoundarySystem {
       this.tier1SignMat.needsUpdate = true;
     }
 
+    if (this.tier2FenceGroup && this.worldState.getTier2Progress) {
+      const prog2 = this.worldState.getTier2Progress();
+      this.tier2FenceGroup.visible = !(prog.complete && prog2.complete);
+      const p2Key = `${prog2.unlocked}/${prog2.total}`;
+      if (this.lastTier2Key !== p2Key && this.tier2SignMat) {
+        this.lastTier2Key = p2Key;
+        this.tier2SignMat.map = makeFenceProgressTexture(prog2.unlocked, prog2.total, 'SECTION 3 LOCKED', 'UNLOCK SECTION 2');
+        this.tier2SignMat.needsUpdate = true;
+      }
+    }
+
     const nextShop = this.getNextLockedShop();
     this.nextShopId = nextShop ? nextShop.id : null;
 
@@ -332,6 +422,12 @@ export class ExpansionBoundarySystem {
         // Allow walking north if somehow south of fence, never deeper south!
         const currFenceZ = getTier1FenceZAtX(currX);
         if (!(currZ > currFenceZ - 0.55 && nextZ < currZ)) return true;
+      }
+    } else if (this.worldState.isTier2Complete && !this.worldState.isTier2Complete()) {
+      const fence2Z = getTier2FenceZAtX(nextX);
+      if (nextZ > fence2Z - 0.55) {
+        const currFence2Z = getTier2FenceZAtX(currX);
+        if (!(currZ > currFence2Z - 0.55 && nextZ < currZ)) return true;
       }
     }
 

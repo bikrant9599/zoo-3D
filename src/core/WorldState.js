@@ -6,6 +6,8 @@ import {
   STARTING_BALANCE,
   TIER_1_ENCLOSURE_IDS,
   TIER_1_SHOP_IDS,
+  TIER_2_ENCLOSURE_IDS,
+  TIER_2_SHOP_IDS,
   getEnclosureUnlockPrice,
   getEnclosureViewingPrice,
   getShopUnlockPrice,
@@ -197,6 +199,25 @@ export class WorldState {
 
   isTier1Complete() {
     return this.getTier1Progress().complete;
+  }
+
+  getTier2Progress() {
+    const total = TIER_2_ENCLOSURE_IDS.length + TIER_2_SHOP_IDS.length;
+    let unlocked = 0;
+    const missing = [];
+    for (const id of TIER_2_ENCLOSURE_IDS) {
+      if (this.isEnclosureUnlocked(id)) unlocked++;
+      else missing.push(id);
+    }
+    for (const id of TIER_2_SHOP_IDS) {
+      if (this.isShopUnlocked(id)) unlocked++;
+      else missing.push(id);
+    }
+    return { unlocked, total, complete: unlocked >= total, missing };
+  }
+
+  isTier2Complete() {
+    return this.isTier1Complete() && this.getTier2Progress().complete;
   }
 
   // === Atomic Expansion Zone & Train Unlocking ===
