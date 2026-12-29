@@ -550,6 +550,8 @@ export class VisitorSystem {
       vcViewSlotIdx: -1,
       vcViewSpot: null,
       hasPaidEntry: mode !== 'parking' && mode !== 'queue' && mode !== 'paying',
+      _insideZoo: mode !== 'parking' && mode !== 'queue' && mode !== 'paying',
+      _passedExitGate: false,
       paidEnclosures: new Set(),
       payTimer: 0,
       queueWaitTime: 0,
@@ -615,7 +617,7 @@ export class VisitorSystem {
     v.talkPartner = null;
 
     // After 6+ activities, some visitors depart naturally via the SEPARATE Exit Gate (45.5, -75.5)!
-    if (v.visitsDone > 6 && Math.random() < 0.35) {
+    if (v._insideZoo && v.visitsDone > 6 && Math.random() < 0.35) {
       const exitRoute = this.safePath(v.currNode, this.nav.pois.exitGate);
       if (exitRoute.length > 0) {
         v.targetEnclosure = null;
@@ -1526,7 +1528,14 @@ export class VisitorSystem {
           }
           const wp = EXIT_WAYPOINTS[v.exitStep];
           const dist = Math.hypot(wp.x - v.x, wp.z - v.z);
-          if (dist < 1.15) {
+          if (v.x >= 42.6 && v.x <= 48.4 && v.z < -75.8) {
+            v._passedExitGate = true;
+          }
+          if (v.exitStep === 0 && !v._passedExitGate) {
+            // Walk straight through the dedicated Exit Gate portal (45.5, -75.5 -> 45.5, -76.5) before advancing!
+            targetMoveSpeed = v.baseSpeed * 0.9;
+            this.steerMove(v, wp.x, wp.z, targetMoveSpeed, dt, true);
+          } else if (dist < 1.15) {
             v.exitStep += 1;
             // Some guests pause briefly in the outer courtyard looking around before heading to parking
             if (v.exitStep === 2 && !v.exitPaused && Math.random() < 0.28) {
@@ -1738,6 +1747,25 @@ export class VisitorSystem {
     const maxNorthZ = TIER_1_FENCE_Z - 0.58;
     for (let i = 0; i < this.visitors.length; i++) {
       const v = this.visitors[i];
+      // Track exact moment a newly paid customer enters the zoo south of the Entrance Lodge
+      if (!v._insideZoo && v.mode !== 'parking' && v.mode !== 'queue' && v.mode !== 'paying' && v.z >= -73.8) {
+        v._insideZoo = true;
+      }
+      // STRICT ONE-WAY GATE RULE: Customers inside the zoo can ONLY exit through the dedicated Exit Gate (x: 42.6..48.4, z: -75.5)!
+      if (v._insideZoo && v.mode !== 'train_riding' && !v._passedExitGate) {
+        const inExitPortal = v.x >= 42.6 && v.x <= 48.4;
+        if (v.mode !== 'leaving' && v.z < -74.6) {
+          v.z = -74.6;
+        } else if (v.mode === 'leaving' && !inExitPortal && v.z < -74.6) {
+          v.z = -74.6;
+          if (!v.route || v.route.length === 0) {
+            v.currNode = this.findNearestNavNode(v.x, v.z);
+            v.route = this.safePath(v.currNode, this.nav.pois.exitGate);
+          }
+        } else if (v.mode === 'leaving' && inExitPortal && v.z < -75.8) {
+          v._passedExitGate = true;
+        }
+      }
       if (enforceMaxZ && v.mode !== 'train_riding' && v.mode !== 'leaving' && v.z > maxNorthZ) {
         v.z = maxNorthZ;
         if (v.mode === 'explore_poi' || v.mode === 'explore') {
@@ -1860,7 +1888,16 @@ export class VisitorSystem {
             v._progZ = v.z;
             v._progSecs = 0;
             v.stuckTimer = 0;
-            if (v.route && v.route.length > 0) {
+            if (v.mode === 'leaving') {
+              // Never cancel a departing customer's exit — keep routing cleanly to the Exit Gate!
+              if (v._passedExitGate) {
+                v.exitStep = Math.min(EXIT_WAYPOINTS.length, (v.exitStep || 0) + 1);
+              } else {
+                v.currNode = this.findNearestNavNode(v.x, v.z);
+                v.route = this.safePath(v.currNode, this.nav.pois.exitGate);
+                v.exitStep = 0;
+              }
+            } else if (v.route && v.route.length > 0) {
               const skippedNode = v.route.shift();
               v.currNode = skippedNode;
               // If still left with no route on a bench/shop approach, calmly pick a fresh destination
@@ -2010,7 +2047,8 @@ export class VisitorSystem {
     let tgtX = node.x;
     let tgtZ = node.z;
     const nLane = getRoadLaneInfo(node.x, node.z);
-    if (nLane && nLane.isVehicleRoad && v.route.length > 1) {
+    const nearExitGate = v.mode === 'leaving' && Math.hypot(node.x - 45.5, node.z - (-75.5)) < 14;
+    if (nLane && nLane.isVehicleRoad && v.route.length > 1 && !nearExitGate) {
       const outerWalk = -(nLane.hw - 0.46);
       const innerWalk = nLane.dividerOffset - 0.42;
       const frac = v.walkLaneFrac ?? 0.5;
@@ -2061,9 +2099,14 @@ export class VisitorSystem {
               v.benchIdx = -1;
             }
             v.currNode = this.findNearestNavNode(v.x, v.z);
-            v.route = [];
             v.stuckTimer = 0;
-            this.assignNextZooDestination(v);
+            if (v.mode === 'leaving') {
+              v.route = this.safePath(v.currNode, this.nav.pois.exitGate);
+              v.exitStep = 0;
+            } else {
+              v.route = [];
+              this.assignNextZooDestination(v);
+            }
           }
         }
       } else {
@@ -2218,6 +2261,16 @@ export class VisitorSystem {
         this.assignNextZooDestination(v);
       }
       return 0;
+    }
+
+    // Strict one-way north gate containment: customers can ONLY exit via the dedicated Exit Gate (x: 42.6..48.4, z: -75.5)!
+    if (v._insideZoo && v.mode !== 'train_riding' && !v._passedExitGate && resolved.z < -74.6) {
+      const inExitPortal = v.mode === 'leaving' && resolved.x >= 42.6 && resolved.x <= 48.4;
+      if (!inExitPortal) {
+        resolved.z = -74.6;
+      } else if (resolved.z < -75.8) {
+        v._passedExitGate = true;
+      }
     }
 
     v.x = resolved.x;
