@@ -32,8 +32,11 @@ function getAssets() {
   _staffMats = {
     shirt: new THREE.MeshStandardMaterial({ map: makePoloTex(), roughness: 0.78 }),
     apron: new THREE.MeshStandardMaterial({ color: '#134e4a', roughness: 0.84 }),
-    pants: new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.84 }),
-    shoe: new THREE.MeshStandardMaterial({ color: '#181c21', roughness: 0.72 }),
+    pants: new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.88 }),
+    belt: new THREE.MeshStandardMaterial({ color: '#241a14', roughness: 0.52, metalness: 0.08 }),
+    buckle: new THREE.MeshStandardMaterial({ color: '#cfd5dc', roughness: 0.25, metalness: 0.85 }),
+    shoe: new THREE.MeshStandardMaterial({ color: '#181c21', roughness: 0.68 }),
+    sole: new THREE.MeshStandardMaterial({ color: '#eceae4', roughness: 0.88 }),
     skin: new THREE.MeshStandardMaterial({ color: '#d89f78', roughness: 0.58 }),
     hair: new THREE.MeshStandardMaterial({ color: '#1f1814', roughness: 0.85 }),
     cap: new THREE.MeshStandardMaterial({ color: '#0d4f49', roughness: 0.65 }),
@@ -44,7 +47,10 @@ function getAssets() {
   };
   _staffGeos = {
     leg: new THREE.CylinderGeometry(0.068, 0.056, 0.74, 8),
-    shoe: new THREE.BoxGeometry(0.095, 0.065, 0.18),
+    shoe: new THREE.BoxGeometry(0.095, 0.056, 0.18),
+    sole: new THREE.BoxGeometry(0.099, 0.018, 0.186),
+    belt: new THREE.TorusGeometry(0.156, 0.018, 5, 12),
+    buckle: new THREE.BoxGeometry(0.045, 0.032, 0.016),
     torso: new THREE.CylinderGeometry(0.185, 0.155, 0.56, 10),
     collar: new THREE.TorusGeometry(0.072, 0.018, 5, 10),
     apron: new THREE.BoxGeometry(0.28, 0.38, 0.04),
@@ -66,6 +72,7 @@ function getAssets() {
     badge: new THREE.BoxGeometry(0.075, 0.05, 0.02)
   };
   _staffGeos.collar.rotateX(Math.PI / 2);
+  _staffGeos.belt.rotateX(Math.PI / 2);
   _staffGeos.nose.rotateX(Math.PI * 0.42);
   return { mats: _staffMats, geos: _staffGeos };
 }
@@ -82,13 +89,23 @@ export function createCounterManNPC() {
     leg.castShadow = true;
     root.add(leg);
     const shoe = new THREE.Mesh(geos.shoe, mats.shoe);
-    shoe.position.set(lx, 0.035, 0.04);
+    shoe.position.set(lx, 0.044, 0.04);
     root.add(shoe);
+    const sole = new THREE.Mesh(geos.sole, mats.sole);
+    sole.position.set(lx, 0.009, 0.04);
+    root.add(sole);
   }
 
   const torsoPivot = new THREE.Group();
   torsoPivot.position.y = 0.78;
   root.add(torsoPivot);
+
+  const belt = new THREE.Mesh(geos.belt, mats.belt);
+  belt.position.y = 0.01;
+  torsoPivot.add(belt);
+  const buckle = new THREE.Mesh(geos.buckle, mats.buckle);
+  buckle.position.set(0, 0.01, 0.165);
+  torsoPivot.add(buckle);
 
   const torso = new THREE.Mesh(geos.torso, mats.shirt);
   torso.position.y = 0.28;

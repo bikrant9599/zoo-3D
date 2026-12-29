@@ -872,8 +872,11 @@ export class DeliveryVanSystem {
     const uniformMat = new THREE.MeshStandardMaterial({ color: '#064e3b', roughness: 0.65 });
     const vestMat = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.45, emissive: '#92400e', emissiveIntensity: 0.1 });
     const pantsMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.8 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.7 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#c88b64', roughness: 0.6 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.65 });
+    const soleMat = new THREE.MeshStandardMaterial({ color: '#eceae4', roughness: 0.88 });
+    const beltMat = new THREE.MeshStandardMaterial({ color: '#241a14', roughness: 0.52, metalness: 0.08 });
+    const buckleMat = new THREE.MeshStandardMaterial({ color: '#cfd5dc', roughness: 0.25, metalness: 0.85 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: '#c88b64', roughness: 0.58 });
     const hairMat = new THREE.MeshStandardMaterial({ color: '#1f1814', roughness: 0.85 });
     const capMat = new THREE.MeshStandardMaterial({ color: '#063d2e', roughness: 0.62 });
     const bagMat = new THREE.MeshStandardMaterial({ color: '#2b7a4b', roughness: 0.72 });
@@ -885,9 +888,12 @@ export class DeliveryVanSystem {
     lL.position.y = -0.37;
     lL.castShadow = true;
     this.wLegL.add(lL);
-    const bL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.22), bootMat);
-    bL.position.set(0, -0.77, 0.04);
+    const bL = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.072, 0.21), bootMat);
+    bL.position.set(0, -0.764, 0.04);
     this.wLegL.add(bL);
+    const sL = new THREE.Mesh(new THREE.BoxGeometry(0.109, 0.02, 0.216), soleMat);
+    sL.position.set(0, -0.81, 0.04);
+    this.wLegL.add(sL);
     root.add(this.wLegL);
 
     this.wLegR = new THREE.Group();
@@ -896,13 +902,23 @@ export class DeliveryVanSystem {
     lR.position.y = -0.37;
     lR.castShadow = true;
     this.wLegR.add(lR);
-    const bR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.22), bootMat);
-    bR.position.set(0, -0.77, 0.04);
+    const bR = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.072, 0.21), bootMat);
+    bR.position.set(0, -0.764, 0.04);
     this.wLegR.add(bR);
+    const sR = new THREE.Mesh(new THREE.BoxGeometry(0.109, 0.02, 0.216), soleMat);
+    sR.position.set(0, -0.81, 0.04);
+    this.wLegR.add(sR);
     root.add(this.wLegR);
 
     this.wTorso = new THREE.Group();
     this.wTorso.position.y = 0.82;
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.018, 5, 14), beltMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 0.015;
+    this.wTorso.add(belt);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.032, 0.016), buckleMat);
+    buckle.position.set(0, 0.015, 0.178);
+    this.wTorso.add(buckle);
     const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.168, 0.56, 12), uniformMat);
     chest.position.y = 0.28;
     chest.castShadow = true;
