@@ -9,6 +9,7 @@ import {
   TRAIN_LENGTH,
   TRAIN_RAIL_TOP_Y,
   TRAIN_STATIONS,
+  distToTrainTrack,
   findTrackRoadCrossings,
   sampleTrackAtDist,
   wrapTrackS
