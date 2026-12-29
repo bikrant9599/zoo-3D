@@ -328,6 +328,14 @@ export class ManagerCharacter {
       }
     }
 
+    // Natural periodic eye blinking for the player avatar
+    if (r.eyelids && r.eyelids.length === 2) {
+      const blinkCycle = (now * 0.00027 + this.idlePhase) % 1;
+      const lidX = blinkCycle > 0.968 ? 0.18 : -Math.PI * 0.48;
+      r.eyelids[0].rotation.x = lidX;
+      r.eyelids[1].rotation.x = lidX;
+    }
+
     r.pelvisPivot.position.y = pelvisY;
     r.pelvisPivot.position.x = pelvisX;
     r.pelvisPivot.rotation.z = pelvisRoll;

@@ -6,7 +6,7 @@ import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR, getShopUnlockPrice } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
 import { addStaticWallOBB } from '../core/CollisionWorld.js';
-import { createCounterManNPC } from './CounterStaffHelper.js';
+import { createCounterManNPC, animateCounterMan } from './CounterStaffHelper.js';
 
 function makeShopSignTexture(title, subtitle, bg = '#222a33', accent = '#f5b942') {
   const c = document.createElement('canvas');
@@ -371,7 +371,7 @@ export class ShopSystem {
       const hired = this.worldState.hasCounterMan(shop.staffId) && this.worldState.isShopUnlocked(shop.spec.id);
       if (shop.counterMan) {
         shop.counterMan.visible = hired;
-        if (hired) shop.counterMan.rotation.y = Math.sin(t + shop.spec.center.x) * 0.22;
+        if (hired) animateCounterMan(shop.counterMan, t, shop.spec.center.x);
       }
       const state = this.worldState.shopCounters[shop.spec.id];
       const amount = state ? state.cash : 0;

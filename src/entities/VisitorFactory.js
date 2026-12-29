@@ -1,12 +1,93 @@
 import * as THREE from 'three';
 
-const SKIN_TONES = ['#f3cbb0', '#e6b796', '#d69c74', '#b97b52', '#8c5535', '#5d3823'];
-const HAIR_COLORS = ['#181513', '#3b281c', '#6a462b', '#b48a4e', '#c96236', '#9ea3ab'];
-const MALE_TOPS = ['#2c4a6b', '#385e46', '#7b3430', '#4a4e57', '#d8dce0', '#8b6a3e', '#26323d', '#58446c'];
-const FEMALE_TOPS = ['#b84a5a', '#2e7573', '#d9a441', '#e8e4dc', '#5d4b7a', '#3f6e52', '#c46642', '#355c82'];
-const CHILD_TOPS = ['#e25a48', '#2c89c9', '#40a86b', '#f2b138', '#9b5de5', '#ef767a'];
-const PANTS_COLORS = ['#263345', '#36393f', '#5b5245', '#787e85', '#1d2228', '#425263'];
-const SHOE_COLORS = ['#1f2124', '#523828', '#dcd8cf', '#34414e'];
+const SKIN_TONES = ['#f1cbb2', '#e4b391', '#d69c72', '#c08256', '#9b623d', '#75472c', '#583420'];
+const HAIR_COLORS = ['#141210', '#231a14', '#3b281c', '#5e3d26', '#855a36', '#b3894c', '#b95c34', '#9aa0a8'];
+const MALE_TOPS = [
+  '#2c4a6b', '#385e46', '#7b3430', '#4a4e57', '#d8dce0', '#8b6a3e',
+  '#26323d', '#58446c', '#1f5e63', '#8c5332', '#647054', '#b8ab93',
+  '#3c4f76', '#6b2d3c', '#2e4f47', '#9e825e'
+];
+const FEMALE_TOPS = [
+  '#b84a5a', '#2e7573', '#d49a3a', '#e8e4dc', '#5d4b7a', '#3f6e52',
+  '#c46642', '#355c82', '#8f2d48', '#1e6b6b', '#b56e7a', '#6b7d42',
+  '#a64d36', '#4a5480', '#c9935b', '#6d4b5e'
+];
+const CHILD_TOPS = [
+  '#d9534f', '#2e86c1', '#3b9c64', '#e6a832', '#8854b8',
+  '#e06e7a', '#389894', '#db7c39', '#4f6ec4', '#6ea847'
+];
+const DUPATTA_COLORS = ['#d99b38', '#c85a68', '#2f8a7c', '#e8dfd1', '#9c4a6e', '#4d7ea8'];
+const PANTS_COLORS = ['#263345', '#36393f', '#5b5245', '#787e85', '#1d2228', '#425263', '#6e6456', '#2e3d36'];
+const SHOE_COLORS = ['#1f2124', '#523828', '#dcd8cf', '#34414e', '#6d5440'];
+
+function createSkinTexture(baseHex) {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 64, 64);
+
+  // Subtle vertical warmth gradient (softer jaw shadow, warm sunlit forehead)
+  const vg = ctx.createLinearGradient(0, 0, 0, 64);
+  vg.addColorStop(0.0, 'rgba(255, 240, 224, 0.14)');
+  vg.addColorStop(0.55, 'rgba(255, 225, 200, 0.0)');
+  vg.addColorStop(1.0, 'rgba(42, 22, 12, 0.16)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, 64, 64);
+
+  // Soft subtle cheek blush mottling (adds life up close without looking painted)
+  for (const cx of [20, 44]) {
+    const cg = ctx.createRadialGradient(cx, 34, 1, cx, 34, 11);
+    cg.addColorStop(0, 'rgba(195, 76, 68, 0.16)');
+    cg.addColorStop(1, 'rgba(195, 76, 68, 0.0)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+
+  // Fine skin pore micro-grain
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = (i & 1) === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(30,15,5,0.045)';
+    ctx.fillRect((i * 29) % 64, (i * 47) % 64, 1.5, 1.5);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSculptedHandGeo() {
+  // Compact merged palm + thumb + grouped fingers silhouette (1 draw call per hand!)
+  const parts = [];
+  const palm = new THREE.BoxGeometry(0.022, 0.048, 0.038);
+  palm.translate(0, -0.012, 0);
+  parts.push(palm);
+
+  const fingers = new THREE.BoxGeometry(0.018, 0.042, 0.032);
+  fingers.translate(0, -0.052, 0.004);
+  fingers.rotateX(0.14);
+  parts.push(fingers);
+
+  const thumb = new THREE.BoxGeometry(0.014, 0.03, 0.014);
+  thumb.rotateX(-0.55);
+  thumb.translate(0, -0.014, 0.024);
+  parts.push(thumb);
+
+  let total = 0;
+  const ni = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  for (const g of ni) total += g.attributes.position.count;
+  const pos = new Float32Array(total * 3);
+  const nrm = new Float32Array(total * 3);
+  let off = 0;
+  for (const g of ni) {
+    pos.set(g.attributes.position.array, off * 3);
+    nrm.set(g.attributes.normal.array, off * 3);
+    off += g.attributes.position.count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  return merged;
+}
 
 function createFabricTexture(baseHex, pattern = 'weave') {
   const c = document.createElement('canvas');
@@ -74,34 +155,44 @@ export class VisitorFactory {
   constructor() {
     this.fabricCache = new Map();
     this.solidCache = new Map();
-    // Pre-build lightweight anatomical human geometries (shared across all 200 NPCs for locked 60 FPS!)
-    this.headGeo = new THREE.SphereGeometry(0.118, 8, 6);
+    this.skinCache = new Map();
+    // Pre-build refined anatomical human geometries (shared across all NPCs for locked 60 FPS!)
+    this.headGeo = new THREE.SphereGeometry(0.118, 12, 10);
     this.headGeo.scale(0.86, 1.06, 0.95);
-    this.jawGeo = new THREE.SphereGeometry(0.072, 6, 4);
+    this.jawGeo = new THREE.SphereGeometry(0.072, 8, 6);
     this.jawGeo.scale(0.92, 0.72, 0.98);
-    this.pelvisGeo = new THREE.SphereGeometry(0.16, 6, 5);
+    this.pelvisGeo = new THREE.SphereGeometry(0.16, 8, 6);
     this.pelvisGeo.scale(1.04, 0.72, 0.76);
-    this.skirtGeo = new THREE.CylinderGeometry(0.148, 0.23, 0.34, 8);
-    this.collarGeo = new THREE.TorusGeometry(0.064, 0.016, 4, 8);
+    this.skirtGeo = new THREE.CylinderGeometry(0.148, 0.23, 0.34, 10);
+    this.kurtiHemGeo = new THREE.CylinderGeometry(0.15, 0.205, 0.26, 10);
+    this.dupattaGeo = new THREE.BoxGeometry(0.085, 0.44, 0.028);
+    this.lapelGeo = new THREE.BoxGeometry(0.052, 0.34, 0.026);
+    this.collarGeo = new THREE.TorusGeometry(0.064, 0.016, 5, 10);
     this.collarGeo.rotateX(Math.PI / 2);
     this.packGeo = new THREE.BoxGeometry(0.24, 0.34, 0.13);
     this.bagGeo = new THREE.BoxGeometry(0.08, 0.18, 0.22);
-    this.browGeo = new THREE.BoxGeometry(0.028, 0.007, 0.01);
-    this.mouthGeo = new THREE.BoxGeometry(0.042, 0.008, 0.012);
-    this.bridgeGeo = new THREE.BoxGeometry(0.11, 0.024, 0.02);
-    this.capDomeGeo = new THREE.SphereGeometry(0.118, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    this.capBrimGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.014, 7, 1, false, -0.9, 1.8);
-    this.hatBrimGeo = new THREE.CylinderGeometry(0.21, 0.22, 0.022, 8);
-    this.hatCrownGeo = new THREE.CylinderGeometry(0.105, 0.115, 0.095, 7);
-    this.hairCapGeo = new THREE.SphereGeometry(0.116, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    this.browGeo = new THREE.BoxGeometry(0.032, 0.007, 0.01);
+    this.mouthGeo = new THREE.BoxGeometry(0.044, 0.009, 0.012);
+    this.beardGeo = new THREE.SphereGeometry(0.068, 7, 5, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.42);
+    this.beardGeo.scale(0.96, 0.9, 0.92);
+    this.mustacheGeo = new THREE.BoxGeometry(0.052, 0.012, 0.014);
+    this.bridgeGeo = new THREE.BoxGeometry(0.112, 0.014, 0.016);
+    this.lensRimGeo = new THREE.TorusGeometry(0.022, 0.0038, 4, 10);
+    this.eyelidGeo = new THREE.SphereGeometry(0.019, 6, 4, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    this.watchGeo = new THREE.CylinderGeometry(0.029, 0.029, 0.018, 8);
+    this.braidGeo = new THREE.CylinderGeometry(0.028, 0.018, 0.26, 6);
+    this.capDomeGeo = new THREE.SphereGeometry(0.118, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    this.capBrimGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.014, 9, 1, false, -0.9, 1.8);
+    this.hatBrimGeo = new THREE.CylinderGeometry(0.21, 0.22, 0.022, 10);
+    this.hatCrownGeo = new THREE.CylinderGeometry(0.105, 0.115, 0.095, 9);
+    this.hairCapGeo = new THREE.SphereGeometry(0.116, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.62);
     this.hairCapGeo.scale(0.92, 1.04, 0.98);
-    this.bunGeo = new THREE.SphereGeometry(0.062, 6, 4);
-    this.backHairGeo = new THREE.CylinderGeometry(0.105, 0.118, 0.19, 6);
+    this.bunGeo = new THREE.SphereGeometry(0.062, 8, 6);
+    this.backHairGeo = new THREE.CylinderGeometry(0.105, 0.118, 0.19, 8);
     this.backHairGeo.scale(0.9, 1, 0.65);
-    this.shoulderCapGeo = new THREE.SphereGeometry(0.05, 6, 4);
+    this.shoulderCapGeo = new THREE.SphereGeometry(0.052, 7, 5);
     this.shoulderCapGeo.scale(0.95, 1.0, 0.92);
-    this.handGeo = new THREE.SphereGeometry(0.032, 5, 4);
-    this.handGeo.scale(0.76, 1.22, 0.62);
+    this.handGeo = createSculptedHandGeo();
     this.carryBagGeo = new THREE.BoxGeometry(0.14, 0.19, 0.09);
     this.cupBodyGeo = new THREE.CylinderGeometry(0.038, 0.028, 0.12, 6);
     this.cupLidGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.018, 6);
@@ -228,6 +319,21 @@ export class VisitorFactory {
     return this.fabricCache.get(key);
   }
 
+  getSkinMat(hex) {
+    if (!this.skinCache.has(hex)) {
+      const tex = createSkinTexture(hex);
+      this.skinCache.set(
+        hex,
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.58,
+          metalness: 0.02
+        })
+      );
+    }
+    return this.skinCache.get(hex);
+  }
+
   getSolidMat(color, roughness = 0.7, metalness = 0.03) {
     const key = `${color}_${roughness}_${metalness}`;
     if (!this.solidCache.has(key)) {
@@ -254,12 +360,12 @@ export class VisitorFactory {
     const skinHex = SKIN_TONES[(seedIdx * 3) % SKIN_TONES.length];
     const hairHex = isSenior ? '#c8ccd2' : HAIR_COLORS[(seedIdx * 5) % HAIR_COLORS.length];
     const topPalette = isChild ? CHILD_TOPS : gender === 'female' ? FEMALE_TOPS : MALE_TOPS;
-    const topHex = topPalette[(seedIdx * 7) % topPalette.length];
-    const pantsHex = PANTS_COLORS[(seedIdx * 2) % PANTS_COLORS.length];
-    const shoeHex = SHOE_COLORS[(seedIdx * 3) % SHOE_COLORS.length];
+    const topHex = topPalette[(seedIdx * 11) % topPalette.length];
+    const pantsHex = PANTS_COLORS[(seedIdx * 13) % PANTS_COLORS.length];
+    const shoeHex = SHOE_COLORS[(seedIdx * 7) % SHOE_COLORS.length];
     const pattern = seedIdx % 5 === 0 ? 'plaid' : seedIdx % 4 === 1 ? 'stripe' : 'weave';
 
-    const skinMat = this.getSolidMat(skinHex, 0.62, 0.02);
+    const skinMat = this.getSkinMat(skinHex);
     const topMat = this.getFabricMat(topHex, pattern, 0.84);
     const pantsMat = this.getFabricMat(pantsHex, 'weave', 0.88);
     const hairMat = this.getSolidMat(hairHex, 0.86, 0.02);
@@ -286,14 +392,24 @@ export class VisitorFactory {
     pelvis.castShadow = castFullShadows;
     pelvisPivot.add(pelvis);
 
-    // Optional Skirt for some female/girl guests
-    const wearsSkirt = (gender === 'female' || gender === 'girl') && seedIdx % 3 === 0;
+    // Natural Indian & International clothing variety: Skirt, Kurti/Tunic, Dupatta Scarf, Open Jacket, Shorts!
+    const wearsSkirt = (gender === 'female' || gender === 'girl') && seedIdx % 4 === 0;
+    const wearsKurti = gender === 'female' && !wearsSkirt && seedIdx % 3 === 1;
+    const wearsDupatta = wearsKurti && seedIdx % 2 === 0;
+    const wearsJacket = !isChild && gender === 'male' && seedIdx % 4 === 2;
+    const wearsShorts = (isChild || (gender === 'male' && seedIdx % 5 === 3)) && !wearsSkirt;
     if (wearsSkirt) {
       const skirt = new THREE.Mesh(this.skirtGeo, this.getFabricMat(topHex, 'weave', 0.84));
       skirt.scale.set(buildWidth, 1, buildWidth);
       skirt.position.y = -0.14;
       skirt.castShadow = castFullShadows;
       pelvisPivot.add(skirt);
+    } else if (wearsKurti) {
+      const hem = new THREE.Mesh(this.kurtiHemGeo, topMat);
+      hem.scale.set(buildWidth * 1.02, 1, buildWidth * 0.88);
+      hem.position.y = -0.07;
+      hem.castShadow = castFullShadows;
+      pelvisPivot.add(hem);
     }
 
     // Spine & Sculpted Upper Torso
@@ -309,10 +425,30 @@ export class VisitorFactory {
     torsoMesh.receiveShadow = castFullShadows;
     spinePivot.add(torsoMesh);
 
-    // Subtle fitted shirt collar
+    // Subtle fitted shirt collar + optional open casual jacket lapels OR draped dupatta scarf
     const collar = new THREE.Mesh(this.collarGeo, topMat);
     collar.position.y = 0.468;
     spinePivot.add(collar);
+
+    if (wearsJacket) {
+      const jMat = this.getFabricMat(PANTS_COLORS[(seedIdx * 5 + 1) % PANTS_COLORS.length], 'weave', 0.84);
+      for (const ls of [-1, 1]) {
+        const lapel = new THREE.Mesh(this.lapelGeo, jMat);
+        lapel.position.set(ls * 0.088 * torsoScaleX, 0.25, 0.118 * buildWidth);
+        lapel.rotation.z = ls * -0.08;
+        spinePivot.add(lapel);
+      }
+    } else if (wearsDupatta) {
+      const dMat = this.getFabricMat(DUPATTA_COLORS[seedIdx % DUPATTA_COLORS.length], 'stripe', 0.78);
+      const drapeF = new THREE.Mesh(this.dupattaGeo, dMat);
+      drapeF.position.set(0.095 * torsoScaleX, 0.24, 0.116 * buildWidth);
+      drapeF.rotation.z = 0.18;
+      spinePivot.add(drapeF);
+      const drapeB = new THREE.Mesh(this.dupattaGeo, dMat);
+      drapeB.position.set(-0.085 * torsoScaleX, 0.23, -0.115 * buildWidth);
+      drapeB.rotation.z = -0.14;
+      spinePivot.add(drapeB);
+    }
 
     // Accessories: Backpack OR Crossbody Handbag
     if (seedIdx % 4 === 0) {
@@ -360,6 +496,7 @@ export class VisitorFactory {
     const irisMat = this.getSolidMat('#241a14', 0.15, 0.0);
     const browMat = this.getSolidMat(hairHex, 0.85, 0.0);
     const brows = [];
+    const eyelids = [];
 
     for (const s of [-1, 1]) {
       const ear = new THREE.Mesh(this.earGeo, skinMat);
@@ -374,8 +511,16 @@ export class VisitorFactory {
       iris.position.set(s * 0.038, 0.095, 0.108);
       headPivot.add(iris);
 
+      // Blinking upper eyelid matching individual skin tone
+      const eyelid = new THREE.Mesh(this.eyelidGeo, skinMat);
+      eyelid.position.set(s * 0.038, 0.097, 0.099);
+      eyelid.rotation.x = -Math.PI * 0.48; // Open by default, rotates forward during blink!
+      headPivot.add(eyelid);
+      eyelids.push(eyelid);
+
       const brow = new THREE.Mesh(this.browGeo, browMat);
       brow.position.set(s * 0.038, 0.118, 0.105);
+      brow.rotation.z = s * ((seedIdx % 3) - 1) * 0.06;
       headPivot.add(brow);
       brows.push(brow);
     }
@@ -385,11 +530,29 @@ export class VisitorFactory {
     mouth.position.set(0, 0.042, 0.108);
     headPivot.add(mouth);
 
-    // Sunglasses on some visitors
+    // Subtle facial hair (mustache or trimmed beard) for some adult men
+    if (gender === 'male' && !isChild && seedIdx % 3 === 1) {
+      const must = new THREE.Mesh(this.mustacheGeo, hairMat);
+      must.position.set(0, 0.056, 0.111);
+      headPivot.add(must);
+      if (seedIdx % 6 === 1) {
+        const beard = new THREE.Mesh(this.beardGeo, hairMat);
+        beard.position.set(0, 0.03, 0.04);
+        headPivot.add(beard);
+      }
+    }
+
+    // Realistic framed eyeglasses on some visitors
     if (!isChild && seedIdx % 6 === 0) {
-      const bridge = new THREE.Mesh(this.bridgeGeo, this.getSolidMat('#14181c', 0.1, 0.8));
-      bridge.position.set(0, 0.096, 0.112);
+      const frameMat = this.getSolidMat('#20262c', 0.25, 0.65);
+      const bridge = new THREE.Mesh(this.bridgeGeo, frameMat);
+      bridge.position.set(0, 0.096, 0.116);
       headPivot.add(bridge);
+      for (const s of [-1, 1]) {
+        const rim = new THREE.Mesh(this.lensRimGeo, frameMat);
+        rim.position.set(s * 0.038, 0.096, 0.116);
+        headPivot.add(rim);
+      }
     }
 
     // Realistic Hairstyles & Hats
@@ -460,9 +623,17 @@ export class VisitorFactory {
 
     // Articulated Legs (Hip -> Thigh -> Knee/Shin -> Foot/Shoe)
     const hipOffsetX = 0.095 * buildWidth;
-    const legL = this.buildLeg(-1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, wearsSkirt, castFullShadows);
-    const legR = this.buildLeg(1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, wearsSkirt, castFullShadows);
+    const bareLowerLeg = wearsSkirt || wearsShorts;
+    const legL = this.buildLeg(-1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, bareLowerLeg, castFullShadows);
+    const legR = this.buildLeg(1, hipOffsetX, pantsMat, skinMat, shoeMat, soleMat, bareLowerLeg, castFullShadows);
     pelvisPivot.add(legL.hipPivot, legR.hipPivot);
+
+    // Subtle wristwatch on left wrist for some adults
+    if (!isChild && seedIdx % 3 === 0) {
+      const watch = new THREE.Mesh(this.watchGeo, this.getSolidMat('#2d3138', 0.35, 0.6));
+      watch.position.set(0, -0.225, 0);
+      armL.elbowPivot.add(watch);
+    }
 
     root.scale.setScalar(heightScale);
 
@@ -488,6 +659,7 @@ export class VisitorFactory {
       carrySnack,
       mouth,
       brows,
+      eyelids,
       hipHeight,
       heightScale,
       isChild,
@@ -527,12 +699,19 @@ export class VisitorFactory {
     headPivot.add(hairCap);
 
     if (gender === 'female' || gender === 'girl') {
-      if (seedIdx % 2 === 0) {
+      if (seedIdx % 3 === 0) {
         // High Ponytail / Bun
         const bun = new THREE.Mesh(this.bunGeo, hairMat);
         bun.position.set(0, 0.145, -0.115);
         bun.castShadow = castFullShadows;
         headPivot.add(bun);
+      } else if (seedIdx % 3 === 1) {
+        // Classic braided plait down back
+        const braid = new THREE.Mesh(this.braidGeo, hairMat);
+        braid.position.set(0, -0.025, -0.102);
+        braid.rotation.x = 0.12;
+        braid.castShadow = castFullShadows;
+        headPivot.add(braid);
       } else {
         // Shoulder-framing hair
         const backHair = new THREE.Mesh(this.backHairGeo, hairMat);

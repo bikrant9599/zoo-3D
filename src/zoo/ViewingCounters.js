@@ -5,7 +5,7 @@ import { setGroupGrayscale } from '../core/GrayscaleHelper.js';
 import { formatINR } from '../data/ProgressionConfig.js';
 import { createMoneyTray, updateMoneyTray } from './MoneyPileHelper.js';
 import { addStaticWallOBB } from '../core/CollisionWorld.js';
-import { createCounterManNPC } from './CounterStaffHelper.js';
+import { createCounterManNPC, animateCounterMan } from './CounterStaffHelper.js';
 
 function makeCounterSignTexture(title, subtitle, bg = '#1b352d', accent = '#f5b942', line3 = '') {
   const c = document.createElement('canvas');
@@ -562,7 +562,7 @@ export class ViewingCounterSystem {
       const hired = this.worldState.hasCounterMan(vis.staffId) && this.worldState.isEnclosureUnlocked(id);
       if (vis.counterMan) {
         vis.counterMan.visible = hired;
-        if (hired) vis.counterMan.rotation.y = Math.sin(t + vis.spec.center.x) * 0.22;
+        if (hired) animateCounterMan(vis.counterMan, t, vis.spec.center.x);
       }
       const state = this.worldState.enclosureCounters[id];
       const amount = state ? state.cash : 0;

@@ -584,8 +584,11 @@ export class VisitorSystem {
       visitsDone: 0,
       walkPhase: Math.random() * Math.PI * 2,
       idlePhase: Math.random() * Math.PI * 2,
+      blinkTimer: 1.5 + Math.random() * 4.0,
+      blinkDur: 0,
       lookYaw: 0,
       lookPitch: 0,
+      turnLead: 0,
       lookTimer: 1 + Math.random() * 3,
       // Smooth animation blend weights (0..1)
       moveBlend: 0,
@@ -2208,7 +2211,9 @@ export class VisitorSystem {
 
     const desiredYaw = Math.atan2(vx, vz);
     const diff = Math.atan2(Math.sin(desiredYaw - v.yaw), Math.cos(desiredYaw - v.yaw));
-    v.yaw += diff * Math.min(1, dt * 8.5);
+    // Natural head-leads-body turn anticipation
+    v.turnLead = THREE.MathUtils.clamp(diff * 0.45, -0.35, 0.35);
+    v.yaw += diff * Math.min(1, dt * (v.isChild ? 9.4 : 8.2));
 
     const actualSpeed = Math.min(speed * 1.12, Math.hypot(vx, vz));
     const prevX = v.x;
@@ -2313,8 +2318,26 @@ export class VisitorSystem {
     r.root.rotation.y = v.yaw;
 
     // Synchronize stride phase directly to actual ground speed -> zero foot sliding!
+    // Children take slightly quicker, livelier steps than adults.
     if (isMoving) {
-      v.walkPhase += dt * (v.currentSpeed / r.heightScale) * 4.55;
+      const childCadence = v.isChild ? 1.14 : 1.0;
+      v.walkPhase += dt * (v.currentSpeed / r.heightScale) * 4.55 * childCadence;
+    }
+
+    // Natural smooth blinking (randomized intervals, zero robotic unison!)
+    if (r.eyelids && r.eyelids.length === 2) {
+      if (v.blinkDur > 0) {
+        v.blinkDur -= dt;
+        const closed = v.blinkDur > 0.03 ? 0.18 : -Math.PI * 0.48;
+        r.eyelids[0].rotation.x = closed;
+        r.eyelids[1].rotation.x = closed;
+      } else {
+        v.blinkTimer -= dt;
+        if (v.blinkTimer <= 0) {
+          v.blinkDur = 0.14;
+          v.blinkTimer = 2.6 + Math.random() * 3.8;
+        }
+      }
     }
 
     // Natural head look-around timer when standing/walking/sitting
@@ -2469,14 +2492,16 @@ export class VisitorSystem {
     r.armL.elbowPivot.rotation.x = elbowLX;
     r.armR.elbowPivot.rotation.x = elbowRX;
 
-    // Smooth head turning & nodding
-    let targetHeadYaw = v.lookYaw * (1 - v.photoBlend) * (1 - v.phoneBlend);
+    // Smooth head turning (with subtle turn anticipation when changing direction) & nodding
+    const lead = isMoving ? (v.turnLead || 0) : 0;
+    v.turnLead = damp(v.turnLead || 0, 0, 6.0, dt);
+    let targetHeadYaw = (v.lookYaw + lead) * (1 - v.photoBlend) * (1 - v.phoneBlend);
     let targetHeadPitch = v.lookPitch + v.phoneBlend * 0.42 + (v.mode === 'viewing' && v.targetEnclosure ? 0.16 : 0);
     if (v.talkBlend > 0.2) {
       targetHeadYaw = Math.sin(now * 0.002 + v.idlePhase) * 0.14;
       targetHeadPitch = Math.sin(now * 0.005 + v.idlePhase) * 0.1;
     }
-    r.headPivot.rotation.y = damp(r.headPivot.rotation.y, targetHeadYaw, 4.5, dt);
+    r.headPivot.rotation.y = damp(r.headPivot.rotation.y, targetHeadYaw, 5.2, dt);
     r.headPivot.rotation.x = damp(r.headPivot.rotation.x, targetHeadPitch, 4.5, dt);
 
     // Subtle facial expressions (smile/open mouth while talking or happy; raised eyebrows)
