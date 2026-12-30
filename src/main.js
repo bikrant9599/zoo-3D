@@ -1947,14 +1947,6 @@ class ZooTycoonApp {
       document.getElementById('pill-uncollected').classList.toggle('has-cash', counterCash > 0);
     }
 
-    const cs = this.visitorSystem.getCustomerStats();
-    const visHtml = `${cs.inside}/${cs.target} <small>(${cs.queuing} q • ${cs.viewing}v ${cs.shopping}s ${cs.ridingTrain}t)</small>`;
-    if (c.visitors !== visHtml) {
-      c.visitors = visHtml;
-      document.getElementById('ui-visitors').innerHTML = visHtml;
-    }
-
-    const totalAnimals = this.animalSystem.animals.length + this.aquariumSystem.getTotalCount();
     const carBanner = document.getElementById('car-full-banner');
     const carBannerText = document.getElementById('car-full-text');
     const carBannerSub = document.getElementById('car-full-sub');
@@ -1986,12 +1978,6 @@ class ZooTycoonApp {
           carBanner.classList.add('hidden');
         }
       }
-    }
-
-    const animalsStr = `${totalAnimals}`;
-    if (c.animals !== animalsStr) {
-      c.animals = animalsStr;
-      document.getElementById('ui-animals').textContent = animalsStr;
     }
   }
 
