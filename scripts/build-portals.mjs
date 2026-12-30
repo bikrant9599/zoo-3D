@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 
 const ROOT = process.cwd();
 const OUT_ZIPS = path.join(ROOT, 'builds');
-const STRIP_FOR_PORTAL = new Set(['og-image.png', 'robots.txt', 'sitemap.xml']);
+const STRIP_FOR_PORTAL = new Set(['og-image.png', 'robots.txt', 'sitemap.xml', 'ads.txt']);
 
 // Standard IEEE CRC32 lookup table
 const CRC_TABLE = new Uint32Array(256);
