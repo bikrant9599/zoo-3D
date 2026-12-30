@@ -1940,10 +1940,10 @@ class ZooTycoonApp {
     const shopCash = this.worldState.getTotalShopCash();
     const trainCash = this.worldState.getTotalTrainCash();
     const counterCash = entryCash + viewCash + shopCash + trainCash;
-    const uncollectedHtml = `${formatINR(counterCash)} <small>(E ${formatINR(entryCash)} • V ${formatINR(viewCash)} • S ${formatINR(shopCash)} • T ${formatINR(trainCash)})</small>`;
+    const uncollectedHtml = formatINR(counterCash);
     if (c.uncollected !== uncollectedHtml) {
       c.uncollected = uncollectedHtml;
-      document.getElementById('ui-uncollected').innerHTML = uncollectedHtml;
+      document.getElementById('ui-uncollected').textContent = uncollectedHtml;
       document.getElementById('pill-uncollected').classList.toggle('has-cash', counterCash > 0);
     }
 
