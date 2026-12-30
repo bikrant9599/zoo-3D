@@ -2,9 +2,9 @@
 // Provides virtual bottom-left analog joystick, right-side zoom buttons,
 // safe-area-aware landscape hint, and clean touch/desktop separation.
 
-export function detectMobileProfile() {
+export function detectMobileProfile(bridgeDeviceType = null) {
   if (typeof window === 'undefined') {
-    return { isTouch: false, isMobile: false, isLowEnd: false };
+    return { isTouch: false, isMobile: false, isTablet: false, isLowEnd: false };
   }
   const coarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   const hasTouch = coarse || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
@@ -13,25 +13,45 @@ export function detectMobileProfile() {
   const isAppleMobile = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && hasTouch);
   const smallScreen = Math.min(window.innerWidth, window.innerHeight) <= 920;
   const maxSide = Math.max(window.innerWidth, window.innerHeight);
-  const isTablet = hasTouch && (
-    /iPad|Tablet/i.test(ua) ||
-    (/Macintosh/i.test(ua) && hasTouch) ||
-    (Math.min(window.innerWidth, window.innerHeight) >= 600 && maxSide >= 820 && maxSide <= 1380)
-  );
-  const isMobile = (uaMobile && !isTablet) || (hasTouch && smallScreen && !isTablet);
+
+  let isTablet = false;
+  let isMobile = false;
+  let effectiveTouch = hasTouch;
+
+  if (bridgeDeviceType === 'desktop' || bridgeDeviceType === 'tv') {
+    isTablet = false;
+    isMobile = false;
+    effectiveTouch = false;
+  } else if (bridgeDeviceType === 'tablet') {
+    isTablet = true;
+    isMobile = false;
+    effectiveTouch = true;
+  } else if (bridgeDeviceType === 'mobile') {
+    isTablet = false;
+    isMobile = true;
+    effectiveTouch = true;
+  } else {
+    isTablet = hasTouch && (
+      /iPad|Tablet/i.test(ua) ||
+      (/Macintosh/i.test(ua) && hasTouch) ||
+      (Math.min(window.innerWidth, window.innerHeight) >= 600 && maxSide >= 820 && maxSide <= 1380)
+    );
+    isMobile = (uaMobile && !isTablet) || (hasTouch && smallScreen && !isTablet);
+  }
+
   // iOS Safari intentionally caps hardwareConcurrency & omits deviceMemory — never downgrade Apple Silicon phones/iPads!
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory;
   const isLowEnd = isMobile && !isAppleMobile && typeof mem === 'number' && mem <= 2 && cores <= 2;
-  return { isTouch: hasTouch, isMobile, isTablet, isLowEnd, isAppleMobile };
+  return { isTouch: effectiveTouch, isMobile, isTablet, isLowEnd, isAppleMobile };
 }
 
 export class TouchControls {
-  constructor(player, cameraCtrl, audioSystem) {
+  constructor(player, cameraCtrl, audioSystem, bridgeDeviceType = null) {
     this.player = player;
     this.cameraCtrl = cameraCtrl;
     this.audio = audioSystem;
-    this.profile = detectMobileProfile();
+    this.profile = detectMobileProfile(bridgeDeviceType);
 
     this.root = document.getElementById('mobile-controls');
     this.joyZone = document.getElementById('joy-base');

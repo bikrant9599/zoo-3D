@@ -114,6 +114,11 @@ function buildOne(platform) {
     const p = path.join(outDir, name);
     if (fs.existsSync(p)) fs.rmSync(p, { force: true });
   }
+  // Keep playgama-bridge-config.json only in Playgama builds
+  if (platform !== 'playgama') {
+    const cfg = path.join(outDir, 'playgama-bridge-config.json');
+    if (fs.existsSync(cfg)) fs.rmSync(cfg, { force: true });
+  }
 
   const files = walkFiles(outDir);
   const rawTotal = files.reduce((s, f) => s + fs.statSync(f.full).size, 0);
@@ -127,7 +132,7 @@ function buildOne(platform) {
   return { platform, files: files.map((f) => f.rel), rawTotal, zipSize, zipPath };
 }
 
-const ALL_TARGETS = ['poki', 'crazygames', 'itch', 'gamemonetize'];
+const ALL_TARGETS = ['playgama', 'poki', 'crazygames', 'itch', 'gamemonetize'];
 const arg = (process.argv[2] || 'all').toLowerCase();
 const targets = arg === 'all' ? ALL_TARGETS : [arg];
 for (const t of targets) {

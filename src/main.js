@@ -22,7 +22,8 @@ import { ManagerCharacter } from './entities/ManagerCharacter.js';
 import { ManagementCamera } from './camera/ManagementCamera.js';
 import { TouchControls, detectMobileProfile } from './core/TouchControls.js';
 import { SafeStorage } from './core/SafeStorage.js';
-import { platformSDK } from './core/PlatformSDK.js';
+import { platformSDK, PLATFORM_ID } from './core/PlatformSDK.js';
+import { Telemetry } from './core/Telemetry.js';
 import { GraphicsQualityManager } from './core/GraphicsQuality.js';
 import { ANIMAL_SPECS } from './data/AnimalCatalog.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
@@ -44,8 +45,12 @@ import {
 class ZooTycoonApp {
   constructor() {
     this.canvas = document.getElementById('zoo-canvas');
+    this.telemetry = new Telemetry();
     this.worldState = new WorldState();
     this.audio = new AudioSystem();
+    if (!platformSDK.isAudioEnabled()) {
+      this.audio.setForceMuted(true);
+    }
     this.collisionWorld = new CollisionWorld();
     this.clock = new THREE.Clock();
 
@@ -57,8 +62,9 @@ class ZooTycoonApp {
     this.trainRings = new Map();
     this._hudCache = {};
     this._frameCount = 0;
-    this.deviceProfile = detectMobileProfile();
+    this.deviceProfile = detectMobileProfile(platformSDK.getDeviceType());
     this._isMobile = this.deviceProfile.isMobile;
+    this._isTouch = this.deviceProfile.isTouch;
     this.qualityMgr = new GraphicsQualityManager(this.deviceProfile);
     this._maxDpr = this.qualityMgr.maxDpr;
     this._minDpr = this.qualityMgr.minDpr;
@@ -89,6 +95,7 @@ class ZooTycoonApp {
     if (fill) fill.style.width = `${p}%`;
     if (txt && label) txt.textContent = label;
     if (pctEl) pctEl.textContent = `${p}%`;
+    platformSDK.setLoadingProgress(p);
   }
 
   _showWebGLError(title, message) {
@@ -116,13 +123,19 @@ class ZooTycoonApp {
         onPause: () => {
           this._adPaused = true;
           this.worldState.save();
+          SafeStorage.flush();
           this.audio.setForceMuted(true);
         },
         onResume: () => {
           this._adPaused = false;
-          this.audio.setForceMuted(false);
+          this.audio.setForceMuted(!platformSDK.isAudioEnabled());
           this.clock.getDelta();
           this._syncRewardedAdButton();
+        },
+        onAudioChange: (isEnabled) => {
+          this.audio.setForceMuted(!isEnabled);
+          const audioBtn = document.getElementById('btn-audio-toggle');
+          if (audioBtn) audioBtn.textContent = (!isEnabled || this.audio.muted) ? '🔇' : '🔊';
         },
         onReady: () => {
           this._syncRewardedAdButton();
@@ -131,6 +144,7 @@ class ZooTycoonApp {
           const res = this.worldState.grantAdReward(25000, 'Rewarded Ad Bonus');
           if (res.ok) {
             this.audio.playActionChime('unlock');
+            this.telemetry.trackProgressionCompleted('rewarded_ad_bonus', 0, 'monetization', 'bonus_cash');
             this.showToast(`🎁 Thanks for watching! +${formatINR(res.amount)} added to your balance.`);
             this.updateHUD();
             if (this._ledgerOpen) this.renderLedger();
@@ -150,6 +164,9 @@ class ZooTycoonApp {
       });
       await platformSDK.init();
       platformSDK.gameLoadingStart();
+      if (!platformSDK.isAudioEnabled()) {
+        this.audio.setForceMuted(true);
+      }
       this._syncRewardedAdButton();
 
       this._setLoadProgress(12, 'Initializing WebGL renderer…');
@@ -160,14 +177,23 @@ class ZooTycoonApp {
       this.bindUI();
       this._initTutorial();
 
-      window.addEventListener('beforeunload', () => this.worldState.save());
-      window.addEventListener('pagehide', () => this.worldState.save());
+      window.addEventListener('beforeunload', () => {
+        this.worldState.save();
+        SafeStorage.flush();
+      });
+      window.addEventListener('pagehide', () => {
+        this.worldState.save();
+        SafeStorage.flush();
+      });
       document.addEventListener('visibilitychange', () => {
         this._pageHidden = Boolean(document.hidden);
         if (this._pageHidden) {
           this.worldState.save();
+          SafeStorage.flush();
+          this.audio.setForceMuted(true);
           platformSDK.gameplayStop();
         } else {
+          this.audio.setForceMuted(!platformSDK.isAudioEnabled() || this._adPaused);
           this.clock.getDelta(); // Drop background elapsed delta so sim never jumps on mobile resume
           platformSDK.gameplayStart();
         }
@@ -179,6 +205,11 @@ class ZooTycoonApp {
       if (loader) loader.classList.add('fade-out');
       platformSDK.gameLoadingFinished();
       platformSDK.gameplayStart();
+      this.telemetry.trackProgressionStarted(
+        this.worldState.isTier1Complete() ? 'south_zoo' : 'section_1',
+        this.worldState.isTier1Complete() ? 16 : 1,
+        'zoo'
+      );
 
       if (this.worldState.hasSavedProgress) {
         this.showToast(`💾 Loaded saved zoo! ${this.worldState.getUnlockedEnclosureCount()}/45 Enclosures • ${this.worldState.getUnlockedShopCount()}/10 Shops unlocked.`);
@@ -207,6 +238,7 @@ class ZooTycoonApp {
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this._contextLost = true;
+      this.telemetry.recordWebGLContextLoss();
       platformSDK.gameplayStop();
       this._showWebGLError('Graphics Context Paused', 'WebGL was interrupted by your device. Tap Reload Game if it does not resume automatically.');
     });
@@ -291,7 +323,7 @@ class ZooTycoonApp {
       if (this._ledgerOpen && this._ledgerTab === 'delivery') this.renderLedger();
     };
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
-    this.touchControls = new TouchControls(this.manager, this.camCtrl, this.audio);
+    this.touchControls = new TouchControls(this.manager, this.camCtrl, this.audio, platformSDK.getDeviceType());
     this._setLoadProgress(95, 'Optimizing shaders & shadows…');
     this.applySharpAnisotropy();
     await this._yieldFrame();
@@ -305,11 +337,12 @@ class ZooTycoonApp {
       tutCard.classList.add('hidden');
       return;
     }
-    const steps = this._isMobile
+    const useTouchCopy = this._isMobile || this._isTouch || this.deviceProfile.isTablet;
+    const steps = useTouchCopy
       ? [
           { title: 'Walk & Look', text: 'Drag the bottom-left joystick to move and swipe the screen to rotate the camera.' },
           { title: 'Serve & Collect Cash', text: 'Walk inside the open right side of Rabbit Meadow or Gift Shop to serve guests and collect green ₹500 bundles.' },
-          { title: 'Unlock More Zoo', text: 'Earn ₹75,000+ and visit locked enclosures or press L for the Business Ledger to expand.' },
+          { title: 'Unlock More Zoo', text: 'Earn ₹75,000+ and visit locked enclosures or tap MENU to open the Business Ledger and expand.' },
           { title: 'Money Car (₹5L)', text: 'Buy the Money Car at the Entry Car Shop to collect cash from every unlocked counter automatically!' }
         ]
       : [
@@ -333,6 +366,7 @@ class ZooTycoonApp {
     const finish = () => {
       SafeStorage.setItem('wildpark_tutorial_done_v1', '1');
       tutCard.classList.add('hidden');
+      this.telemetry.trackProgressionCompleted('tutorial', 0, 'onboarding');
       platformSDK.happyTime(0.4);
     };
     document.getElementById('btn-tut-skip')?.addEventListener('click', finish);
@@ -593,12 +627,13 @@ class ZooTycoonApp {
       if (e.target === backdrop) this.closeConfirmModal();
     });
 
-    // Keyboard interaction shortcuts: E = primary, B = secondary, L = ledger, Enter = confirm, Escape = close
+    // Keyboard interaction shortcuts: E = primary, B = secondary, L = ledger, Enter = confirm
+    // (Skip Esc on Playgama builds per requirement 1.5.2 — browsers reserve Esc to exit fullscreen.)
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
       if (this._confirmAction !== null || !backdrop.classList.contains('hidden')) {
-        if (k === 'escape') this.closeConfirmModal();
+        if (k === 'escape' && PLATFORM_ID !== 'playgama') this.closeConfirmModal();
         else if (k === 'enter' && !document.getElementById('confirm-ok').disabled) {
           const fn = this._confirmAction;
           this.closeConfirmModal();
@@ -608,7 +643,7 @@ class ZooTycoonApp {
       }
       if (k === 'l') {
         this.toggleLedger();
-      } else if (k === 'escape') {
+      } else if (k === 'escape' && PLATFORM_ID !== 'playgama') {
         this.toggleLedger();
       } else if (k === 'e' && this.activeZone?.primaryAction) {
         this.activeZone.primaryAction();
@@ -1396,6 +1431,9 @@ class ZooTycoonApp {
     const vPrice = getEnclosureViewingPrice(enc.id);
     const bal = this.worldState.cash;
     const canAfford = bal >= price;
+    if (!canAfford) {
+      this.telemetry.trackProgressionFailed('unlock_insufficient_funds', this.worldState.getUnlockedEnclosureCount(), 'enclosure', enc.id);
+    }
     this.openConfirmModal({
       title: `Unlock ${enc.name}?`,
       rows: [
@@ -1432,11 +1470,14 @@ class ZooTycoonApp {
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         if (!wasTier1Done && this.worldState.isTier1Complete()) {
+          this.telemetry.trackProgressionCompleted('section_1', 15, 'zoo');
+          this.telemetry.trackProgressionStarted('south_zoo', 16, 'zoo');
           this.showToast(`🎉 Section 1 Complete (15/15)! The red-line fence is OPEN — South Zoo unlocked!`);
         } else {
           this.showToast(`🎉 Unlocked ${enc.name}! Animals added & Viewing Counter open (${formatINR(vPrice)}/guest). Balance: ${formatINR(this.worldState.cash)}`);
         }
-        platformSDK.requestCommercialBreak();
+        this.telemetry.trackProgressionCompleted('enclosure_unlock', this.worldState.getUnlockedEnclosureCount(), 'enclosure', enc.id);
+        platformSDK.requestCommercialBreak('enclosure_unlocked');
       }
     });
   }
@@ -1469,7 +1510,8 @@ class ZooTycoonApp {
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🗺️ ${zInfo.name} opened! Gate sliding open & colors restoring...`);
-        platformSDK.requestCommercialBreak();
+        this.telemetry.trackProgressionCompleted('zone_unlock', this.worldState.unlockedZones.size, 'zone', gateDef.zoneId);
+        platformSDK.requestCommercialBreak('zone_unlocked');
       }
     });
   }
@@ -1504,7 +1546,8 @@ class ZooTycoonApp {
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         this.showToast(`🚂 ${tInfo.name} is now running & accepting ₹60 tickets!`);
-        platformSDK.requestCommercialBreak();
+        this.telemetry.trackProgressionCompleted('train_unlock', this.worldState.unlockedTrains.size, 'train', trainId);
+        platformSDK.requestCommercialBreak('train_unlocked');
       }
     });
   }
@@ -1548,12 +1591,15 @@ class ZooTycoonApp {
         this.lastPromptKey = '';
         if (this._ledgerOpen) this.renderLedger();
         if (!wasTier1Done && this.worldState.isTier1Complete()) {
+          this.telemetry.trackProgressionCompleted('section_1', 15, 'zoo');
+          this.telemetry.trackProgressionStarted('south_zoo', 16, 'zoo');
           this.showToast(`🎉 Section 1 Complete (15/15)! The red-line fence is OPEN — South Zoo unlocked!`);
         } else {
           const nextS = this.expansionBounds?.getNextLockedShop();
           this.showToast(`🏪 Unlocked ${shop.spec.name}!${nextS ? ` Next cordon moved to ${nextS.name}.` : ''} Balance: ${formatINR(this.worldState.cash)}`);
         }
-        platformSDK.requestCommercialBreak();
+        this.telemetry.trackProgressionCompleted('shop_unlock', this.worldState.getUnlockedShopCount(), 'shop', shop.spec.id);
+        platformSDK.requestCommercialBreak('shop_unlocked');
       }
     });
   }
@@ -1584,6 +1630,7 @@ class ZooTycoonApp {
     if (amt <= 0) return;
     this.manager.triggerAction('collect', 1.5, -77.7);
     this.audio.playCashCollect();
+    this.telemetry.trackFirstCollection();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
     this.showToast(`💵 Collected ${formatINR(amt)} in Zoo Entry Fees!`);
@@ -1596,6 +1643,7 @@ class ZooTycoonApp {
     const vis = this.viewingCounters.counters.get(enclosureId);
     this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
     this.audio.playCashCollect();
+    this.telemetry.trackFirstCollection();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
     this.showToast(`💵 Collected ${formatINR(amt)} from ${cState?.counterName || 'Counter'}!`);
@@ -1813,7 +1861,9 @@ class ZooTycoonApp {
     requestAnimationFrame(() => this.animate());
     if (this._pageHidden || this._contextLost || this._adPaused) return; // Pause simulation & rendering while backgrounded, ad-paused, or WebGL context paused
 
-    const rawDt = Math.min(0.05, this.clock.getDelta());
+    const unclampedDt = this.clock.getDelta();
+    this.telemetry.recordFrame(unclampedDt);
+    const rawDt = Math.min(0.05, unclampedDt);
     this._rewardCheckTimer += rawDt;
     if (this._rewardCheckTimer >= 2.5) {
       this._rewardCheckTimer = 0;
@@ -1957,4 +2007,9 @@ class ZooTycoonApp {
   }
 }
 
-new ZooTycoonApp();
+// Mandatory Playgama Plain JS startup order: initialize Bridge & preload Bridge Storage FIRST
+// before creating ZooTycoonApp (WorldState, renderer, assets, or loading screen).
+(async () => {
+  await platformSDK.init();
+  new ZooTycoonApp();
+})();

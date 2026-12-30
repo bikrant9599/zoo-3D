@@ -1,0 +1,21 @@
+{
+  "advertisement": {
+    "minimumDelayBetweenInterstitial": 60,
+    "interstitial": {
+      "placements": [
+        { "id": "enclosure_unlocked" },
+        { "id": "shop_unlocked" },
+        { "id": "zone_unlocked" },
+        { "id": "train_unlocked" }
+      ]
+    },
+    "rewarded": {
+      "placements": [
+        { "id": "bonus_cash" }
+      ]
+    }
+  },
+  "device": {
+    "supportedOrientations": ["landscape", "portrait"]
+  }
+}
