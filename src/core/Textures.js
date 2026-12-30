@@ -79,6 +79,29 @@ export function createTextureLibrary() {
 
     textures.pathColor = makeTexture(c, 1, 1, true);
     textures.pathBump = makeTexture(b, 1, 1, false);
+
+    // Derive physical roughness & crevice AO maps from flagstone layout
+    const [pr, prctx] = makeCanvas(256, 256);
+    const [pa, pactx] = makeCanvas(256, 256);
+    prctx.drawImage(b, 0, 0);
+    prctx.fillStyle = 'rgba(255,255,255,0.65)';
+    prctx.fillRect(0, 0, 256, 256);
+    // Bright stones -> smoother worn surface (lower roughness ~0.68), dark joints -> rough (1.0)
+    prctx.globalCompositeOperation = 'difference';
+    prctx.drawImage(b, 0, 0);
+    prctx.globalCompositeOperation = 'source-over';
+    prctx.fillStyle = 'rgba(175,175,175,0.38)';
+    prctx.fillRect(0, 0, 256, 256);
+
+    pactx.fillStyle = '#5a5a5a';
+    pactx.fillRect(0, 0, 256, 256);
+    pactx.globalAlpha = 0.85;
+    pactx.drawImage(b, 0, 0);
+    pactx.globalAlpha = 1.0;
+
+    textures.pathRoughness = makeTexture(pr, 1, 1, false);
+    textures.pathAO = makeTexture(pa, 1, 1, false);
+    textures.pathAO.channel = 0; // Three.js r151+ reads aoMap from channel 1 by default; use primary UV (0)!
   }
 
   // 2. Concrete Enclosure Wall Texture
@@ -234,6 +257,34 @@ export function createTextureLibrary() {
 
     textures.terrainDetail = makeTexture(c, 36, 36, true);
     textures.terrainBump = makeTexture(b, 36, 36, false);
+
+    // Derive physical terrain roughness (matte grass & damp earth variation) + subtle AO + displacement
+    const [tr, trctx] = makeCanvas(256, 256);
+    trctx.fillStyle = '#e0e0e0'; // High base roughness (~0.88) so grass never looks plastic!
+    trctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 90; i++) {
+      const x = gRand() * 256;
+      const y = gRand() * 256;
+      const rad = 10 + gRand() * 24;
+      const rg = trctx.createRadialGradient(x, y, 2, x, y, rad);
+      rg.addColorStop(0, gRand() < 0.5 ? 'rgba(195,195,195,0.36)' : 'rgba(250,250,250,0.42)');
+      rg.addColorStop(1, 'rgba(224,224,224,0)');
+      trctx.fillStyle = rg;
+      trctx.beginPath();
+      trctx.arc(x, y, rad, 0, Math.PI * 2);
+      trctx.fill();
+    }
+    const [ta, tactx] = makeCanvas(256, 256);
+    tactx.fillStyle = '#f2f2f2';
+    tactx.fillRect(0, 0, 256, 256);
+    tactx.globalAlpha = 0.28;
+    tactx.drawImage(b, 0, 0, 256, 256);
+    tactx.globalAlpha = 1.0;
+
+    textures.terrainRoughness = makeTexture(tr, 36, 36, false);
+    textures.terrainAO = makeTexture(ta, 36, 36, false);
+    textures.terrainAO.channel = 0;
+    textures.terrainDisplacement = textures.terrainBump;
   }
 
   // 5. Asphalt Parking Lot Texture
@@ -294,6 +345,12 @@ export function createTextureLibrary() {
       ctx.fillRect(Math.random() * 128, Math.random() * 256, 2 + Math.random() * 3, 14 + Math.random() * 35);
     }
     textures.bark = makeTexture(c, 2, 2, true);
+    // Roughness map for bark (deep fissures rougher than sunlit ridge bark)
+    const [br, brctx] = makeCanvas(64, 128);
+    brctx.drawImage(c, 0, 0, 64, 128);
+    brctx.fillStyle = 'rgba(218,218,218,0.68)';
+    brctx.fillRect(0, 0, 64, 128);
+    textures.barkRoughness = makeTexture(br, 2, 2, false);
   }
 
   // 9. Animal Coats (Zebra Stripes, Giraffe Spots, Tiger Stripes, Elephant Skin, Deer Fur)

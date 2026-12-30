@@ -82,8 +82,11 @@ export class ZooArchitecture {
     const pathMat = new THREE.MeshStandardMaterial({
       map: this.textures.pathColor,
       bumpMap: this.textures.pathBump,
-      bumpScale: 0.04,
-      roughness: 0.86,
+      bumpScale: 0.048,
+      roughnessMap: this.textures.pathRoughness || null,
+      aoMap: this.textures.pathAO || null,
+      aoMapIntensity: 0.34,
+      roughness: this.textures.pathRoughness ? 1.0 : 0.86,
       metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -1,

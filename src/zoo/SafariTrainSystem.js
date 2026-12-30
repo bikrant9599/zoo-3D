@@ -228,23 +228,27 @@ export class SafariTrainSystem {
     this._tmpFront = {};
     this._tmpRear = {};
 
-    // Shared high-craft railway livery materials (polished metallic finish for realistic daylight reflections!)
+    // Shared high-craft railway livery materials (clearcoat lacquer & metallic finish for realistic daylight reflections!)
     this.mats = {
-      emerald: new THREE.MeshStandardMaterial({ color: '#1b4b36', roughness: 0.34, metalness: 0.36 }),
-      emeraldDark: new THREE.MeshStandardMaterial({ color: '#113022', roughness: 0.4, metalness: 0.42 }),
-      cream: new THREE.MeshStandardMaterial({ color: '#efe5cd', roughness: 0.46, metalness: 0.08 }),
+      emerald: new THREE.MeshPhysicalMaterial({ color: '#1b4b36', roughness: 0.28, metalness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 1.2 }),
+      emeraldDark: new THREE.MeshPhysicalMaterial({ color: '#113022', roughness: 0.34, metalness: 0.38, clearcoat: 0.85, clearcoatRoughness: 0.14, envMapIntensity: 1.15 }),
+      cream: new THREE.MeshPhysicalMaterial({ color: '#efe5cd', roughness: 0.38, metalness: 0.06, clearcoat: 0.55, clearcoatRoughness: 0.22, envMapIntensity: 1.05 }),
       mahogany: new THREE.MeshStandardMaterial({ map: this.textures.wood, color: '#6b3e24', roughness: 0.68 }),
-      brass: new THREE.MeshStandardMaterial({ color: '#d4a23e', roughness: 0.24, metalness: 0.88 }),
+      brass: new THREE.MeshStandardMaterial({ color: '#d4a23e', roughness: 0.22, metalness: 0.88 }),
       iron: new THREE.MeshStandardMaterial({ color: '#22262b', roughness: 0.48, metalness: 0.78 }),
       wheelRim: new THREE.MeshStandardMaterial({ color: '#c4cdd4', roughness: 0.22, metalness: 0.92 }),
       hubRed: new THREE.MeshStandardMaterial({ color: '#9c2c24', roughness: 0.4, metalness: 0.35 }),
       tailLight: new THREE.MeshStandardMaterial({ color: '#991b1b', emissive: '#ef4444', emissiveIntensity: 1.35, roughness: 0.2 }),
-      glass: new THREE.MeshStandardMaterial({
+      glass: new THREE.MeshPhysicalMaterial({
         color: '#a8d5e5',
         transparent: true,
-        opacity: 0.36,
-        roughness: 0.08,
-        metalness: 0.12
+        opacity: 0.34,
+        roughness: 0.05,
+        metalness: 0.1,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        reflectivity: 0.9,
+        envMapIntensity: 1.45
       }),
       cushion: new THREE.MeshStandardMaterial({ color: '#7d3a2c', roughness: 0.82 }),
       rubber: new THREE.MeshStandardMaterial({ color: '#1c1e21', roughness: 0.9 }),

@@ -537,12 +537,12 @@ export class DeliveryVanSystem {
     car.add(bodyPivot);
     this.vanBodyPivot = bodyPivot;
 
-    // Non-darkening bright automotive enamel materials (prevents dark-grey reflection bug without IBL envMap!)
-    const pearlWhite = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.28, metalness: 0.05 });
-    const emeraldBody = new THREE.MeshStandardMaterial({ color: '#0a6e4e', roughness: 0.3, metalness: 0.08 });
-    const goldAccent = new THREE.MeshStandardMaterial({ color: '#f5b942', roughness: 0.26, metalness: 0.28 });
-    const darkTrim = new THREE.MeshStandardMaterial({ color: '#1b222a', roughness: 0.72, metalness: 0.06 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#162c42', roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.78 });
+    // Physically based automotive clear-coat paint & glass (reflects HDRI daylight sky naturally!)
+    const pearlWhite = new THREE.MeshPhysicalMaterial({ color: '#f8fafc', roughness: 0.24, metalness: 0.06, clearcoat: 0.9, clearcoatRoughness: 0.1, envMapIntensity: 1.15 });
+    const emeraldBody = new THREE.MeshPhysicalMaterial({ color: '#0a6e4e', roughness: 0.26, metalness: 0.1, clearcoat: 0.95, clearcoatRoughness: 0.1, envMapIntensity: 1.2 });
+    const goldAccent = new THREE.MeshPhysicalMaterial({ color: '#f5b942', roughness: 0.22, metalness: 0.35, clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 1.25 });
+    const darkTrim = new THREE.MeshStandardMaterial({ color: '#1b222a', roughness: 0.76, metalness: 0.05 });
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: '#18334c', roughness: 0.06, metalness: 0.22, clearcoat: 1.0, clearcoatRoughness: 0.04, reflectivity: 0.92, envMapIntensity: 1.45, transparent: true, opacity: 0.76 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.24, metalness: 0.22 });
     const rubberMat = new THREE.MeshStandardMaterial({ color: '#181b1f', roughness: 0.92, metalness: 0.02 });
     const headlightMat = new THREE.MeshStandardMaterial({ color: '#fffef5', emissive: '#fef3c7', emissiveIntensity: 0.95, roughness: 0.12 });

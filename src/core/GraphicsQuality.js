@@ -14,7 +14,10 @@ export const QUALITY_PRESETS = {
     minDprCap: 0.75,
     shadowInterval: 8,
     shadowsEnabled: true,
-    shadowSize: 1024
+    shadowSize: 1024,
+    usePostFX: false,
+    envIntensity: 0.45,
+    particleScale: 0.3
   },
   medium: {
     id: 'medium',
@@ -23,7 +26,10 @@ export const QUALITY_PRESETS = {
     minDprCap: 1.0,
     shadowInterval: 4,
     shadowsEnabled: true,
-    shadowSize: 1024
+    shadowSize: 1024,
+    usePostFX: false,
+    envIntensity: 0.62,
+    particleScale: 0.6
   },
   high: {
     id: 'high',
@@ -32,7 +38,10 @@ export const QUALITY_PRESETS = {
     minDprCap: 1.15,
     shadowInterval: 3,
     shadowsEnabled: true,
-    shadowSize: 1536
+    shadowSize: 1536,
+    usePostFX: true,
+    envIntensity: 0.78,
+    particleScale: 1.0
   }
 };
 

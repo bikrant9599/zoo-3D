@@ -5,8 +5,10 @@ import { AudioSystem } from './core/AudioSystem.js';
 import { CollisionWorld } from './core/CollisionWorld.js';
 import { createTextureLibrary } from './core/Textures.js';
 import { EnvironmentSystem } from './environment/TerrainAndSky.js';
+import { AtmosphereSystem } from './environment/AtmosphereSystem.js';
 import { VegetationSystem } from './environment/Vegetation.js';
 import { WildBirdSystem } from './environment/WildBirdSystem.js';
+import { PostFXPipeline } from './core/PostFX.js';
 import { ZooArchitecture } from './zoo/ZooArchitecture.js';
 import { EnclosureSystem } from './zoo/Enclosures.js';
 import { ViewingCounterSystem } from './zoo/ViewingCounters.js';
@@ -266,6 +268,11 @@ class ZooTycoonApp {
     this.envSystem = new EnvironmentSystem(this.scene, this.textures, {
       shadowSize: this.qualityMgr.getPreset().shadowSize
     });
+    const qPreset = this.qualityMgr.getPreset();
+    this.atmosphere = new AtmosphereSystem(this.renderer, this.scene, this.envSystem._sunNorm, {
+      particleScale: qPreset.particleScale ?? 1.0,
+      envIntensity: qPreset.envIntensity ?? 0.72
+    });
     await this._yieldFrame();
 
     this._setLoadProgress(46, 'Constructing roads, gates & enclosures…');
@@ -317,8 +324,11 @@ class ZooTycoonApp {
     };
     this.camCtrl = new ManagementCamera(this.camera, this.canvas, this.manager);
     this.touchControls = new TouchControls(this.manager, this.camCtrl, this.audio, platformSDK.getDeviceType());
-    this._setLoadProgress(95, 'Optimizing shaders & shadows…');
+    this._setLoadProgress(95, 'Optimizing shaders, reflections & grading…');
     this.applySharpAnisotropy();
+    const probeTex = this.atmosphere?.captureLocalReflectionProbe();
+    if (probeTex) this.envSystem.setWaterReflectionProbe(probeTex);
+    this.postFX = new PostFXPipeline(this.renderer, this.scene, this.camera, this.qualityMgr.getPreset().usePostFX);
     await this._yieldFrame();
   }
 
@@ -652,6 +662,7 @@ class ZooTycoonApp {
       this.camera.updateProjectionMatrix();
       this.renderer.setPixelRatio(this._dpr);
       this.renderer.setSize(w, h);
+      this.postFX?.setSize(w, h, this._dpr);
     };
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', () => setTimeout(handleResize, 160));
@@ -668,6 +679,11 @@ class ZooTycoonApp {
         this._maxDpr = this.qualityMgr.maxDpr;
         this._minDpr = this.qualityMgr.minDpr;
         this._shadowInterval = this.qualityMgr.shadowInterval;
+        this.postFX?.setEnabled(Boolean(preset.usePostFX));
+        this.atmosphere?.setEnvironmentIntensity(preset.envIntensity ?? 0.62);
+        const w = Math.max(1, window.visualViewport?.width || window.innerWidth);
+        const h = Math.max(1, window.visualViewport?.height || window.innerHeight);
+        this.postFX?.setSize(w, h, this._dpr);
         qualityBtn.textContent = labelFor(preset.id);
         this.showToast(`🎮 Graphics quality set to ${preset.label}`);
       });
@@ -2009,6 +2025,7 @@ class ZooTycoonApp {
 
     this.worldState.advanceTime(rawDt, rabbitCount);
     this.envSystem.update(rawDt, this.worldState.timeOfDay);
+    this.atmosphere?.update(rawDt, this.deliverySystem);
     this.vegSystem.update(rawDt);
     this.wildBirdSystem?.update(rawDt, this.manager, this.audio);
     updateZoneColorTransitions(rawDt, this.worldState, false);
@@ -2139,9 +2156,16 @@ class ZooTycoonApp {
     }
     if (this.qualityMgr.tick(rawDt, this.renderer)) {
       this._dpr = this.qualityMgr.dpr;
+      const w = Math.max(1, window.visualViewport?.width || window.innerWidth);
+      const h = Math.max(1, window.visualViewport?.height || window.innerHeight);
+      this.postFX?.setSize(w, h, this._dpr);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.postFX) {
+      this.postFX.render(rawDt, this._inTitleScreen);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }
 

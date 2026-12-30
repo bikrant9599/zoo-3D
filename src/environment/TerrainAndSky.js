@@ -106,8 +106,14 @@ export class EnvironmentSystem {
       map: this.textures.terrainDetail,
       bumpMap: this.textures.terrainBump || this.textures.terrainDetail,
       bumpScale: 0.06,
+      displacementMap: this.textures.terrainDisplacement || null,
+      displacementScale: this.textures.terrainDisplacement ? 0.14 : 0,
+      displacementBias: this.textures.terrainDisplacement ? -0.07 : 0,
+      roughnessMap: this.textures.terrainRoughness || null,
+      aoMap: this.textures.terrainAO || null,
+      aoMapIntensity: 0.36,
       vertexColors: true,
-      roughness: 0.92,
+      roughness: this.textures.terrainRoughness ? 1.0 : 0.92,
       metalness: 0.02
     });
     applyWorldZoneGrayscale(mat, 'terrain');
@@ -128,8 +134,10 @@ export class EnvironmentSystem {
         uShallowColor: { value: new THREE.Color(shallowHex) },
         uDeepColor: { value: new THREE.Color(deepHex) },
         uNormalMap: { value: this.textures.waterNormal },
-        uFogColor: { value: new THREE.Color('#c8dff0') },
-        uFogDensity: { value: 0.0022 },
+        uEnvCube: { value: null },
+        uHasEnv: { value: 0.0 },
+        uFogColor: { value: new THREE.Color('#c9e2f5') },
+        uFogDensity: { value: 0.00142 },
         uRevealDiscs: ZONE_UNIFORMS.uRevealDiscs,
         uNorthBays: ZONE_UNIFORMS.uNorthBays,
         uTier1Done: ZONE_UNIFORMS.uTier1Done
@@ -156,6 +164,8 @@ export class EnvironmentSystem {
         uniform vec3 uShallowColor;
         uniform vec3 uDeepColor;
         uniform sampler2D uNormalMap;
+        uniform samplerCube uEnvCube;
+        uniform float uHasEnv;
         uniform vec3 uFogColor;
         uniform float uFogDensity;
         ${REVEAL_GLSL_FUNC}
@@ -176,7 +186,13 @@ export class EnvironmentSystem {
 
           float radial = length(vUv - vec2(0.5)) * 2.0;
           vec3 baseWater = mix(uDeepColor, uShallowColor, clamp(radial * 0.85, 0.0, 1.0));
-          vec3 col = mix(baseWater, uSkyColor * 0.95, fresnel * 0.72);
+          vec3 reflCol = uSkyColor * 0.95;
+          if (uHasEnv > 0.5) {
+            vec3 rDir = reflect(-viewDir, normal);
+            rDir.y = abs(rDir.y) + 0.06;
+            reflCol = mix(reflCol, textureCube(uEnvCube, rDir).rgb, 0.72);
+          }
+          vec3 col = mix(baseWater, reflCol, fresnel * 0.78);
 
           // Sun specular sparkle
           vec3 halfVec = normalize(uSunDir + viewDir);
@@ -335,14 +351,22 @@ export class EnvironmentSystem {
     this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
 
-    this.scene.fog = new THREE.FogExp2('#c3dff4', 0.00155);
+    this.scene.fog = new THREE.FogExp2('#c9e2f5', 0.00142);
 
     for (const mat of [this.lakeWaterMat, this.wallowWaterMat]) {
       mat.uniforms.uSunDir.value.copy(this._sunNorm);
       mat.uniforms.uSunColor.value.set('#fff5df');
-      mat.uniforms.uSkyColor.value.set('#c3dff4');
-      mat.uniforms.uFogColor.value.set('#c3dff4');
+      mat.uniforms.uSkyColor.value.set('#c9e2f5');
+      mat.uniforms.uFogColor.value.set('#c9e2f5');
       mat.uniforms.uFogDensity.value = this.scene.fog.density;
+    }
+  }
+
+  setWaterReflectionProbe(cubeTex) {
+    if (!cubeTex) return;
+    for (const mat of [this.lakeWaterMat, this.wallowWaterMat]) {
+      mat.uniforms.uEnvCube.value = cubeTex;
+      mat.uniforms.uHasEnv.value = 1.0;
     }
   }
 

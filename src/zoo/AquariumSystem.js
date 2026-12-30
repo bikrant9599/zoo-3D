@@ -63,9 +63,13 @@ export class AquariumSystem {
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: '#bfefff',
       transparent: true,
-      opacity: 0.22,
-      roughness: 0.08,
-      metalness: 0.05,
+      opacity: 0.24,
+      roughness: 0.06,
+      metalness: 0.06,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      reflectivity: 0.92,
+      envMapIntensity: 1.45,
       side: THREE.DoubleSide,
       depthWrite: false
     });
