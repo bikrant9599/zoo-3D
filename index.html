@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>WildPark Tycoon – 3D Zoo Simulator | Created by Bikrant</title>
+  <title>WildPark Tycoon - 3D Zoo Simulator | Created by Bikrant</title>
   <meta name="description" content="Play WildPark Tycoon, a 3D zoo simulation and management game created and developed by Bikrant (Software Developer, Delhi NCR, India). Build your zoo, unlock animals, welcome visitors, operate sightseeing trains, and expand your wildlife park." />
   <meta name="author" content="Bikrant" />
   <meta name="creator" content="Bikrant" />
@@ -21,19 +21,19 @@
 
   <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="WildPark Tycoon – 3D Zoo Simulator" />
-  <meta property="og:title" content="WildPark Tycoon – 3D Zoo Simulator | Created by Bikrant" />
+  <meta property="og:site_name" content="WildPark Tycoon - 3D Zoo Simulator" />
+  <meta property="og:title" content="WildPark Tycoon - 3D Zoo Simulator | Created by Bikrant" />
   <meta property="og:description" content="A 3D zoo simulation and management game created and developed by Bikrant, a Software Developer based in Delhi NCR, India." />
   <meta property="og:url" content="https://zoo-3-d.vercel.app/" />
   <meta property="og:image" content="https://zoo-3-d.vercel.app/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="WildPark Tycoon – 3D Zoo Simulator, created and developed by Bikrant" />
+  <meta property="og:image:alt" content="WildPark Tycoon - 3D Zoo Simulator, created and developed by Bikrant" />
   <meta property="og:locale" content="en_IN" />
 
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="WildPark Tycoon – 3D Zoo Simulator | Created by Bikrant" />
+  <meta name="twitter:title" content="WildPark Tycoon - 3D Zoo Simulator | Created by Bikrant" />
   <meta name="twitter:description" content="Build your zoo, unlock animals, manage attractions, welcome visitors, and operate sightseeing trains. Created and developed by Bikrant." />
   <meta name="twitter:image" content="https://zoo-3-d.vercel.app/og-image.png" />
   <meta name="twitter:image:alt" content="WildPark Tycoon – 3D Zoo Simulator, created and developed by Bikrant" />
@@ -176,15 +176,27 @@
         <button id="btn-rewarded-ad" class="icon-btn reward-ad-btn hidden" type="button" title="Watch an ad for ₹25,000" aria-label="Watch an ad for ₹25,000">Watch Ad: +₹25K</button>
         <button id="btn-ledger-mobile" class="icon-btn touch-only-btn" title="Open Zoo Menu">MENU</button>
         <button id="btn-quality-toggle" class="icon-btn quality-btn" title="Graphics Quality (High / Medium / Low)">HD</button>
-        <button id="btn-view-toggle" class="icon-btn" title="Switch Third-Person / Aerial View (V)">🎥</button>
-        <button id="btn-audio-toggle" class="icon-btn" title="Mute / Unmute Sounds">🔊</button>
+        <button id="btn-view-toggle" class="icon-btn" title="Switch Third-Person / Aerial View (V)" aria-label="Toggle camera view"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
+        <button id="btn-audio-toggle" class="icon-btn" title="Mute / Unmute Sounds" aria-label="Toggle sound"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>
       </div>
     </header>
+
+    <!-- Compact Next-Goal Objective Pill (guides new players clearly!) -->
+    <div id="objective-pill" class="hidden" aria-live="polite">
+      <div class="obj-top">
+        <span class="obj-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></span>
+        <span id="obj-label">Next: Collect cash</span>
+      </div>
+      <div class="obj-track"><div id="obj-fill" class="obj-fill" style="width: 0%"></div></div>
+    </div>
+
+    <!-- Screen-projected floating cash & unlock feedback layer -->
+    <div id="fx-layer" aria-hidden="true"></div>
 
     <!-- Top-Up Notification Bar when Money Collector reaches ₹2,00,000 ("MONEY COLLECTOR FULL!") -->
     <div id="car-full-banner" class="hidden" role="status">
       <div class="car-full-info">
-        <span id="car-full-text">🚗 MONEY COLLECTOR FULL! (₹2,00,000 / ₹2,00,000)</span>
+        <span id="car-full-text">MONEY COLLECTOR FULL! (₹2,00,000 / ₹2,00,000)</span>
         <small id="car-full-sub">Current Location: Car Shop Bay</small>
       </div>
       <button id="btn-car-full-collect" class="car-full-btn" type="button">CALL VEHICLE</button>
@@ -216,7 +228,7 @@
           <h3>Zoo Business Ledger</h3>
           <p class="ledger-sub">Walk physically to counters to unlock or collect cash</p>
         </div>
-        <button id="btn-ledger-close" class="icon-btn">✕</button>
+        <button id="btn-ledger-close" class="icon-btn" aria-label="Close menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="ledger-summary" id="ledger-summary"></div>
       <div class="ledger-tabs">
@@ -262,8 +274,8 @@
 
     <!-- Non-blocking landscape recommendation banner on narrow portrait phones -->
     <div id="rotate-hint" class="hidden">
-      <span>📱 Rotate for landscape view</span>
-      <button id="btn-rotate-dismiss" class="icon-btn" type="button" aria-label="Dismiss">✕</button>
+      <span class="rotate-text"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M21 12a9 9 0 0 0-3-6.7"/></svg> Rotate for landscape view</span>
+      <button id="btn-rotate-dismiss" class="icon-btn" type="button" aria-label="Dismiss"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
 
     <!-- Floating Action Feedback Toasts -->
@@ -279,6 +291,19 @@
       <div class="tut-text" id="tut-text">Use WASD or the joystick to walk around. Drag to rotate the camera.</div>
       <div class="tut-actions">
         <button id="btn-tut-next" class="act-btn tut-next" type="button">Next</button>
+      </div>
+    </div>
+
+    <!-- Live Title + PLAY Overlay floating over the sunlit animated 3D starter zoo -->
+    <div id="title-overlay" class="hidden" role="dialog" aria-label="WildPark Tycoon Title Screen">
+      <div class="title-stack">
+        <span class="title-kicker">3D ZOO TYCOON</span>
+        <h1 class="title-wordmark">WildPark Tycoon</h1>
+        <p class="title-tagline">Build enclosures, welcome guests, and run your wildlife park.</p>
+        <button id="btn-play-game" class="title-play-btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span>PLAY</span>
+        </button>
       </div>
     </div>
 
@@ -308,7 +333,7 @@
 
   <noscript>
     <main style="max-width:760px;margin:2rem auto;padding:1.5rem;font-family:Inter,system-ui,sans-serif;color:#f3f6f9;background:#0d151b;line-height:1.6;">
-      <h1>WildPark Tycoon – 3D Zoo Simulator</h1>
+      <h1>WildPark Tycoon - 3D Zoo Simulator</h1>
       <p><strong>Created and Developed by Bikrant</strong>, a Software Developer based in Delhi NCR, India.</p>
       <p>A 3D zoo simulation and management game where players build their zoo, unlock animals, manage attractions, welcome visitors, operate sightseeing trains and expand their wildlife park.</p>
       <p>Enable JavaScript to play the 3D simulator, or visit:</p>

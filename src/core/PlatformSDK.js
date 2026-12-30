@@ -4,7 +4,7 @@
 
 import { SafeStorage } from './SafeStorage.js';
 
-export const GAME_VERSION = '1.0.0';
+export const GAME_VERSION = '1.1.0';
 
 const RAW_PLATFORM =
   (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PLATFORM) || 'web';

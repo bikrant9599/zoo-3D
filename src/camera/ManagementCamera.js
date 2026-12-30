@@ -63,6 +63,19 @@ export class ManagementCamera {
     this.desiredYaw = Math.atan2(offset.x, offset.z);
   }
 
+  startShowcase(centerX = 16, centerZ = -63) {
+    this.mode = 'showcase';
+    this.desiredTarget.set(centerX, 2.2, centerZ);
+    this.target.copy(this.desiredTarget);
+    this.desiredDistance = 24;
+    this.distance = 24;
+    this.desiredPitch = 0.43;
+    this.pitch = 0.43;
+    this.desiredYaw = 0.55;
+    this.yaw = 0.55;
+    this.applyCameraTransform();
+  }
+
   returnToPlayer() {
     this.mode = 'follow';
     this.desiredDistance = 10.5;
@@ -154,6 +167,12 @@ export class ManagementCamera {
     if (this.keys.has('q')) this.desiredYaw += 1.45 * dt;
     if (this.keys.has('e') && !this.interactLock) {
       // Note: E is used for interaction; camera rotation uses drag or Q/C
+    }
+
+    // Gentle live orbit around sunny starter zoo while on the Title + PLAY screen
+    if (this.mode === 'showcase') {
+      this.desiredYaw += 0.14 * dt;
+      this.desiredPitch = 0.42 + Math.sin(performance.now() * 0.0004) * 0.05;
     }
 
     // If player walks while in aerial overview, smoothly zoom back behind the Zoo Manager!

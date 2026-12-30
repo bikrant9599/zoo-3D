@@ -25,6 +25,8 @@ import { SafeStorage } from './core/SafeStorage.js';
 import { platformSDK, PLATFORM_ID } from './core/PlatformSDK.js';
 import { Telemetry } from './core/Telemetry.js';
 import { GraphicsQualityManager } from './core/GraphicsQuality.js';
+import { ICONS, stripLeadingEmoji } from './ui/Icons.js';
+import { GameJuice } from './ui/GameJuice.js';
 import { ANIMAL_SPECS } from './data/AnimalCatalog.js';
 import { ENCLOSURE_SPECS } from './zoo/ZooLayout.js';
 import { ExpansionBoundarySystem, EXPANSION_GATES } from './zoo/ExpansionBoundarySystem.js';
@@ -73,6 +75,8 @@ class ZooTycoonApp {
     this._pageHidden = false;
     this._contextLost = false;
     this._adPaused = false;
+    this._inTitleScreen = true;
+    this._objRefreshTimer = 0;
     this._rewardCheckTimer = 0;
     this._fpsAccum = 0;
     this._fpsFrames = 0;
@@ -135,7 +139,7 @@ class ZooTycoonApp {
         onAudioChange: (isEnabled) => {
           this.audio.setForceMuted(!isEnabled);
           const audioBtn = document.getElementById('btn-audio-toggle');
-          if (audioBtn) audioBtn.textContent = (!isEnabled || this.audio.muted) ? '🔇' : '🔊';
+          if (audioBtn) audioBtn.innerHTML = (!isEnabled || this.audio.muted) ? ICONS.volumeOff : ICONS.volumeOn;
         },
         onReady: () => {
           this._syncRewardedAdButton();
@@ -174,8 +178,9 @@ class ZooTycoonApp {
       await this._yieldFrame();
 
       await this.buildWorld();
+      this.juice = new GameJuice(this.scene, this.camera);
       this.bindUI();
-      this._initTutorial();
+      this._showTitleScreen();
 
       window.addEventListener('beforeunload', () => {
         this.worldState.save();
@@ -204,18 +209,6 @@ class ZooTycoonApp {
       const loader = document.getElementById('loading-screen');
       if (loader) loader.classList.add('fade-out');
       platformSDK.gameLoadingFinished();
-      platformSDK.gameplayStart();
-      this.telemetry.trackProgressionStarted(
-        this.worldState.isTier1Complete() ? 'south_zoo' : 'section_1',
-        this.worldState.isTier1Complete() ? 16 : 1,
-        'zoo'
-      );
-
-      if (this.worldState.hasSavedProgress) {
-        this.showToast(`💾 Loaded saved zoo! ${this.worldState.getUnlockedEnclosureCount()}/45 Enclosures • ${this.worldState.getUnlockedShopCount()}/10 Shops unlocked.`);
-      } else {
-        this.showToast('🐰 Start small: Rabbit Meadow (₹300/guest) & Gift Shop are open! Collect cash to unlock more enclosures & shops.');
-      }
       this.animate();
     } catch (err) {
       console.error('WildPark Tycoon boot error:', err);
@@ -327,6 +320,128 @@ class ZooTycoonApp {
     this._setLoadProgress(95, 'Optimizing shaders & shadows…');
     this.applySharpAnisotropy();
     await this._yieldFrame();
+  }
+
+  _showTitleScreen() {
+    this._inTitleScreen = true;
+    document.body.classList.add('on-title');
+    this.camCtrl?.startShowcase(16, -63);
+    const overlay = document.getElementById('title-overlay');
+    const playBtn = document.getElementById('btn-play-game');
+    if (!overlay || !playBtn) {
+      this._startActiveGameplay();
+      return;
+    }
+    overlay.classList.remove('hidden');
+    const start = () => {
+      if (!this._inTitleScreen) return;
+      this.audio.resume();
+      this._startActiveGameplay();
+    };
+    playBtn.addEventListener('click', start, { once: true });
+    window.addEventListener('keydown', (e) => {
+      if (!this._inTitleScreen) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        start();
+      }
+    }, { once: true });
+  }
+
+  _startActiveGameplay() {
+    this._inTitleScreen = false;
+    document.body.classList.remove('on-title');
+    document.getElementById('title-overlay')?.classList.add('hidden');
+    document.getElementById('objective-pill')?.classList.remove('hidden');
+    this.camCtrl?.returnToPlayer();
+    this.clock.getDelta();
+    this.telemetry.resetWindow();
+    platformSDK.gameplayStart();
+    this.telemetry.trackProgressionStarted(
+      this.worldState.isTier1Complete() ? 'south_zoo' : 'section_1',
+      this.worldState.isTier1Complete() ? 16 : 1,
+      'zoo'
+    );
+    this._initTutorial();
+    this._updateObjectiveGuide();
+    if (this.worldState.hasSavedProgress) {
+      this.showToast(`Loaded saved zoo: ${this.worldState.getUnlockedEnclosureCount()}/45 Enclosures, ${this.worldState.getUnlockedShopCount()}/10 Shops unlocked.`);
+    } else {
+      this.showToast('Start at Rabbit Meadow (₹300/guest) and Gift Shop. Collect cash to unlock more of the zoo.');
+    }
+  }
+
+  _updateObjectiveGuide() {
+    const labelEl = document.getElementById('obj-label');
+    const fillEl = document.getElementById('obj-fill');
+    if (!labelEl || !fillEl || this._inTitleScreen) return;
+
+    // 1. Prioritize any counter with meaningful uncollected cash waiting (instant gratifying loop!)
+    let bestCashTarget = null;
+    let bestCash = 0;
+    const considerCash = (amount, x, z, label) => {
+      if (amount > bestCash) {
+        bestCash = amount;
+        bestCashTarget = { x, z, amount, label };
+      }
+    };
+    considerCash(this.worldState.ticketCounterCash, 1.5, -77.7, 'Entry Counter');
+    for (const [id, c] of Object.entries(this.worldState.enclosureCounters)) {
+      const vis = this.viewingCounters.counters.get(id);
+      if (vis) considerCash(c.cash || 0, vis.vc.managerCollectPos.x, vis.vc.managerCollectPos.z, c.counterName || 'Counter');
+    }
+    for (const shop of this.shopSystem.shops) {
+      const s = this.worldState.shopCounters[shop.spec.id];
+      if (s) considerCash(s.cash || 0, shop.collectSpot.x, shop.collectSpot.z, s.name || 'Shop');
+    }
+    if (bestCash >= 900 && bestCashTarget) {
+      labelEl.textContent = `Collect ${formatINR(bestCashTarget.amount)} at ${bestCashTarget.label}`;
+      fillEl.style.width = '100%';
+      this.juice?.setBeaconTarget({ x: bestCashTarget.x, z: bestCashTarget.z });
+      return;
+    }
+
+    // 2. Otherwise guide to the cheapest accessible locked enclosure or shop!
+    const tier1Done = this.worldState.isTier1Complete();
+    let bestUnlock = null;
+    for (const enc of ENCLOSURE_SPECS) {
+      if (this.worldState.isEnclosureUnlocked(enc.id)) continue;
+      if (!tier1Done && !isPointNorthOfTier1Fence(enc.center.x, enc.center.z)) continue;
+      const price = getEnclosureUnlockPrice(enc.id);
+      if (!bestUnlock || price < bestUnlock.price) {
+        bestUnlock = {
+          name: enc.shortName || enc.name,
+          price,
+          x: enc.viewingCounter?.managerCollectPos.x ?? enc.center.x,
+          z: enc.viewingCounter?.managerCollectPos.z ?? enc.center.z
+        };
+      }
+    }
+    for (const shop of this.shopSystem.shops) {
+      if (this.worldState.isShopUnlocked(shop.spec.id)) continue;
+      if (!tier1Done && !isPointNorthOfTier1Fence(shop.spec.center.x, shop.spec.center.z)) continue;
+      const price = getShopUnlockPrice(shop.spec.id);
+      if (!bestUnlock || price < bestUnlock.price) {
+        bestUnlock = {
+          name: shop.spec.name,
+          price,
+          x: shop.collectSpot.x,
+          z: shop.collectSpot.z
+        };
+      }
+    }
+    if (bestUnlock) {
+      const pct = Math.max(0, Math.min(100, Math.round((this.worldState.cash / Math.max(1, bestUnlock.price)) * 100)));
+      labelEl.textContent = pct >= 100
+        ? `Ready: Unlock ${bestUnlock.name} (${formatINR(bestUnlock.price)})`
+        : `Unlock ${bestUnlock.name}: ${formatINR(this.worldState.cash)} / ${formatINR(bestUnlock.price)}`;
+      fillEl.style.width = `${pct}%`;
+      this.juice?.setBeaconTarget({ x: bestUnlock.x, z: bestUnlock.z });
+    } else {
+      labelEl.textContent = 'All sections unlocked!';
+      fillEl.style.width = '100%';
+      this.juice?.setBeaconTarget(null);
+    }
   }
 
   _initTutorial() {
@@ -576,10 +691,11 @@ class ZooTycoonApp {
 
     // Audio mute toggle
     const audioBtn = document.getElementById('btn-audio-toggle');
+    audioBtn.innerHTML = (this.audio.muted || this.audio.forceMuted) ? ICONS.volumeOff : ICONS.volumeOn;
     audioBtn.addEventListener('click', () => {
       this.audio.resume();
       const muted = this.audio.toggleMute();
-      audioBtn.textContent = muted ? '🔇' : '🔊';
+      audioBtn.innerHTML = muted ? ICONS.volumeOff : ICONS.volumeOn;
     });
 
     // Optional GameMonetize Rewarded Ad button (shown ONLY when sdk.rewardedReady() is true)
@@ -1465,6 +1581,8 @@ class ZooTycoonApp {
         if (spec) this.spawnSpeciesPopulation(spec, enc);
         this.manager.triggerAction('collect', enc.viewingCounter?.boothPos.x ?? this.manager.x, enc.viewingCounter?.boothPos.z ?? this.manager.z);
         this.audio.playActionChime('unlock');
+        this.juice?.spawnBurst(enc.center.x, 0.8, enc.center.z, 26);
+        this.juice?.spawnFloatingText(enc.center.x, 3.2, enc.center.z, `UNLOCKED: ${enc.shortName || enc.name}!`, 'milestone');
         this.expansionBounds?.syncZoneStates();
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
@@ -1586,6 +1704,8 @@ class ZooTycoonApp {
         if (ring) ring.material = this.ringMatGold;
         this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
         this.audio.playActionChime('unlock');
+        this.juice?.spawnBurst(shop.spec.center.x, 0.8, shop.spec.center.z, 24);
+        this.juice?.spawnFloatingText(shop.spec.center.x, 3.2, shop.spec.center.z, `OPENED: ${shop.spec.name}!`, 'milestone');
         this.expansionBounds?.syncZoneStates();
         this.visitorSystem.refreshTargetPopulation();
         this.lastPromptKey = '';
@@ -1630,10 +1750,11 @@ class ZooTycoonApp {
     if (amt <= 0) return;
     this.manager.triggerAction('collect', 1.5, -77.7);
     this.audio.playCashCollect();
+    this.juice?.spawnFloatingText(1.5, 2.3, -77.7, `+${formatINR(amt)}`, 'cash');
     this.telemetry.trackFirstCollection();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`💵 Collected ${formatINR(amt)} in Zoo Entry Fees!`);
+    this.showToast(`Collected ${formatINR(amt)} in Zoo Entry Fees.`);
   }
 
   collectEnclosureCash(enclosureId) {
@@ -1641,8 +1762,11 @@ class ZooTycoonApp {
     const amt = this.worldState.collectEnclosureCounter(enclosureId);
     if (amt <= 0) return;
     const vis = this.viewingCounters.counters.get(enclosureId);
-    this.manager.triggerAction('collect', vis?.vc.boothPos.x ?? this.manager.x, vis?.vc.boothPos.z ?? this.manager.z);
+    const bx = vis?.vc.boothPos.x ?? this.manager.x;
+    const bz = vis?.vc.boothPos.z ?? this.manager.z;
+    this.manager.triggerAction('collect', bx, bz);
     this.audio.playCashCollect();
+    this.juice?.spawnFloatingText(bx, 2.3, bz, `+${formatINR(amt)}`, 'cash');
     this.telemetry.trackFirstCollection();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
@@ -1699,10 +1823,12 @@ class ZooTycoonApp {
     if (amt <= 0) return;
     this.manager.triggerAction('collect', shop.serviceSpot.x, shop.serviceSpot.z);
     this.audio.playCashCollect();
+    this.juice?.spawnFloatingText(shop.serviceSpot.x, 2.3, shop.serviceSpot.z, `+${formatINR(amt)}`, 'cash');
+    this.telemetry.trackFirstCollection();
     this.worldState.save();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`🏪 Collected ${formatINR(amt)} from ${sState?.name || 'Shop'}!`);
+    this.showToast(`Collected ${formatINR(amt)} from ${sState?.name || 'Shop'}.`);
   }
 
   collectTrainCash(station) {
@@ -1711,10 +1837,12 @@ class ZooTycoonApp {
     if (amt <= 0) return;
     this.manager.triggerAction('collect', station.boothPos.x, station.boothPos.z);
     this.audio.playCashCollect();
+    this.juice?.spawnFloatingText(station.boothPos.x, 2.3, station.boothPos.z, `+${formatINR(amt)}`, 'cash');
+    this.telemetry.trackFirstCollection();
     this.worldState.save();
     this.lastPromptKey = '';
     if (this._ledgerOpen) this.renderLedger();
-    this.showToast(`🚂 Collected ${formatINR(amt)} from ${tState?.name || 'Station'}!`);
+    this.showToast(`Collected ${formatINR(amt)} from ${tState?.name || 'Station'}.`);
   }
 
   doBuyRabbit(rabbitSpec) {
@@ -1778,7 +1906,7 @@ class ZooTycoonApp {
     const container = document.getElementById('toast-container');
     const el = document.createElement('div');
     el.className = 'toast';
-    el.textContent = msg;
+    el.textContent = stripLeadingEmoji(msg);
     container.appendChild(el);
     setTimeout(() => el.remove(), 4000);
   }
@@ -1826,17 +1954,17 @@ class ZooTycoonApp {
         if (dvState === 'car_full_waiting' && inCar > 0) {
           carBanner.classList.remove('hidden');
           carBannerBtn.classList.remove('hidden');
-          carBannerText.textContent = `🚗 MONEY COLLECTOR FULL! (${formatINR(inCar)} / ₹2,00,000)`;
+          carBannerText.textContent = `MONEY COLLECTOR FULL! (${formatINR(inCar)} / ₹2,00,000)`;
           carBannerSub.textContent = `Collected ${formatINR(totCol)} • Location: ${loc}`;
         } else if (dvState === 'driving_to_organizer' && inCar > 0) {
           carBanner.classList.remove('hidden');
           carBannerBtn.classList.add('hidden');
-          carBannerText.textContent = `🚗 Returning to Organizer (${formatINR(inCar)} / ₹2,00,000)`;
+          carBannerText.textContent = `Returning to Organizer (${formatINR(inCar)} / ₹2,00,000)`;
           carBannerSub.textContent = `Location: ${loc}`;
         } else if (dvState === 'waiting_at_organizer' && inCar > 0) {
           carBanner.classList.remove('hidden');
           carBannerBtn.classList.add('hidden');
-          carBannerText.textContent = `🚗📯 COLLECT MONEY FROM VEHICLE (${formatINR(inCar)})`;
+          carBannerText.textContent = `COLLECT MONEY FROM VEHICLE (${formatINR(inCar)})`;
           carBannerSub.textContent = `Walk near the vehicle & press E to transfer to Money Storage`;
         } else {
           carBanner.classList.add('hidden');
@@ -1862,12 +1990,19 @@ class ZooTycoonApp {
     if (this._pageHidden || this._contextLost || this._adPaused) return; // Pause simulation & rendering while backgrounded, ad-paused, or WebGL context paused
 
     const unclampedDt = this.clock.getDelta();
-    this.telemetry.recordFrame(unclampedDt);
+    if (!this._inTitleScreen) {
+      this.telemetry.recordFrame(unclampedDt);
+    }
     const rawDt = Math.min(0.05, unclampedDt);
     this._rewardCheckTimer += rawDt;
     if (this._rewardCheckTimer >= 2.5) {
       this._rewardCheckTimer = 0;
       this._syncRewardedAdButton();
+    }
+    this._objRefreshTimer += rawDt;
+    if (this._objRefreshTimer >= 0.45) {
+      this._objRefreshTimer = 0;
+      this._updateObjectiveGuide();
     }
     const simDt = rawDt * this.worldState.simSpeed;
     const rabbitCount = this.animalSystem.getRabbits().length;
@@ -1965,9 +2100,12 @@ class ZooTycoonApp {
       }
     }
 
-    // Update playable Manager character & third-person camera
-    this.manager.update(rawDt, this.camCtrl.yaw);
+    // Update playable Manager character & third-person camera (freeze movement while on Title Screen)
+    if (!this._inTitleScreen) {
+      this.manager.update(rawDt, this.camCtrl.yaw);
+    }
     this.camCtrl.update(rawDt);
+    this.juice?.update(rawDt, this._inTitleScreen);
 
     // Counter Men (₹40k each) serve guests automatically, while money ALWAYS stays at counters until collected!
 
