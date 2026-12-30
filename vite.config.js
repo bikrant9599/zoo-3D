@@ -25,8 +25,8 @@ function portalHtmlPlugin(platform) {
       // 2. Strip social/SEO og/twitter meta references to external Vercel URLs
       out = out.replace(/<meta[^>]+property="og:(?:url|image)"[^>]*>\s*/gi, '');
       out = out.replace(/<meta[^>]+name="twitter:image"[^>]*>\s*/gi, '');
-      // 3. Keep GameMonetize SDK only in 'web' and 'gamemonetize' builds (never inside Playgama / Poki / CrazyGames / itch)
-      if (platform !== 'gamemonetize') {
+      // 3. Keep GameMonetize SDK only in the personal 'web' build (stripped from all portal ZIPs including gamemonetize)
+      if (platform !== 'web') {
         out = out.replace(/<!--\s*GameMonetize\.com HTML5 SDK\s*-->\s*<script[^>]*>[\s\S]*?<\/script>\s*/gi, '');
       }
       // 4. Inject official portal SDK script FIRST in <head> for Playgama (required startup order!),

@@ -108,19 +108,19 @@ export class PlatformSDK {
   }
 
   isGameMonetizeConfigured() {
-    if (this.platform === 'playgama') return false;
+    if (this.platform !== 'web') return false;
     if (typeof window === 'undefined') return false;
     const id = window.SDK_OPTIONS?.gameId;
     return typeof id === 'string' && id.trim().length > 0 && id !== 'your_game_id_here';
   }
 
   hasGameMonetizeSDK() {
-    if (this.platform === 'playgama') return false;
+    if (this.platform !== 'web') return false;
     return typeof window !== 'undefined' && typeof window.sdk !== 'undefined' && window.sdk !== null;
   }
 
   handleGameMonetizeEvent(a) {
-    if (this.platform === 'playgama') return;
+    if (this.platform !== 'web') return;
     const name = a?.name;
     if (!name) return;
     try {
